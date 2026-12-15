@@ -18,6 +18,7 @@ SIGNED = {"verified.json", "Start Here.html", "verify_media.py", "verify_content
 BASE = SIGNED | {KEY, "nautical-builder.asc", "signing-fingerprint.txt",
                  "Try Nautical.cmd", "Open Installer.cmd"}
 OPTIONAL = {"Nautical Tour.html", "Build Results.html", "Verify Release.cmd", "Read Me.txt"}
+PRACTICE = "Details/Workspace/Practice Nautical.cmd"
 ISO = re.compile(r"nautical-([0-9]+\.[0-9]+\.[0-9]+)-(desktop|complete)-x86_64\.iso")
 SHA = re.compile(r"[a-f0-9]{64}")
 TAR = re.compile(r"Source/Nautical-source-([0-9a-f]{7})\.tar")
@@ -136,9 +137,13 @@ def inventory(root, creating):
                 files[name] = stamp(path)
                 require(len(files) <= 2048, "Too many files")
                 if name.startswith("Details/"):
-                    require(DETAIL.fullmatch(leaf), "Unsupported Details file")
+                    require(name == PRACTICE or DETAIL.fullmatch(leaf), "Unsupported Details file")
 
     visit(root, 0)
+    practice = {PRACTICE, PRACTICE + ".sig"}
+    if practice & files.keys():
+        require(practice <= files.keys() and all(files[n][0] > 0 for n in practice),
+                "The practice launcher and its detached signature must be paired")
     images = {name for name in files if ISO.fullmatch(name)}
     require(len(images) == 2 and len({ISO.fullmatch(n)[1] for n in images}) == 1,
             "Expected one matching Desktop and Complete pair")

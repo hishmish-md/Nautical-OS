@@ -179,6 +179,37 @@ class OwnerFolder(unittest.TestCase):
         self.invoke("create", "--use-verified", success=False)
         self.assertFalse(self.manifest.exists())
 
+    def test_optional_workspace_launcher_pair_and_guide_are_covered(self):
+        guide = "Details/Workspace/Practice Guide.md"
+        launcher = "Details/Workspace/Practice Nautical.cmd"
+        self.put(guide)
+        self.assertIn(guide, owner.inventory(self.root, True)[0])
+        self.put(launcher)
+        self.invoke("create", success=False)
+        self.put(launcher + ".sig", b"")
+        self.invoke("create", success=False)
+        self.put(launcher + ".sig")
+        self.prepare()
+        self.invoke("verify", "--quick")
+        for name in (guide, launcher, launcher + ".sig"):
+            self.assertIn(name, self.events)
+        self.put(launcher, b"changed")
+        self.invoke("verify", "--quick", success=False)
+
+    def test_workspace_exception_requires_the_exact_path_and_pair(self):
+        orphan = self.put("Details/Workspace/Practice Nautical.cmd.sig")
+        self.invoke("create", success=False)
+        orphan.unlink()
+        for name in ("Details/Practice Nautical.cmd", "Details/Workspace/Another.cmd",
+                     "Details/Workspace/Practice Nautical.CMD", "Details/Workspace/Other/Practice Nautical.cmd"):
+            with self.subTest(name=name):
+                launcher = self.put(name)
+                signature = self.put(name + ".sig")
+                self.invoke("create", success=False)
+                self.assertEqual(self.events, [])
+                launcher.unlink()
+                signature.unlink()
+
     def test_unexpected_private_missing_or_deep_files(self):
         for name in ("injected.exe", "Details/VM login.txt", "Details/private-key.asc",
                      "Details/LICENSE.exe", "Details/one/two/three/four/five/test.md", "Source/x.py"):
