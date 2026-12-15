@@ -3,6 +3,7 @@ use std::io::Write;
 use std::path::Path;
 use std::process::Command as ProcessCommand;
 
+use crate::check::{run_check, write_human_report, CheckLimits};
 use crate::checksum::{
     compute_model_checksums, verify_checksum_map, verify_directory_manifest, verify_gguf_sidecar,
 };
@@ -47,6 +48,7 @@ pub fn dispatch<W: Write>(cmd: Command, paths: &RuntimePaths, out: &mut W) -> Re
         Command::Stop => cmd_stop(paths, out),
         Command::Import(opts) => cmd_import(opts, paths, out),
         Command::Forget(alias) => cmd_forget(&alias, paths, out),
+        Command::Check { json } => cmd_check(json, paths, out),
         Command::Config(action) => cmd_config(action, paths, out),
         Command::Serve => cmd_serve(paths),
         Command::IdleCheck => cmd_idle_check(paths, out),
@@ -810,6 +812,18 @@ fn cmd_import<W: Write>(opts: ImportOptions, paths: &RuntimePaths, out: &mut W) 
     let _ = writeln!(out, "size: {}", format_bytes(total_bytes));
     let _ = writeln!(out, "checksums_recorded: {}", checksums.len());
     let _ = writeln!(out, "config: {}", paths.user_config_path.display());
+    Ok(())
+}
+
+fn cmd_check<W: Write>(json: bool, paths: &RuntimePaths, out: &mut W) -> Result<()> {
+    let report = run_check(paths, CheckLimits::default());
+    if json {
+        let serialized = serde_json::to_string_pretty(&report)
+            .map_err(|e| NauticalError::Service(format!("failed to serialize check report: {e}")))?;
+        let _ = writeln!(out, "{serialized}");
+    } else {
+        write_human_report(out, &report, paths.port);
+    }
     Ok(())
 }
 

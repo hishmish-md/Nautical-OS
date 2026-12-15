@@ -56,6 +56,7 @@ pub enum Command {
     Stop,
     Import(ImportOptions),
     Forget(String),
+    Check { json: bool },
     Config(ConfigAction),
     Serve,
     IdleCheck,
@@ -99,6 +100,7 @@ where
         "start" => parse_start(&args[1..]),
         "import" => parse_import(&args[1..]),
         "forget" => parse_forget(&args[1..]),
+        "check" => parse_check(&args[1..]),
         "config" => parse_config(&args[1..]),
         other => Err(NauticalError::InvalidArgs(format!(
             "unknown command '{other}'; run 'nautical-model --help' for usage"
@@ -313,6 +315,21 @@ fn parse_forget(args: &[String]) -> Result<Command> {
     Ok(Command::Forget(args[0].clone()))
 }
 
+fn parse_check(args: &[String]) -> Result<Command> {
+    let mut json = false;
+    for arg in args {
+        match arg.as_str() {
+            "--json" => json = true,
+            other => {
+                return Err(NauticalError::InvalidArgs(format!(
+                    "unknown option '{other}' for 'check'; usage: nautical-model check [--json]"
+                )));
+            }
+        }
+    }
+    Ok(Command::Check { json })
+}
+
 fn parse_config(args: &[String]) -> Result<Command> {
     if args.is_empty() || args[0] == "show" {
         if args.len() > 1 {
@@ -370,6 +387,7 @@ USAGE:
   nautical-model stop
   nautical-model import <PATH> [OPTIONS]
   nautical-model forget <alias>
+  nautical-model check [--json]
   nautical-model config [show | set <key> <value> | reset]
 
 COMMANDS:
@@ -379,6 +397,7 @@ COMMANDS:
   stop                  Reliably stop the running model service (No-AI mode)
   import <PATH>         Validate and register a local HF directory or .gguf file
   forget <alias>        Remove a user-imported alias from config (never deletes files)
+  check [--json]        Run bounded read-only synthetic checks on running loopback model
   config                View or update per-user resource and runtime preferences
   serve                 Internal entrypoint invoked by nautical-model.service
   idle-check            Internal entrypoint invoked by nautical-model-idle.timer

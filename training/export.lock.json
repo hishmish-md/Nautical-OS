@@ -1,0 +1,24 @@
+{
+  "format": 1,
+  "llama_cpp": {
+    "url": "https://github.com/ggml-org/llama.cpp",
+    "commit": "fdbe493884ea993bd5caf510827fc8acf5d29b3c",
+    "converter_sha256": "e816a9d7a0d10433009a2fa594e95e8d942f5ba5a40a57d3747708bd43884133",
+    "selected_sources": {
+      "files": 168,
+      "sha256": "f28854bda033dc8c36d6489832f128ae4e19b4e59a84b301d8dfd26ee0f7674c"
+    }
+  },
+  "tiers": {
+    "Light": {
+      "license_label": "Qwen Research License Agreement",
+      "license_sha256": "ef52482bb785733093dc9a2e8edd8e764c77d12d8e9d8f10a80c9b547d32d0f9",
+      "quantizations": ["Q8_0", "Q4_K_M"]
+    },
+    "Full": {
+      "license_label": "Apache License, Version 2.0",
+      "license_sha256": "832dd9e00a68dd83b3c3fb9f5588dad7dcf337a0db50f7d9483f310cd292e92e",
+      "quantizations": ["Q5_K_M", "Q6_K"]
+    }
+  }
+}

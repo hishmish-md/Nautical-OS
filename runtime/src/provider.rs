@@ -290,6 +290,7 @@ pub struct SelectedLaunch {
     pub warnings: Vec<String>,
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn select_provider(
     payloads: &ModelPayloads,
     caps: &RuntimeCapabilities,
@@ -405,23 +406,20 @@ pub fn select_provider(
                     explicit_gpu_memory,
                 );
                 // If spendable GPU VRAM is below threshold and CPU GGUF is available, auto-pick CPU GGUF.
-                if plan.insufficient_for_auto
-                    && allow_gguf_fallback
-                    && payloads.gguf.is_some()
-                    && caps.has_llama_server
-                {
-                    let gguf = payloads.gguf.as_ref().unwrap();
-                    let spendable = plan.spendable_mib.unwrap_or(0);
-                    let min_req = profile.min_spendable_mib().unwrap_or(0);
-                    return Ok(SelectedLaunch {
-                        provider: ProviderKind::LlamaServer,
-                        inspection: gguf.clone(),
-                        gpu_plan: Some(plan),
-                        warnings: vec![format!(
-                            "insufficient spendable NVIDIA VRAM ({spendable} MiB < {min_req} MiB required for '{}'); automatically selected CPU GGUF via llama-server",
-                            profile.as_str()
-                        )],
-                    });
+                if plan.insufficient_for_auto && allow_gguf_fallback && caps.has_llama_server {
+                    if let Some(gguf) = payloads.gguf.as_ref() {
+                        let spendable = plan.spendable_mib.unwrap_or(0);
+                        let min_req = profile.min_spendable_mib().unwrap_or(0);
+                        return Ok(SelectedLaunch {
+                            provider: ProviderKind::LlamaServer,
+                            inspection: gguf.clone(),
+                            gpu_plan: Some(plan),
+                            warnings: vec![format!(
+                                "insufficient spendable NVIDIA VRAM ({spendable} MiB < {min_req} MiB required for '{}'); automatically selected CPU GGUF via llama-server",
+                                profile.as_str()
+                            )],
+                        });
+                    }
                 }
                 let mut warnings = Vec::new();
                 if let Some(w) = &plan.warning {

@@ -26,6 +26,10 @@ nautical-model \- local AI model management and serving controller for Nautical 
 .I ALIAS
 .br
 .B nautical-model
+.I check
+.RB [ \-\-json ]
+.br
+.B nautical-model
 .I config
 .RI [ show | "set KEY VALUE" | reset ]
 .SH DESCRIPTION
@@ -88,6 +92,23 @@ Never deletes or modifies model files or their source directory, rejects system 
 refuses to forget a currently running alias until stopped with
 .BR "nautical-model stop" ,
 and clears stale default-custom references while preserving other entries.
+.TP
+.BI "check " "[\-\-json]"
+Run bounded, read-only synthetic onboarding checks against an already running loopback server on
+.B 127.0.0.1:8787
+serving alias
+.B nautical
+(including alias-compatible third-party loopback servers with no active state).
+Never starts or stops services, never executes tools, never follows redirects, and never echoes raw model output or prompts.
+Reports
+.B recommendation
+as one of
+.BR offline ", " incompatible ", " chat_only
+(advising Nautical's
+.B chat_only
+preference), or
+.B candidate
+(indicating sample checks passed only, not a full benchmark or safety guarantee).
 .TP
 .BI "config " "[show | set KEY VALUE | reset]"
 Inspect or update per-user resource budgets and runtime preferences.

@@ -1,5 +1,7 @@
 # Private training handoff · Nautical v2.1
 
+**Already have an adapter or merged export?** Follow [Prepare a paired distro model](EXPORT.md) to create the vLLM NF4 and llama.cpp GGUF payloads from the same FP16 source, verify the transfer and hand it to the existing profile signer. Training is unnecessary for this path.
+
 **Private evaluation only.** The training records are synthetic and their generation rights remain unresolved. Nothing in this directory grants permission to train, publish, share, redistribute or add model files to an ISO. Use the source review and checksum steps first. Only perform a model stage after the owner has established authority for that particular private use. Keep all jobs, outputs, reviews and model files outside the repository.
 
 The source of truth is the owner's unchanged `Nautical-v2.1.zip`. The optional companion `Nautical-v2.1.ipynb` can be verified without opening or executing it. The old kit README inside the archive uses v2 filenames. Follow the v2.1 hashes here.
@@ -120,7 +122,7 @@ nautical_training_stage quantize --approved
 "$PY" -B training/verify_export.py "$JOB/bnb4" --tier "$TIER" --format bnb4
 ```
 
-The launcher also verifies the merged source before quantizing and each new export after the stage completes. The original quantizer reloads the saved model in Transformers and checks finite logits. A successful reload cannot establish vLLM compatibility, model quality, latency or desktop VRAM headroom. This kit does not create GGUF files.
+The launcher also verifies the merged source before quantizing and each new export after the stage completes. It writes a separate `JOB/bnb4-origin.json` binding the source and result inventories. Keep that receipt with the private run. The original quantizer reloads the saved model in Transformers and checks finite logits. A successful reload cannot establish vLLM compatibility, model quality, latency or desktop VRAM headroom. [The GGUF path](EXPORT.md) starts from this same merged source in a separate CPU environment.
 
 ## 7. Hand off one verified export privately
 

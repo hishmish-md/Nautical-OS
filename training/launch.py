@@ -14,7 +14,7 @@ import sys
 from pathlib import Path
 
 from handoff import HERE, TIERS, private_location, require, signature, source_lock, verify_workspace
-from verify_export import metadata, verify as verify_export
+from verify_export import inventory, inventory_digest, metadata, verify as verify_export
 
 STAGES = ("check", "smoke", "train", "validation", "test", "merge", "quantize")
 EVALUATION = ("validation", "test")
@@ -98,7 +98,22 @@ def prerequisites(args, lock, job):
         require(not (job / "merged").exists(), "The merged destination already exists")
     if args.stage == "quantize":
         require(not (job / "bnb4").exists(), "The 4-bit destination already exists")
-        verify_export(job / "merged", args.tier, "merged", lock)
+        receipt = job / "bnb4-origin.json"
+        require(not receipt.exists() and not receipt.is_symlink(), "Choose a run without a previous BNB receipt")
+        return verify_export(job / "merged", args.tier, "merged", lock)
+
+
+def record_bnb_origin(job, tier, lock, merged, bnb):
+    """Bind the separate trainer outputs without changing either payload."""
+    require(inventory_digest(inventory(job / "merged")) == merged["inventory_sha256"],
+            "The input manifest changed while quantizing")
+    receipt = {
+        "format": 1, "tier": tier, "signature": signature(lock, tier),
+        "merged_inventory_sha256": merged["inventory_sha256"],
+        "bnb4_inventory_sha256": bnb["inventory_sha256"],
+    }
+    with (job / "bnb4-origin.json").open("x", encoding="utf-8") as stream:
+        json.dump(receipt, stream, indent=2)
 
 
 def child_environment(allow_download):
@@ -126,7 +141,7 @@ def run(args):
                           "allow_model_download": args.allow_model_download}, indent=2))
         return 0
 
-    prerequisites(args, lock, job)
+    merged = prerequisites(args, lock, job)
     observed = environment()
     job.mkdir(mode=0o700, parents=True, exist_ok=True)
     # Record only package versions. A full pip freeze can contain private URLs.
@@ -142,7 +157,10 @@ def run(args):
         return result.returncode
     if args.stage in ("merge", "quantize"):
         kind = "merged" if args.stage == "merge" else "bnb4"
-        print(json.dumps(verify_export(job / kind, args.tier, kind, lock), indent=2))
+        result = verify_export(job / kind, args.tier, kind, lock)
+        if args.stage == "quantize":
+            record_bnb_origin(job, args.tier, lock, merged, result)
+        print(json.dumps(result, indent=2))
     return 0
 
 

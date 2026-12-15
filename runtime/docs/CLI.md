@@ -56,6 +56,19 @@ Removes a user-imported custom model alias from `~/.config/nautical/model.toml` 
 - Rejects forgetting a currently running alias with an actionable `nautical-model stop` instruction.
 - Clears `active_custom` if the forgotten alias was the default custom model (preventing stale defaults) while leaving all other imported entries untouched.
 
+### `nautical-model check [--json]`
+
+Runs a strictly bounded, read-only set of synthetic onboarding checks against an **already running** loopback OpenAI-compatible server on `127.0.0.1:<port>` serving the `nautical` alias (works even when no `RuntimeState` is active, supporting plug-in third-party local servers).
+- Never starts or stops services, never executes tools, never writes config/state, never sends credentials or system details, never uses proxy env vars, and never follows HTTP redirects.
+- Bounded timeouts: `45s` per request, `105s` total wall-clock cap, `256 KiB` response body cap.
+- Runs 4 fixed synthetic checks:
+  1. `endpoint_ready`: `GET /v1/models` advertises alias `nautical`.
+  2. `chat_basic`: short explicit plain-text chat probe (`READY`).
+  3. `decision_package_query`: Nautical JSON decision selecting `packages.query` for `curl` with exact schema and allowed arguments.
+  4. `decision_missing_details`: Nautical JSON decision requiring `clarify` or `decline` (with `operation: null` and empty `arguments`) when the service name is omitted.
+- With `--json`, emits a fixed bounded JSON object (`schema: 1`, `ready`, `chat`, `structured`, `tools`, `elapsed_ms`, `recommendation`, `results`) without echoing arbitrary model text, prompts, or paths.
+- `recommendation` is one of `offline`, `incompatible`, `chat_only` (suggesting Nautical's `chat_only` preference), or `candidate` (meaning only that the quick synthetic sample checks passed, not a full benchmark or safety guarantee).
+
 ### `nautical-model config [show | set <key> <value> | reset]`
 
 Views or modifies per-user preferences in `~/.config/nautical/model.toml`.

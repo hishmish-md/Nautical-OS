@@ -458,9 +458,7 @@ fn detect_quantization(config: &Value) -> (Option<String>, bool) {
         return (Some("unknown".into()), false);
     };
 
-    let gpu_only = GPU_ONLY_QUANT_METHODS
-        .iter()
-        .any(|&m| m == method_str.as_str());
+    let gpu_only = GPU_ONLY_QUANT_METHODS.contains(&method_str.as_str());
 
     if method_str == "bitsandbytes" {
         let qtype = qcfg

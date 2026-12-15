@@ -6,6 +6,8 @@ import os
 from pathlib import Path
 import runpy
 import subprocess
+import sys
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -254,6 +256,37 @@ class HardwareChecks(unittest.TestCase):
         report = self.collect(host)
         self.assertEqual(report["result"], "fail")
         self.assertFalse(host.calls)
+
+    def test_public_cli_json_with_skips_never_touches_host(self):
+        main = PROBE["main"]
+        host = Fixture()
+        host.files["/proc/sys/kernel/osrelease"] = host.lts
+        host.kinds.pop(host.session + "/bus")
+        buf = StringIO()
+        with patch.dict(main.__globals__, Local=lambda: host), patch.object(sys, "platform", "linux"), \
+                patch.object(sys, "argv", ["nautical-hardware-check", "--json", "--no-gpu-query"]), \
+                patch.object(subprocess, "run", side_effect=AssertionError("Real command")), redirect_stdout(buf):
+            self.assertEqual(main(), 0)
+        report = json.loads(buf.getvalue())
+        self.assertEqual(report["schema"], "nautical-hardware-v1")
+        self.assertEqual(report["result"], "partial")
+        self.assertTrue(report["checks"]["kernel.linux-lts"]["evidence"]["running"])
+        self.assertEqual(report["checks"]["desktop.audio"]["status"], "skip")
+        self.assertFalse(any(c[0] in ("busctl", "systemctl", "nvidia-smi") for c in host.calls))
+
+    def test_command_boundary_uses_fixed_environment_and_discards_stderr(self):
+        mock_host = SimpleNamespace(session="/run/user/1000")
+        fake = SimpleNamespace(stdout=b"b true\n", returncode=0)
+        with patch.object(subprocess, "run", return_value=fake) as run:
+            answer = PROBE["Local"].query(mock_host, "busctl", "--user", "call")
+        self.assertEqual(answer, "b true\n")
+        self.assertEqual(run.call_args.args[0], ["/usr/bin/busctl", "--user", "call"])
+        options = run.call_args.kwargs
+        self.assertEqual(options["stderr"], subprocess.DEVNULL)
+        self.assertEqual(options["env"]["DBUS_SESSION_BUS_ADDRESS"], "unix:path=/run/user/1000/bus")
+        self.assertNotIn("USER", options["env"])
+        self.assertLessEqual(options["timeout"], 5)
+        self.assertFalse(options.get("shell", False))
 
 
 if __name__ == "__main__":

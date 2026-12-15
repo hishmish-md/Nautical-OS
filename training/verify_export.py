@@ -50,6 +50,12 @@ def inventory(directory):
     return entries
 
 
+def inventory_digest(entries):
+    """Stable across the CRLF to LF normalization in tools/import_export.py."""
+    rows = "".join(f"{entries[name]}  {name}\n" for name in sorted(entries))
+    return hashlib.sha256(rows.encode("ascii")).hexdigest()
+
+
 def tensor_names(path):
     """Static bounds checks only. No pickle deserialization, GPU use or model code."""
     with path.open("rb") as stream:
@@ -111,7 +117,7 @@ def verify(directory, tier, kind, lock):
         require(metadata(directory / index).get("weight_map") == owners, "Shard index does not match stored tensors")
     return {"verified": True, "tier": tier, "format": kind, "files": len(files), "shards": len(shards),
             "tensors": len(owners), "manifest_sha256": hashlib.sha256((directory / "SHA256SUMS").read_bytes()).hexdigest(),
-            "inference_tested": False}
+            "inventory_sha256": inventory_digest(files), "inference_tested": False}
 
 
 def main():

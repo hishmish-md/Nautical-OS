@@ -1,3 +1,4 @@
+pub mod check;
 pub mod checksum;
 pub mod cli;
 pub mod commands;

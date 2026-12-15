@@ -71,6 +71,7 @@ nautical-model start light --cpu
 nautical-model start full
 nautical-model import /path/to/local-model --name my-model --set-default
 nautical-model start custom
+nautical-model check --json
 nautical-model stop
 nautical-model forget my-model
 ```

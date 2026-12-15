@@ -58,6 +58,12 @@ done
     cd "$offline"
     GNUPGHOME="$SIGN_HOME" repo-add -s -k "$KEY" --include-sigs nautical.db.tar.gz ./*.pkg.tar.zst
     sign_gpg --verify nautical.db.sig nautical.db
+    # Offline updates use the installed-only database to keep Calamares out
+    # of the installed cache. The full media repo also carries live packages.
+    for archive in nautical.{db,files}.tar.gz; do
+        gpgv --keyring "$KEYRING/nautical.gpg" "$archive.sig" "$archive"
+        install -m644 "$archive" "$archive.sig" "$job/payload/"
+    done
 )
 # Do not preserve any temporary machine identifiers, trust secrets or host logs.
 for d in etc/pacman.d/gnupg var/lib/pacman/sync var/cache/pacman/pkg var/log/journal var/lib/systemd/random-seed; do

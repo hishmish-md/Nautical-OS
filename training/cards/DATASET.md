@@ -24,6 +24,8 @@ The source provenance manifest identifies `nautical_dataset_stretch_5500_colab_r
 | Upstream archive named in the kit's manifest | `f8a7b2b2e40342bba539d54eae12e3d222364469540a256f1f31eb2d3b5acf8e` |
 | v2.1 source archive | `36ad57bd780389c28b670ddd4cf99aaaed3f0aa5b5552e354d840e87adc36fa1` |
 | Revised records | `464b80062256283c965eb51f518515295315684911d8e3f1a7d840ea971e1887` |
+| Ordered runner and core code | `3d2a204aa285d060582714f5cdc21cf0a0764258df07aef8e2b3e0ed476ee5bd` |
+| Independent kit evaluator | `037ad6abec66d0c2b79230349778b0590489171af27e2ffb5e648d6effa434f2` |
 | Operation registry | `d2a5a204c571c40070521f0535f351afdddf6a749d4d482df2c67b3832d5cd08` |
 
 The private source includes simulated read-only menu distractors, per-record ordering changes, synchronized permission scopes, and 402 recorded retrieval edits to remove flags unsupported by prior context. The corpus exports contain the message sequence for each row. Source split and environment metadata remain in the private raw data. [Locked inventory](../source.lock.json) and [record schema](../reference/schemas/record.schema.json) identify the format.
@@ -37,6 +39,8 @@ Family grouping does not prove full template independence. The test split has 36
 The evaluator presents a gold conversation prefix for each assistant turn and scores schema validity, decision, operation, exact arguments, joint agreement and out-of-scope requests. Exact arguments can penalize equivalent wording. Scoring does not establish factual accuracy, safe execution, autonomous reliability or production readiness. The kit's scorer self-test uses an oracle and a null predictor.
 
 ## Private review checklist
+
+Copy this card outside the checkout and add the reviewer's name, date, scope of permitted private use, source evidence and unresolved questions. Link it to the [Light](LIGHT.md) or [Full](FULL.md) model card and retain the [paired export receipt](../EXPORT.md) separately. The receipt records the data identity by digest. Records, labels, prompts and answers stay in the private training workspace.
 
 - [ ] Verify the archive and original source signatures.
 - [ ] Account for the earlier provenance gap and review the generator terms for the intended use.

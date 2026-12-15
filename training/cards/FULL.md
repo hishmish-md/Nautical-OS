@@ -12,6 +12,10 @@
 | Base revision | `a09a35458c702b33eeacc393d103063234e8bc28` |
 | Profile | `dataset/training/Full.json` from the private v2.1 archive |
 | Input inventory | [v2.1 lock](../source.lock.json) |
+| Upstream license file at this revision | [Apache License, Version 2.0](https://huggingface.co/Qwen/Qwen2.5-7B-Instruct/blob/a09a35458c702b33eeacc393d103063234e8bc28/LICENSE) |
+| License SHA-256 | `832dd9e00a68dd83b3c3fb9f5588dad7dcf337a0db50f7d9483f310cd292e92e` |
+| Training data SHA-256 | `464b80062256283c965eb51f518515295315684911d8e3f1a7d840ea971e1887` |
+| Runner and core SHA-256 | `3d2a204aa285d060582714f5cdc21cf0a0764258df07aef8e2b3e0ed476ee5bd` |
 | Data review | [Dataset card](DATASET.md) |
 | Experiment label and date | Pending |
 | Reviewer and authorized use | Pending |
@@ -50,6 +54,23 @@ Keep private turn files separate. Use the same evaluation criteria across the ba
 - Record calibration, factual errors, sensitive data exposure, unsupported use and changes required before further review.
 
 ## Export and runtime
+
+The [private packaging procedure](../EXPORT.md) uses the verified FP16 merge to produce a persistent vLLM NF4 export and an F16 GGUF intermediate. The [pinned llama.cpp revision](https://github.com/ggml-org/llama.cpp/tree/fdbe493884ea993bd5caf510827fc8acf5d29b3c) supplies the converter and quantizer. Full selection is pending. Build Q5_K_M and Q6_K separately from one F16 source. Compare on validation data and freeze the selection before held-out evaluation.
+
+| Provenance and comparison | Review value |
+| --- | --- |
+| Authoritative private source receipt or operator attestation | Pending |
+| Original FP16 inventory digest and F16 GGUF digest | Pending |
+| Selected GGUF type, SHA-256 and size | Pending |
+| Quantizer executable digest and conversion environment | Pending |
+| Paired receipt SHA-256 and transfer verification | Pending |
+| GGUF chat-template hash and llama-server version | Pending |
+| GGUF validation results and explanation of selection | Pending |
+| Frozen GGUF held-out results | — |
+| Frozen vLLM BNB4 held-out results | — |
+| Signed profile manifest and verified builder fingerprint | Pending |
+
+The upstream license label identifies the pinned file. Generator rights and the terms applicable to each selected derivative still require review. Private evaluation only.
 
 Measure on the reference workstation and compare CPU merge RAM, disk capacity, sustained VRAM and responsiveness under desktop load. FP16 merge size and runtime working memory are separate measurements.
 

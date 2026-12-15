@@ -653,13 +653,15 @@ llamacpp:prompt_tokens_total 100
     let light_dir = paths.builtin_hf_dir("light");
     copy_dir_files(&fixture_dir().join("light"), &light_dir);
 
-    let mut state = RuntimeState::default();
-    state.desired_target = Some("light".into());
-    state.desired_model_path = Some(light_dir.clone());
-    state.active_provider = Some(ProviderKind::VllmGpu);
-    state.started_at_epoch = Some(now_epoch_secs().saturating_sub(300));
-    state.last_activity_epoch = Some(now_epoch_secs().saturating_sub(300));
-    state.last_request_counter = Some(10);
+    let state = RuntimeState {
+        desired_target: Some("light".into()),
+        desired_model_path: Some(light_dir.clone()),
+        active_provider: Some(ProviderKind::VllmGpu),
+        started_at_epoch: Some(now_epoch_secs().saturating_sub(300)),
+        last_activity_epoch: Some(now_epoch_secs().saturating_sub(300)),
+        last_request_counter: Some(10),
+        ..Default::default()
+    };
     state.save(&paths).unwrap();
 
     // Verify truthful status shows running, origin, fine_tuned=false, and idle timing.
@@ -758,10 +760,12 @@ fn forget_alias_protects_files_other_entries_system_profiles_and_running_models(
     let mut live_paths = paths.clone();
     live_paths.port = live_port;
 
-    let mut state = RuntimeState::default();
-    state.desired_target = Some("custom:alpha".into());
-    state.desired_custom_name = Some("alpha".into());
-    state.desired_model_path = Some(alpha_dir.clone());
+    let state = RuntimeState {
+        desired_target: Some("custom:alpha".into()),
+        desired_custom_name: Some("alpha".into()),
+        desired_model_path: Some(alpha_dir.clone()),
+        ..Default::default()
+    };
     state.save(&live_paths).unwrap();
 
     let mut out = Vec::new();
@@ -841,11 +845,13 @@ fn idle_check_never_evicts_active_requests_or_failed_metrics_and_handles_chunked
     cfg.preferences.idle_unload_minutes = 1;
     cfg.save(&paths).unwrap();
 
-    let mut state = RuntimeState::default();
-    state.desired_target = Some("light".into());
-    state.started_at_epoch = Some(now_epoch_secs().saturating_sub(600));
-    state.last_activity_epoch = Some(now_epoch_secs().saturating_sub(600));
-    state.last_request_counter = Some(4);
+    let state = RuntimeState {
+        desired_target: Some("light".into()),
+        started_at_epoch: Some(now_epoch_secs().saturating_sub(600)),
+        last_activity_epoch: Some(now_epoch_secs().saturating_sub(600)),
+        last_request_counter: Some(4),
+        ..Default::default()
+    };
     state.save(&paths).unwrap();
 
     let mut out = Vec::new();
