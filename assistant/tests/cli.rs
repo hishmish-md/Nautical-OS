@@ -41,6 +41,32 @@ fn run(home: &Path, endpoint: &str, args: &[&str], input: &str, ok: bool) -> Val
     assert_eq!(value["ok"], ok, "{value}");
     value
 }
+#[test]
+fn diagnostic_comparison_fails_closed_without_a_matching_saved_report() {
+    let home = tempfile::tempdir().unwrap();
+    let compare = |args: &[&str]| run(home.path(), "http://127.0.0.1:1/v1", args, "", false);
+    let missing = compare(&["diagnose", "--quick", "--compare"]);
+    assert!(missing["data"].is_null());
+    assert!(missing["message"].as_str().unwrap().contains("--save"));
+    assert!(!home.path().join(".local").exists());
+    let dir = home.path().join(".local/share/nautical/assistant");
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("diagnostics.json");
+    let body = br#"{"message":"secret-canary","data":{"mode":"boot","checks":[]}}"#;
+    std::fs::write(&file, body).unwrap();
+    for args in [
+        &["diagnose", "--quick", "--compare"][..],
+        &["diagnose", "--compare", "--last"],
+        &["diagnose", "--compare", "--save"],
+        &["diagnose", "--compare", "--explain"],
+    ] {
+        let error = compare(args);
+        assert!(error["data"].is_null());
+        assert!(!error.to_string().contains("secret-canary"));
+    }
+    assert_eq!(std::fs::read(file).unwrap(), body);
+}
+
 fn local_server(listener: TcpListener, responses: Vec<Value>) -> Vec<Value> {
     listener.set_nonblocking(true).unwrap();
     let mut received = Vec::new();

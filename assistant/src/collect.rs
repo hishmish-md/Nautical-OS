@@ -743,37 +743,11 @@ pub fn diagnostic(
 pub fn report(host: &dyn Host, prefs: &Prefs, policy: &Policy, mode: &str) -> (String, Value) {
     report_with(host, prefs, policy, mode, Options::default())
 }
-fn report_with(
-    host: &dyn Host,
-    prefs: &Prefs,
-    policy: &Policy,
-    mode: &str,
-    opts: Options<'_>,
-) -> (String, Value) {
+// Shared by collection and compatibility checks. Scope never comes from a saved report.
+pub(crate) fn check_plan(mode: &str) -> Vec<(String, Op, Value)> {
     use Op::*;
-    let mut checks: Vec<Value> = Vec::new();
-    let mut push = |name: &str, value: Result<Value>| {
-        checks.push(match value{
-            Ok(data)=>{
-                let issue=data["ram_available_mib"].as_u64().is_some_and(|m|m<512)
-                    || data["used_pct"].as_u64().is_some_and(|p|p>=90)
-                    || data["inodes_used_pct"].as_f64().is_some_and(|p|p>=95.0)
-                    || data["count"].as_u64().is_some_and(|c|c>0)
-                    || data["status"].as_str().is_some_and(|s|s!="ok")
-                    || data["active_state"]=="failed"
-                    || data["memory_pressure_avg10_pct"].as_f64().is_some_and(|p|p>25.0)
-                    || data["containers"].as_array().is_some_and(|a|a.iter().any(|c|c["state"]=="dead"||c["state"]=="restarting"||c["status"].as_str().is_some_and(|s|s.contains("unhealthy"))));
-                json!({"check":name,"status":if issue{"attention"}else{"observed"},"evidence":data})
-            },
-            Err(e)=>json!({"check":name,"status":"unavailable","reason":limit(&sanitize(&e.to_string()),220)})
-        })
-    };
-    let mut inspect_one = |name: &str, op: Op, args: Value| {
-        push(
-            name,
-            inspect(host, prefs, policy, op, args.as_object().unwrap()),
-        )
-    };
+    let mut plan = Vec::new();
+    let mut inspect_one = |name: &str, op: Op, args: Value| plan.push((name.to_owned(), op, args));
     if matches!(mode, "quick" | "full") {
         inspect_one("Memory and load", Resources, json!({}));
     }
@@ -818,6 +792,59 @@ fn report_with(
         for unit in ["nftables.service", "firewalld.service"] {
             inspect_one(unit, Service, json!({"unit":unit}))
         }
+    }
+    plan
+}
+
+pub(crate) const LOW_RAM_MIB: u64 = 512;
+pub(crate) const HIGH_PRESSURE: f64 = 25.0;
+
+pub(crate) fn needs_attention(data: &Value) -> bool {
+    data["ram_available_mib"]
+        .as_u64()
+        .is_some_and(|m| m < LOW_RAM_MIB)
+        || data["used_pct"].as_u64().is_some_and(|p| p >= 90)
+        || data["inodes_used_pct"].as_f64().is_some_and(|p| p >= 95.0)
+        || data["count"].as_u64().is_some_and(|c| c > 0)
+        || data["status"].as_str().is_some_and(|s| s != "ok")
+        || data["active_state"] == "failed"
+        || data["memory_pressure_avg10_pct"]
+            .as_f64()
+            .is_some_and(|p| p > HIGH_PRESSURE)
+        || data["containers"].as_array().is_some_and(|a| {
+            a.iter().any(|c| {
+                c["state"] == "dead"
+                    || c["state"] == "restarting"
+                    || c["status"]
+                        .as_str()
+                        .is_some_and(|s| s.contains("unhealthy"))
+            })
+        })
+}
+
+fn report_with(
+    host: &dyn Host,
+    prefs: &Prefs,
+    policy: &Policy,
+    mode: &str,
+    opts: Options<'_>,
+) -> (String, Value) {
+    use Op::*;
+    let mut checks: Vec<Value> = Vec::new();
+    let mut push = |name: &str, value: Result<Value>| {
+        checks.push(match value{
+            Ok(data)=>{
+                let issue=needs_attention(&data);
+                json!({"check":name,"status":if issue{"attention"}else{"observed"},"evidence":data})
+            },
+            Err(e)=>json!({"check":name,"status":"unavailable","reason":limit(&sanitize(&e.to_string()),220)})
+        })
+    };
+    for (name, op, args) in check_plan(mode) {
+        push(
+            &name,
+            inspect(host, prefs, policy, op, args.as_object().unwrap()),
+        );
     }
     if matches!(mode, "full" | "docker") {
         let args = opts
@@ -890,7 +917,8 @@ fn report_with(
     }
     (
         report,
-        json!({"mode":mode,"timestamp":when,"attention":warnings,"unavailable":unavailable,"checks":checks}),
+        json!({"mode":mode,"timestamp":when,"attention":warnings,"unavailable":unavailable,
+            "scope":{"project":opts.project,"service":opts.service},"checks":checks}),
     )
 }
 

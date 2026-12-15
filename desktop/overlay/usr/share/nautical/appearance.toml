@@ -1,0 +1,33 @@
+# Nautical OS — Shared appearance constants
+# Source-of-truth presets and defaults for nautical-theme, nautical-theme-schedule, and nautical-settings.
+
+[blur]
+default = "balanced"
+order = ["off", "subtle", "balanced", "frosted"]
+
+[blur.presets.off]
+label = "Off"
+size = 0
+passes = 0
+
+[blur.presets.subtle]
+label = "Subtle"
+size = 4
+passes = 2
+
+[blur.presets.balanced]
+label = "Balanced"
+size = 7
+passes = 3
+
+[blur.presets.frosted]
+label = "Frosted"
+size = 11
+passes = 4
+
+[schedule]
+default_enabled = false
+default_light_time = "07:00"
+default_twilight_time = "19:00"
+clock_format = "24h"
+wake_check_seconds = 60

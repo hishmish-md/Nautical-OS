@@ -219,7 +219,7 @@ for _, ns in ipairs({
     hl.layer_rule({
         name = "nautical-blur-" .. ns,
         match = { namespace = "^" .. ns .. "$" },
-        blur = true,
+        blur = theme.blur_enabled,
         ignore_alpha = 0.0,
     })
 end

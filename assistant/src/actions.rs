@@ -1,11 +1,12 @@
 use crate::{
     cli::{Choice, Diagnose, Docs, Memory, Prompt, input},
     collect,
-    config::{GLOBAL, MACHINE, Paths, Policy, Prefs, plain, read_limited},
+    config::{GLOBAL, MACHINE, Paths, Policy, Prefs, plain},
     docs,
     engine::{Reply, explain},
     host::Host,
     model::LocalModel,
+    reports,
     store::{Store, private_dir},
 };
 use anyhow::{Context, Result, ensure};
@@ -25,27 +26,36 @@ pub fn diagnose(
         "A Compose project requires --docker or --full"
     );
     let (mut message, mut data) = if opts.last {
-        let saved: Value = serde_json::from_str(
-            &read_limited(&file, 256 * 1024).context("No saved report available")?,
-        )?;
+        let saved = reports::read_saved(&file)?;
         let report = plain(saved["message"].as_str().context("Invalid report")?);
-        ensure!(
-            saved["data"].is_object() && saved["data"]["checks"].is_array(),
-            "Invalid saved report"
-        );
         (
             format!("Previously saved report\n{report}"),
             saved["data"].clone(),
         )
     } else {
-        collect::diagnostic(
+        let baseline = opts
+            .compare
+            .then(|| {
+                reports::baseline(
+                    &file,
+                    opts.mode(),
+                    opts.project.as_deref(),
+                    opts.service.as_deref(),
+                )
+            })
+            .transpose()?;
+        let current = collect::diagnostic(
             host,
             prefs,
             policy,
             opts.mode(),
             opts.project.as_deref(),
             opts.service.as_deref(),
-        )?
+        )?;
+        if let Some(saved) = baseline {
+            return reports::comparison(&saved, current.1);
+        }
+        current
     };
     if opts.save {
         private_dir(&paths.data)?;

@@ -24,8 +24,18 @@ import signal
 import subprocess
 import sys
 import tomllib
+from datetime import datetime
 from pathlib import Path
 from typing import Any
+
+for _lib_candidate in (
+    Path("/usr/share/nautical/lib"),
+    Path(__file__).resolve().parent.parent / "share" / "nautical" / "lib",
+):
+    if _lib_candidate.is_dir() and str(_lib_candidate) not in sys.path:
+        sys.path.insert(0, str(_lib_candidate))
+
+import appearance_config as apcfg  # noqa: E402
 
 VALID_THEMES = ("light", "twilight")
 DEFAULT_THEMES_DIR = Path("/usr/share/nautical/themes")
@@ -213,28 +223,63 @@ def lua_quote(value: str) -> str:
     return f'"{escaped}"'
 
 
-def load_visual_settings(config_dir: Path) -> dict[str, bool]:
+def load_visual_settings(config_dir: Path) -> dict[str, Any]:
     raw = load_toml_if_exists(config_dir / "nautical" / "desktop-settings.toml")
     visual = raw.get("visual", {}) if isinstance(raw.get("visual"), dict) else {}
     return {
-        "animations": bool(visual.get("animations", True)),
-        "transparency": bool(visual.get("transparency", True)),
-        "reduced_motion": bool(visual.get("reduced_motion", False)),
+        "animations": visual["animations"] if isinstance(visual.get("animations"), bool) else True,
+        "transparency": visual["transparency"] if isinstance(visual.get("transparency"), bool) else True,
+        "reduced_motion": visual["reduced_motion"] if isinstance(visual.get("reduced_motion"), bool) else False,
+        "blur_strength": apcfg.normalize_blur_strength(visual.get("blur_strength")),
     }
+
+
+def record_manual_override_if_scheduled(
+    config_dir: Path,
+    state_dir: Path,
+    chosen_theme: str,
+    *,
+    now: datetime | None = None,
+) -> bool:
+    """If automatic theme scheduling is enabled, defer auto-switching until the next boundary."""
+    raw = load_toml_if_exists(config_dir / "nautical" / "desktop-settings.toml")
+    sched = raw.get("theme_schedule")
+    if not isinstance(sched, dict) or sched.get("enabled") is not True:
+        return False
+    defaults = apcfg.schedule_defaults()
+    light_time = str(sched.get("light_time", defaults["default_light_time"])).strip()
+    twilight_time = str(sched.get("twilight_time", defaults["default_twilight_time"])).strip()
+    ok, _ = apcfg.validate_schedule_times(light_time, twilight_time)
+    if not ok:
+        light_time = defaults["default_light_time"]
+        twilight_time = defaults["default_twilight_time"]
+    apcfg.record_manual_override(
+        state_dir,
+        now=now if now is not None else datetime.now(),
+        light_time=light_time,
+        twilight_time=twilight_time,
+        chosen_theme=chosen_theme,
+    )
+    return True
 
 
 def lua_bool(val: bool) -> str:
     return "true" if val else "false"
 
 
-def build_hypr_theme_lua(t: dict[str, Any], wallpaper_path: Path, visual: dict[str, bool]) -> str:
+def build_hypr_theme_lua(t: dict[str, Any], wallpaper_path: Path, visual: dict[str, Any]) -> str:
     c = t["colors"]
     g = t["glass"]
     geom = t["geometry"]
     meta = t["meta"]
-    transparency = visual["transparency"]
-    animations = visual["animations"]
-    reduced_motion = visual["reduced_motion"]
+    transparency = bool(visual["transparency"])
+    animations = bool(visual["animations"])
+    reduced_motion = bool(visual["reduced_motion"])
+    blur_enabled, blur_size, blur_passes = apcfg.resolve_hypr_blur(
+        transparency,
+        str(visual.get("blur_strength", apcfg.default_blur_strength())),
+        geom,
+    )
     active_opacity = 0.96 if transparency else 1.00
     inactive_opacity = 0.90 if transparency else 1.00
     border_active = ", ".join(lua_quote(color) for color in (
@@ -251,9 +296,9 @@ return {{
     gaps_in = {geom['gaps_in']},
     gaps_out = {geom['gaps_out']},
     rounding = {geom['radius']},
-    blur_enabled = {lua_bool(transparency)},
-    blur_size = {geom['blur_size']},
-    blur_passes = {geom['blur_passes']},
+    blur_enabled = {lua_bool(blur_enabled)},
+    blur_size = {blur_size},
+    blur_passes = {blur_passes},
     active_opacity = {active_opacity:.2f},
     inactive_opacity = {inactive_opacity:.2f},
     animations_enabled = {lua_bool(animations)},
@@ -853,6 +898,11 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         help="Overwrite generated files even if manually modified by the user.",
     )
     parser.add_argument(
+        "--scheduled",
+        action="store_true",
+        help="Internal flag used by nautical-theme-schedule (does not record a manual override).",
+    )
+    parser.add_argument(
         "--verbose",
         "-v",
         action="store_true",
@@ -892,6 +942,9 @@ def main(argv: list[str] | None = None) -> int:
     except Exception as exc:
         print(f"nautical-theme: error: {exc}", file=sys.stderr)
         return 1
+
+    if args.action in ("light", "twilight", "toggle") and not args.scheduled:
+        record_manual_override_if_scheduled(config_dir, state_dir, target)
 
     if args.verbose:
         for line in report:

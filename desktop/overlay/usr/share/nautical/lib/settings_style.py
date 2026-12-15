@@ -48,7 +48,8 @@ window.nautical-settings {
 .nautical-settings button:checked {background: $tint; color: $focus; border-color: $focus; font-weight: 650;}
 .nautical-settings button:disabled {background: $base; color: $off; border-color: $edge; opacity: 1;}
 .nautical-settings button:focus-visible, .nautical-settings switch:focus-visible,
-.nautical-settings entry.search:focus-within, .nautical-settings searchentry:focus-within {
+.nautical-settings entry.search:focus-within, .nautical-settings searchentry:focus-within,
+.nautical-settings spinbutton:focus-within {
     outline: 2px solid $focus; outline-offset: 2px;
 }
 .nautical-settings button.flat {background: transparent; border-color: transparent; color: $muted;}
@@ -105,6 +106,18 @@ window.nautical-settings {
 .nautical-settings searchentry text, .nautical-settings searchentry image {color: $ink;}
 .nautical-settings entry.search placeholder, .nautical-settings searchentry placeholder {color: $muted;}
 .nautical-settings entry.search selection, .nautical-settings searchentry selection {background: $focus; color: $contrast;}
+.nautical-settings spinbutton {
+    background: $surface; color: $ink; border: 1px solid $edge;
+    border-radius: 10px; min-height: 32px; box-shadow: none;
+}
+.nautical-settings spinbutton text {color: $ink; caret-color: $ink; padding: 2px 6px;}
+.nautical-settings spinbutton button {
+    background: transparent; border: none; border-radius: 8px;
+    padding: 4px 7px; min-width: 24px; color: $ink;
+}
+.nautical-settings spinbutton button:hover {background: $hover; color: $focus;}
+.nautical-settings spinbutton:disabled {background: $base; color: $off; opacity: 0.6;}
+.nautical-settings .time-sep {font-size: 15px; font-weight: 700; color: $muted; padding: 0 2px;}
 .nautical-settings scrollbar {background: $base;}
 .nautical-settings scrollbar slider {background: $muted;}
 """)

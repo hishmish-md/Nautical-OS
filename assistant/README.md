@@ -66,6 +66,7 @@ nautical diagnose --docker --project harbor --service web
 nautical diagnose --desktop
 nautical diagnose --boot
 nautical diagnose --quick --save
+nautical diagnose --quick --compare
 nautical diagnose --last --explain
 ```
 
@@ -76,6 +77,21 @@ Docker and full reports accept a Compose `--project` and optional `--service`. T
 Storage results show the actual mount point when available. Explicit storage and full reports check an existing `smartd.service` and its visible error priorities. Boot and full reports also count current-boot journal errors. Each count covers up to 20 accessible entries. These checks request priority metadata only. Journal access varies by account. An empty result cannot establish disk health or rule out boot failures.
 
 Only `--explain` sends diagnostic evidence to the local model. The explanation request has no tools. `--save` atomically replaces one private report without the generated commentary. A disabled systemd **user** timer can save a daily quick report. Enable it explicitly using `systemctl --user enable --now nautical-diagnostics.timer`. Disable it using `systemctl --user disable --now nautical-diagnostics.timer`. No background model or automatic repair is involved.
+
+### Compare two observations
+
+Run a check with `--save` when you want a baseline. Later, use the same mode and filters with `--compare`. The comparison reads the last saved report, runs the selected checks once under current permissions and leaves the file unchanged. It never invokes the model, a privileged command or a background job. Keep `--save`, `--last` and `--explain` separate from `--compare`.
+
+```sh
+nautical diagnose --docker --project harbor --service web --save
+nautical --json diagnose --docker --project harbor --service web --compare
+```
+
+All seven modes are supported. The default is `--quick`. The saved mode and any Compose project and service must match exactly. There is one shared report file, so an explicitly enabled daily quick timer can replace a previous baseline. Missing, damaged, future-dated, incompatible or ambiguously scoped baselines stop the comparison before live collection. Older Compose reports work when their successful Docker result includes both filters. Compare reports from the same computer and account. The file has no machine fingerprint or authenticity signature.
+
+The summary lists newly raised and cleared attention flags, selected state changes, readings that became visible or unavailable, and skipped comparisons. A cleared flag alone cannot prove a successful repair. RAM availability crossing 512 MiB and ten-second memory pressure crossing 25% are samples to recheck. Ordinary load, temperature, uptime, service restart counts, small storage fluctuations, per-boot journal counts and boot timing do not drive change claims. Storage compares flagged thresholds on matching mount targets and filesystem types. These labels cannot identify a replaced physical disk. Truncated listings and changed device identities are marked separately.
+
+For a desktop comparison, call the binary directly with `--json diagnose --MODE --compare` and the same optional Compose filters. Render `message` as plain text. `data` has the current report plus `comparison.saved_timestamp`, `current_timestamp`, `age_seconds`, `counts` and `items`. Timestamps are UTC Unix seconds. Each item holds a controlled `check`, `kind` and `summary`. The comparison excludes historical evidence text. Current `checks` can contain local information and should stay out of logs or chat history. If `ok` is false, show the reason and leave the existing report in place. Any replacement requires a separate explicit save.
 
 ## Review, remember and forget
 

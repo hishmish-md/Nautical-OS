@@ -147,6 +147,65 @@ class SettingsTest(unittest.TestCase):
         source.write_text("shortcut = 5\n", encoding="utf-8")
         self.assertEqual(settings.load_shortcuts(source), [])
 
+    def test_blur_strength_and_schedule_preserve_unknown_fields(self):
+        self.path.write_text(
+            '# user header\n[visual]\nanimations = true\nblur_strength = "balanced"  # mine\n'
+            'custom_visual = 42\n[theme_schedule]\ncustom_note = "keep"\n[extra]\nflag = true\n',
+            encoding="utf-8",
+        )
+        settings.save_visual_settings(settings.VisualSettings(True, True, False, "frosted"))
+        settings.save_theme_schedule_settings(settings.ThemeScheduleSettings(True, "06:30", "18:45"))
+        content = self.path.read_text(encoding="utf-8")
+        parsed = tomllib.loads(content)
+        self.assertIn("# user header", content)
+        self.assertIn('blur_strength = "frosted"  # mine', content)
+        self.assertEqual(parsed["visual"]["custom_visual"], 42)
+        self.assertEqual(parsed["theme_schedule"]["custom_note"], "keep")
+        self.assertEqual(parsed["extra"], {"flag": True})
+        self.assertEqual(settings.load_visual_settings(), settings.VisualSettings(True, True, False, "frosted"))
+        self.assertEqual(settings.load_theme_schedule_settings(), settings.ThemeScheduleSettings(True, "06:30", "18:45"))
+
+    def test_schedule_validation_explicit_bool_and_rollback(self):
+        # Non-boolean enabled and equal/malformed times fall back safely
+        self.path.write_text(
+            '[visual]\nblur_strength = "ultra"\n'
+            '[theme_schedule]\nenabled = "true"\nlight_time = "09:00"\ntwilight_time = "09:00"\n',
+            encoding="utf-8",
+        )
+        self.assertEqual(settings.load_visual_settings().blur_strength, "balanced")
+        self.assertEqual(settings.load_theme_schedule_settings(), settings.ThemeScheduleSettings(False, "07:00", "19:00"))
+
+        # Equal or invalid times are rejected without overwriting settings
+        before = self.path.read_text(encoding="utf-8")
+        ok, msg = settings.configure_theme_schedule(settings.ThemeScheduleSettings(True, "08:00", "08:00"))
+        self.assertFalse(ok)
+        self.assertIn("different", msg)
+        self.assertEqual(self.path.read_text(encoding="utf-8"), before)
+
+        # Missing helper refuses to enable schedule
+        with patch.object(settings, "find_executable", return_value=None):
+            ok, msg = settings.configure_theme_schedule(settings.ThemeScheduleSettings(True, "07:00", "19:00"))
+            self.assertFalse(ok)
+            self.assertIn("unavailable", msg)
+
+        # Failed sync rolls enabled back to False while keeping chosen times
+        with patch.object(settings, "find_executable", return_value="/usr/bin/nautical-theme-schedule"), \
+             patch.object(settings, "run_theme_schedule", return_value=False):
+            ok, _ = settings.configure_theme_schedule(settings.ThemeScheduleSettings(True, "06:45", "19:15"))
+            self.assertFalse(ok)
+            self.assertEqual(settings.load_theme_schedule_settings(), settings.ThemeScheduleSettings(False, "06:45", "19:15"))
+
+        # Successful enable and disable
+        with patch.object(settings, "find_executable", return_value="/usr/bin/nautical-theme-schedule"), \
+             patch.object(settings, "run_theme_schedule", return_value=True) as helper:
+            ok, msg = settings.configure_theme_schedule(settings.ThemeScheduleSettings(True, "06:45", "19:15"))
+            self.assertTrue(ok)
+            self.assertIn("06:45", msg)
+            helper.assert_called_with("sync", "--apply-now")
+            ok_off, _ = settings.configure_theme_schedule(settings.ThemeScheduleSettings(False, "06:45", "19:15"))
+            self.assertTrue(ok_off)
+            helper.assert_called_with("stop")
+
 
 if __name__ == "__main__":
     unittest.main()

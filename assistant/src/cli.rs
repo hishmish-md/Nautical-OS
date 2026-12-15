@@ -207,6 +207,9 @@ pub struct Diagnose {
     /// Save the latest report to private per-user data storage.
     #[arg(long, conflicts_with = "last")]
     pub save: bool,
+    /// Compare live checks against the saved report in this mode and scope, without saving.
+    #[arg(long,conflicts_with_all=["last","save","explain"])]
+    pub compare: bool,
     /// Ask the local model to explain this report without any additional tools.
     #[arg(long)]
     pub explain: bool,
@@ -360,6 +363,8 @@ mod tests {
             "memory list --machine",
             "memory snapshot --ttl-days 7",
             "diagnose --quick --save",
+            "diagnose --quick --compare",
+            "diagnose --docker --project harbor --service web --compare",
             "diagnose --quick --explain",
             "diagnose --last --explain",
             "docs search --tool docker -- inspect",
@@ -373,6 +378,9 @@ mod tests {
         }
         for args in [
             "diagnose --full --quick",
+            "diagnose --compare --save",
+            "diagnose --compare --last",
+            "diagnose --compare --explain",
             "memory clear --global --project work",
             "ask --project .. -- q",
             "ask --stdin --request-stdin",

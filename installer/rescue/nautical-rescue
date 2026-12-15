@@ -625,16 +625,235 @@ def run(args):
     print("Press Ctrl+X for one boot. Reboot normally to return to the original system.")
 
 
+# The guide describes only the disposable guest from qa/guest.py. It reads
+# sysfs and udev metadata, never raw media, installed files, labels or secrets.
+SYS_BLOCK = Path("/sys/class/block")
+UDEV_DATA = Path("/run/udev/data")
+GUIDE_MNT = Path("/mnt")
+GUIDE_SWAPS = Path("/proc/swaps")
+VM_SERIAL = "NAUTICAL-SCRATCH-01"
+ESP_TYPE = "c12a7328-f81f-11d2-ba4b-00a0c93ec93b"
+LINUX_TYPE = "0fc63daf-8483-4772-8e79-3d69d8477de4"
+BOOT_TYPE = "bc13c2ff-59e6-4262-a352-b275fd6f7172"
+ROOT_TYPE = "4f68bce3-e8cd-4db1-96e7-fbcaf984b709"
+LUKS_TYPE = "ca7d7ccb-63ed-4c53-861c-1742536059cc"
+
+
+class Candidate(NamedTuple):
+    disk: str
+    sequence: int
+    numbers: tuple
+    identities: tuple
+    luks: bool
+
+
+def guide_metadata(number):
+    keys = {"PART_TABLE_TYPE", "PART_ENTRY_SCHEME", "PART_ENTRY_TYPE", "PART_ENTRY_DISK",
+            "PART_ENTRY_NUMBER", "PART_ENTRY_OFFSET", "PART_ENTRY_SIZE", "FS_TYPE", "FS_VERSION",
+            "FS_UUID", "FS_USAGE"}
+    path = UDEV_DATA / ("b" + number)
+    st = path.lstat()
+    require(stat.S_ISREG(st.st_mode) and st.st_size <= MIB, "Missing or excessive udev metadata.")
+    fields = {}
+    for line in path.read_bytes().split(b"\n"):
+        if not line.startswith(b"E:ID_"):
+            continue
+        key, sep, value = line[5:].partition(b"=")
+        key = key.decode("ascii")
+        if key in keys:
+            require(sep and key not in fields, "Conflicting udev metadata. Stop and check the VM.")
+            fields[key] = value.decode("ascii")
+    return fields
+
+
+def guide_number(node):
+    number = (node / "dev").read_text().strip()
+    info = (Path("/dev") / node.name).lstat()
+    require(stat.S_ISBLK(info.st_mode) and number == f"{os.major(info.st_rdev)}:{os.minor(info.st_rdev)}",
+            "Device identity changed or is redirected. Stop and check the guest.")
+    return number
+
+
+def guide_idle(rows):
+    for row in rows:
+        require(not (row.location == "/mnt" or row.location.startswith("/mnt/")
+                     or row.filesystem == "btrfs" or (row.source.startswith("/dev/") and
+                     not re.fullmatch(r"/dev/(?:loop|sr)[0-9]+", row.source))),
+                "A disk or rescue mount is already active. Review existing mounts before doing anything else.")
+    require(len(GUIDE_SWAPS.read_text().splitlines()) == 1, "Active swap prevents guidance.")
+    base = GUIDE_MNT
+    require(stat.S_ISDIR(base.lstat().st_mode) and not any(os.path.lexists(base / name)
+            for name in ("pool", "nautical")), "Use a fresh rescue console with unused /mnt paths.")
+
+
+def guide_candidate():
+    # Optical and RAM-backed devices belong to the live system. Refuse even
+    # a known second witness drive rather than guessing which disk to recover.
+    nodes = {n.name: n for n in SYS_BLOCK.iterdir()
+             if not re.fullmatch(r"(?:(?:loop|ram|zram|sr)[0-9]+|loop[0-9]+p[0-9]+)", n.name)}
+    disks = [node for node in nodes.values() if not (node / "partition").exists()]
+    require(len(disks) == 1, "Need exactly one data disk and no active mappings. "
+            "Review the VM configuration offline, leaving only the scratch disk and rescue ISO.")
+    disk = disks[0]
+    require(re.fullmatch(r"vd[a-z]{1,2}", disk.name)
+            and re.search(r"/virtio[0-9]+/block/" + disk.name + "$", str(disk.resolve(strict=True)))
+            and (disk / "removable").read_text().strip() == "0"
+            and (disk / "serial").read_text().strip() == VM_SERIAL,
+            "Expected the dedicated, non-removable virtio scratch disk from qa/guest.py.")
+    parts = [disk.name + str(i) for i in (1, 2, 3)]
+    require(set(nodes) == {disk.name, *parts}, "Expected exactly three partitions. Review any partial installation.")
+    size = int((disk / "size").read_text()) * 512
+    seq = int((disk / "diskseq").read_text())
+    require(size == 128 * GIB and seq > 0, "Expected the 128 GiB test image and a stable disk identity.")
+    numbers, identities = [], []
+    end = 0
+    encrypted = False
+    for index, name in enumerate([disk.name, *parts]):
+        node = nodes[name]
+        require((node / "ro").read_text().strip() == "0" and not any((node / "holders").iterdir()),
+                "A device is read-only or in use. Do not reopen it.")
+        number = guide_number(node)
+        require(number not in numbers, "Duplicate device metadata.")
+        numbers.append(number)
+        data = guide_metadata(number)
+        fs = data.get("FS_TYPE")
+        if not index:
+            require(data.get("PART_TABLE_TYPE") == "gpt" and not fs, "A complete GPT installation is required.")
+            continue
+        start = int((node / "start").read_text())
+        length = int((node / "size").read_text())
+        require(node.resolve(strict=True).parent == disk.resolve(strict=True)
+                and (node / "partition").read_text().strip() == str(index)
+                and data.get("PART_ENTRY_SCHEME") == "gpt" and data.get("PART_ENTRY_DISK") == numbers[0]
+                and data.get("PART_ENTRY_NUMBER") == str(index)
+                and data.get("PART_ENTRY_OFFSET") == str(start) and data.get("PART_ENTRY_SIZE") == str(length)
+                and end <= start * 512 <= end + 16 * MIB and length > 0,
+                "Partition boundaries or parent evidence disagree. Stop and inspect the VM.")
+        end = (start + length) * 512
+        kind = data.get("PART_ENTRY_TYPE", "").lower()
+        identity = data.get("FS_UUID", "")
+        require(re.fullmatch(r"[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}" if index == 1 else SAFE_UUID, identity)
+                and identity not in identities, "Missing, duplicate or malformed filesystem identity.")
+        identities.append(identity)
+        if index == 1:
+            require(start > 0 and kind == ESP_TYPE and fs == "vfat" and data.get("FS_VERSION") == "FAT32"
+                    and abs(length * 512 - 512 * MIB) <= 2 * MIB, "Expected a 512 MiB FAT32 EFI partition.")
+        elif index == 2:
+            require(kind in (LINUX_TYPE, BOOT_TYPE) and fs == "ext4"
+                    and 1900 * MIB <= length * 512 <= 2050 * MIB, "Expected a separate ext4 boot partition.")
+        else:
+            encrypted = fs == "crypto_LUKS"
+            require((fs == "btrfs" and kind in (LINUX_TYPE, ROOT_TYPE)) or
+                    (encrypted and data.get("FS_VERSION") == "2" and kind in (LINUX_TYPE, ROOT_TYPE, LUKS_TYPE)),
+                    "Partition 3 must be Btrfs or a closed LUKS2 container.")
+        require(data.get("FS_USAGE") == ("crypto" if encrypted else "filesystem"),
+                "Filesystem type and usage evidence disagree.")
+    require(0 < size - end <= 16 * MIB, "Unexpected space beyond the final partition.")
+    return Candidate(disk.name, seq, tuple(numbers), tuple(identities), encrypted)
+
+
+def guide_steps(candidate):
+    require(re.fullmatch(r"vd[a-z]{1,2}", candidate.disk)
+            and re.fullmatch(SAFE_UUID, candidate.identities[2]), "Invalid candidate. No instructions issued.")
+    disk = "/dev/" + candidate.disk
+    mode = "closed LUKS2, contents unknown" if candidate.luks else "Btrfs"
+    print(f"""
+Possible 128 GiB Nautical VM layout on {disk}
+  {disk}1  FAT32 EFI       {disk}2  ext4 boot       {disk}3  {mode}
+This layout cannot prove identity. Check the VM's disk and backup independently.
+No volume was opened or mounted. Use the steps only in the isolated test VM.
+Read the whole guide first. Type one line at a time. Stop on any error.
+Never run the guide output as a script. Keep the virtual disk attached unchanged.
+
+1. Inspect read-only
+  mkdir /mnt/pool /mnt/nautical""")
+    if candidate.luks:
+        print(f"""  mapper=luks-{candidate.identities[2]}
+  cryptsetup open --type luks2 --readonly {disk}3 "$mapper"
+  rootdev="/dev/mapper/$mapper"
+Only cryptsetup should ask for the passphrase. The standard mapper name must
+match the installed configuration. The checks below must confirm the mapping.""")
+    else:
+        print(f"  rootdev={disk}3")
+    boot = (f"  mount -t ext4 -o ro,noload {disk}2 /mnt/nautical/boot\n"
+            f"  mount -t vfat -o ro,umask=0077 {disk}1 /mnt/nautical/boot/efi")
+    print(f"""  mount -t btrfs -o ro,rescue=nologreplay,noatime,subvolid=5 "$rootdev" /mnt/pool
+  mount -t btrfs -o ro,rescue=nologreplay,noatime,subvol=/@ "$rootdev" /mnt/nautical
+{boot}
+  nautical-recovery-check --root /mnt/nautical
+
+2. Choose a known good numbered root snapshot only after the audit passes
+  find /mnt/nautical/.snapshots -mindepth 1 -maxdepth 1 -type d -regextype posix-extended -regex '.*/[1-9][0-9]{{0,8}}' -printf '%f\\n'
+  read -r -p 'Chosen snapshot number: ' n
+  nautical-rescue plan --pool /mnt/pool --root /mnt/nautical --snapshot "$n"
+Review the disk, snapshot, boot and module checks. A refusal ends recovery.
+
+3. Clean up after checking, and repeat after cloning
+Unmount only what you mounted successfully. Stop on any unmount error.
+  umount /mnt/nautical/boot/efi
+  umount /mnt/nautical/boot
+  umount /mnt/nautical
+  umount /mnt/pool""")
+    if candidate.luks:
+        print('  cryptsetup close "$mapper"')
+    print("""
+STOP HERE for diagnosis. The following optional phase WRITES to the VM disk.
+
+4. Optional one-boot clone
+Only after a successful plan and step 3, on a cleanly shut down, backed-up VM.
+Stay in this shell with the same disk and variables. Remounting writable can
+replay metadata. Keep the installed root, boot and EFI read-only.""")
+    if candidate.luks:
+        print(f'  cryptsetup open --type luks2 {disk}3 "$mapper"')
+    print(f"""  mount -t btrfs -o noatime,subvolid=5 "$rootdev" /mnt/pool
+  mount -t btrfs -o ro,noatime,subvol=/@ "$rootdev" /mnt/nautical
+{boot}
+  nautical-rescue clone --pool /mnt/pool --root /mnt/nautical --snapshot "$n"
+Check the plan again before typing its exact confirmation. Wait for Clone ready.
+Repeat step 3. Never boot a partial clone. Do not force an unmount.
+
+5. After cleanup, shut down the VM, remove the ISO and boot the disk once
+In GRUB highlight Nautical Linux LTS - Text recovery and press e.
+Change only rootflags=subvol=/@ to the exact replacement printed by clone.
+Keep unlock and all other parameters. Press Ctrl+X and sign in normally.
+  findmnt -n -o FSROOT --mountpoint /
+  findmnt -n -o OPTIONS --mountpoint /home
+Expect the chosen rescue subvolume and read-only home. Avoid upgrades or repairs
+in the clone. A normal reboot returns to the original system.
+Full guide: /usr/share/doc/nautical-rescue/README.md""")
+
+
+def guide():
+    rows = mounts()
+    live(rows)
+    guide_idle(rows)
+    candidate = guide_candidate()
+    rows = mounts()
+    live(rows)
+    guide_idle(rows)
+    require(guide_candidate() == candidate, "Device evidence changed. No guidance issued.")
+    guide_steps(candidate)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False,
                                      epilog="Guide: /usr/share/doc/nautical-rescue/README.md")
-    parser.add_argument("action", choices=("plan", "clone"))
-    parser.add_argument("--pool", required=True, help="Explicit Btrfs top-level mount under /mnt")
-    parser.add_argument("--root", required=True, help="Explicit read-only @ mount under /mnt")
-    parser.add_argument("--snapshot", required=True, help="Positive local Snapper snapshot number")
+    parser.add_argument("action", choices=("guide", "plan", "clone"),
+                        help="guide prints manual steps for one offline QA virtual disk")
+    parser.add_argument("--pool", help="Explicit Btrfs top-level mount under /mnt")
+    parser.add_argument("--root", help="Explicit read-only @ mount under /mnt")
+    parser.add_argument("--snapshot", help="Positive local Snapper snapshot number")
     args = parser.parse_args()
-    os.umask(0o077)
+    options = (args.pool, args.root, args.snapshot)
+    if args.action == "guide" and any(option is not None for option in options):
+        parser.error("guide takes no disk, mount or snapshot arguments")
+    if args.action != "guide" and None in options:
+        parser.error("plan and clone require --pool, --root and --snapshot")
     try:
+        if args.action == "guide":
+            guide()
+            return 0
+        os.umask(0o077)
         run(args)
         return 0
     except Refusal as error:

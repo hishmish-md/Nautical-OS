@@ -16,7 +16,7 @@ Press **Super + ,** to open Settings or run `nautical-settings`. The Python GTK4
 
 | Page | Argument | What you can do |
 | --- | --- | --- |
-| Appearance | `--page appearance` | Switch between Light and Twilight, change transparency and turn on reduced motion. **Super + T** also changes theme. |
+| Appearance | `--page appearance` | Switch between Light and Twilight, opt into an automatic morning/evening schedule, adjust blur strength, change transparency and turn on reduced motion. **Super + T** also changes theme. |
 | Clipboard | `--page privacy` | Review recording status, storage mode and image capture. Clear saved items after confirmation. |
 | Devices | `--page devices` | Configure displays, audio, network connections, Bluetooth and printers. Expand **Session details** to see the default browser and file manager. |
 | System tools | `--page nautical` | Open diagnostics, Host overview, assistant preferences, local model setup, Recovery or the offline handbook when installed. |
@@ -24,7 +24,16 @@ Press **Super + ,** to open Settings or run `nautical-settings`. The Python GTK4
 
 To get online, choose **Devices → Connect to a network → Activate a connection**. This opens NetworkManager's `nmtui` in a visible terminal. Use **Network profiles** for the graphical editor if installed. The display editor is `nwg-displays` or `wdisplays` in Hyprland and `arandr` in Openbox. Sound, Bluetooth and printers use `pavucontrol`, `blueman-manager` and `system-config-printer`.
 
-Nautical stores visual and clipboard preferences in `$XDG_CONFIG_HOME/nautical/desktop-settings.toml`, normally under `~/.config`. Theme selection lives in `nautical/theme.toml` in the same configuration root. Reduced motion preserves your previous animation setting.
+Nautical stores visual, schedule and clipboard preferences in `$XDG_CONFIG_HOME/nautical/desktop-settings.toml`, normally under `~/.config`. Shared blur presets and schedule defaults live in `/usr/share/nautical/appearance.toml`. Theme selection lives in `nautical/theme.toml` in the same configuration root. Reduced motion preserves your previous animation setting, and disabling transparency preserves your saved blur strength.
+
+### Automatic Light / Twilight Schedule & Blur Strength
+
+- **Opt-in only**: Automatic theme switching is **off by default** (`[theme_schedule] enabled = false`). Nautical stays on **Light** unless you switch manually or explicitly enable the schedule inside Nautical Control Center.
+- **Clock format**: Morning (`light_time`, default `07:00`) and evening (`twilight_time`, default `19:00`) use **24-hour local wall-clock time (`HH:MM`)** with no network access, geolocation or privileged helpers. Both daytime (`07:00`–`19:00`) and overnight schedules are supported; morning and evening times must differ.
+- **Manual toggle interaction**: Pressing **Super + T**, running `nautical-theme light|twilight|toggle`, or clicking Light/Twilight in Control Center switches immediately and records a per-period override in `$XDG_STATE_HOME/nautical/theme-schedule-state.json`. The scheduler will not revert your manual choice during the current window and resumes automatically at the next scheduled boundary. Applying new schedule times or toggling the schedule on clears any previous override and applies the scheduled theme right away; turning the schedule off stops the watcher and keeps your current theme.
+- **Suspend / resume & session process**: While enabled inside a graphical session (Hyprland or Openbox) with a private, user-owned `XDG_RUNTIME_DIR`, `nautical-theme-schedule` runs a single dormant per-user session process protected by an advisory lock (`$XDG_RUNTIME_DIR/nautical/theme-schedule/worker.lock`, never falling back to `/tmp` and never following symlinks). It wakes in bounded intervals (`wake_check_seconds` from `appearance.toml`, default 60 s) so waking from suspend or local clock changes catch up cleanly without polling subprocesses or burning CPU. Stopping, toggling off/on, or signing into a new session uses zero process signaling: the worker self-stops cleanly when settings are disabled, the session changes, or the display socket closes. When disabled, no scheduler process runs.
+- **Blur strength**: Choose **Off**, **Subtle**, **Balanced** (default), or **Frosted** in Appearance. In Hyprland 0.57+, `nautical-theme` writes the corresponding `blur_enabled`, `blur_size`, and `blur_passes` tokens into `generated/hypr-theme.lua` (also respected by `hyprland.lua` layer rules). Openbox uses `xcompmgr` without compositor blur; your blur choice is still saved for Hyprland sessions.
+- **Preserving user preferences**: Settings edits patch only managed keys in `desktop-settings.toml` (preserving comments, unknown keys and other sections). Generated theme files are hash-checked via `$XDG_STATE_HOME/nautical/managed-files.json`, custom `overrides.toml` blur geometry is honored for the default preset, and non-Nautical Openbox themes are never overwritten.
 
 **Super + /** and **Super + F1** show the shortcut reference for your session. Hyprland uses `/usr/share/nautical/shortcuts.toml` with nine workspaces. Openbox opens the four-workspace list in Settings. In both sessions, **Super + Return** opens a terminal. Openbox also supports **Ctrl + Alt + T**. To print the Hyprland reference from a terminal, run `nautical-shortcuts --print`.
 

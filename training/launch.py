@@ -55,12 +55,15 @@ def arguments():
     parser.add_argument("--baseline", action="store_true", help="Score base weights in an evaluation pass")
     parser.add_argument("--reshuffle", action="store_true", help="Change tool-menu order in an evaluation pass")
     parser.add_argument("--allow-model-download", action="store_true", help="Allow fetching pinned upstream model files")
+    parser.add_argument("--pin-merge-cpu", action="store_true",
+                        help="Keep adapter dispatch on the CPU during merge, including under memory pressure")
     parser.add_argument("--plan", action="store_true", help="Verify private sources and describe this stage without invoking it")
     return parser
 
 
 def prepare(args, lock):
     require(args.stage in STAGES and args.tier in TIERS, "Unknown stage or tier")
+    require(not args.pin_merge_cpu or args.stage == "merge", "--pin-merge-cpu requires the merge stage")
     require(bool(re.fullmatch(r"[A-Za-z0-9_-]{1,80}", args.run)), "Invalid experiment label")
     require(args.stage in EVALUATION or not (args.baseline or args.reshuffle),
             "Baseline and reshuffle apply only to evaluation")
@@ -72,6 +75,8 @@ def prepare(args, lock):
     require(not job.is_relative_to(work / "dataset") and not work.is_relative_to(job), "Use separate source and output trees")
     argv = [sys.executable, "-B", str(work / "dataset" / "training" / "run.py"), args.stage,
             "--tier", args.tier, "--root", str(root), "--run", args.run]
+    if args.pin_merge_cpu:
+        argv[2] = str(HERE / "merge_cpu.py")
     if args.baseline:
         argv.append("--baseline")
     if args.reshuffle:
@@ -138,6 +143,7 @@ def run(args):
         print(json.dumps({"source_verified": True, "executed": False, "stage": args.stage,
                           "tier": args.tier, "run": args.run, "requires_review": args.stage != "check",
                           "baseline": args.baseline, "reshuffle": args.reshuffle,
+                          "pin_merge_cpu": args.pin_merge_cpu,
                           "allow_model_download": args.allow_model_download}, indent=2))
         return 0
 

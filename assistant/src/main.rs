@@ -13,6 +13,7 @@ mod project;
 mod protocol;
 mod readings;
 mod relevance;
+mod reports;
 mod store;
 mod window;
 

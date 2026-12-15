@@ -2,6 +2,20 @@
 
 Use **Nautical offline rescue (local root console)** on verified installation media. This tool prepares one temporary boot of an older system in a new writable Btrfs sibling. The original root remains the normal boot choice. The clone shares storage with the original. Keep an independent backup.
 
+## Start with the read-only guide
+
+Start the offline test VM with its installed scratch disk and verified ISO. Leave other disks detached, including the optional second-disk fixture. The [VM launcher](../../qa/guest.py) accepts `--media-first` with `--iso` to return to the ISO menu. Choose **Nautical offline rescue (local root console)**. At the local prompt, before mounting or unlocking anything, run
+
+```sh
+nautical-rescue guide | less
+```
+
+Use Space to page forward, **b** to go back and **q** to leave the viewer. The command only prints a checklist. It never mounts, unlocks, clones or powers off anything. Never pipe its output to a shell. To keep the instructions available after mounting, first capture them in this shell's memory with `steps="$(nautical-rescue guide)"`. Redisplay them with `printf '%s\n' "$steps" | less`. Discard them if the disk or VM changes.
+
+The guide recognizes the single 128 GiB virtio scratch disk created by the project launcher. It compares the kernel partition map with cached udev metadata twice, ignores display labels and distinguishes plain Btrfs from a closed LUKS2 container. A matching shape cannot identify the operating system or establish the contents of a locked volume. Verify the VM and backing image independently. Use the printed paths only for that isolated guest.
+
+If the guide stops, check for other disks, active mappings, mounted filesystems, partial partitions, missing metadata or an unexpected device. Return to a fresh console with only the intended test disk and ISO. Never clear a signature, force an unmount or guess another device name to make a check pass. The guide intentionally withholds instructions for physical hardware and custom VM layouts. Read the installed guide with `less /usr/share/doc/nautical-rescue/README.md`.
+
 ## Quick guide for the disposable VM
 
 These commands assume the dedicated installed VM disk is `/dev/vda` and snapshot 1 is the desired local root snapshot. They are for an offline virtual disk. Do not use a host disk or substitute a drive until you have verified its identity and three partitions. Keep networking disconnected. Work at the local root console.
@@ -15,19 +29,21 @@ mount -t btrfs -o ro,rescue=nologreplay,noatime,subvolid=5 /dev/vda3 /mnt/pool
 mount -t btrfs -o ro,rescue=nologreplay,noatime,subvol=/@ /dev/vda3 /mnt/nautical
 mount -t ext4 -o ro,noload /dev/vda2 /mnt/nautical/boot
 mount -t vfat -o ro,umask=0077 /dev/vda1 /mnt/nautical/boot/efi
-ls -d /mnt/nautical/.snapshots/[0-9]*
+nautical-recovery-check --root /mnt/nautical
+find /mnt/nautical/.snapshots -mindepth 1 -maxdepth 1 -type d -regextype posix-extended -regex '.*/[1-9][0-9]{0,8}' -printf '%f\n'
 nautical-rescue plan --pool /mnt/pool --root /mnt/nautical --snapshot 1
 ```
 
 Stop on any error. The plan performs no writes. A refusal means the compatibility checks did not establish a safe clone. Keep the original system unchanged and use `nautical-recovery-check --root /mnt/nautical` for a read-only report.
 
-2. To create the proposed clone after a successful plan, unmount the four mounts and remount only the top level writable. The top-level mount must be first. Mounting a filesystem writable may replay its journal. Proceed only with a cleanly shut down target.
+2. For diagnosis only, skip to step 3 and stop after cleanup. To create the proposed clone after a successful plan, unmount the four mounts. For LUKS2, close the read-only mapping after unmounting and follow **Encrypted VM** before continuing. Remount only the top level writable. The top-level mount must be first. Mounting a filesystem writable may replay its journal. Proceed only with a cleanly shut down, backed-up target.
 
 ```sh
 umount /mnt/nautical/boot/efi
 umount /mnt/nautical/boot
 umount /mnt/nautical
 umount /mnt/pool
+# Encrypted VM only: close and reopen the mapping here as described below.
 mount -t btrfs -o noatime,subvolid=5 /dev/vda3 /mnt/pool
 mount -t btrfs -o ro,noatime,subvol=/@ /dev/vda3 /mnt/nautical
 mount -t ext4 -o ro,noload /dev/vda2 /mnt/nautical/boot
@@ -62,10 +78,17 @@ Identify partition 3 as the LUKS2 container. The installed mapper name must matc
 ```sh
 cryptsetup luksUUID /dev/vda3
 mapper="luks-$(cryptsetup luksUUID /dev/vda3)"
+cryptsetup open --type luks2 --readonly /dev/vda3 "$mapper"
+```
+
+In every Btrfs mount command above, replace `/dev/vda3` with `"/dev/mapper/$mapper"`. Only for the optional writable phase, after a successful plan and all four unmounts in step 2, reopen the mapping with write access.
+
+```sh
+cryptsetup close "$mapper"
 cryptsetup open --type luks2 /dev/vda3 "$mapper"
 ```
 
-In every Btrfs mount command above, replace `/dev/vda3` with `"/dev/mapper/$mapper"`. After the last unmount, close the mapping you opened.
+After the last unmount in step 3, close only the mapping you opened.
 
 ```sh
 cryptsetup close "$mapper"
@@ -93,6 +116,8 @@ Both kernels on the separate boot filesystem must match the installed and snapsh
 The exact single-device Nautical layout is required, including a numeric read-only local Snapper snapshot, the original root, all six expected Btrfs subvolumes, matching partition UUIDs on the same disk and at least 8 GiB free. Unexpected mounts, configured swap, other root layouts, partial clones, a writable snapshot or an existing destination cause refusal. A clone is published only after preparation with an atomic no-replace rename. There is no promotion, deletion, automatic disk selection, persistent GRUB change, new boot entry or firmware change.
 
 ## Integration and rehearsal
+
+The guide is part of the existing live-only executable. Show `nautical-rescue guide | less` in the rescue greeting. It uses Linux sysfs, the udev database, the live mount table and device-node metadata. It never opens a block device or runs a subprocess. The displayed manual steps use the existing recovery checker, Bash, findutils, less and the tools below. No additional service is needed.
 
 Install `installer/rescue/nautical-rescue` as `/usr/bin/nautical-rescue` mode 0755 and this guide as `/usr/share/doc/nautical-rescue/README.md` mode 0644 on the live image only. The tool checks `nautical.rescue=1`, the guarded Calamares marker and read-only ISO9660 media at `/run/archiso/bootmnt`. It needs Python 3.11 or newer, glibc and the Linux x86-64 [Btrfs ioctl interface](https://btrfs.readthedocs.io/en/latest/btrfs-ioctl.html). The guide uses util-linux, coreutils, btrfs-progs and cryptsetup. No new sudo rule is needed.
 

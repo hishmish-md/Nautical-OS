@@ -114,6 +114,8 @@ The held-out run scores 786 assistant turns and produces `test-tuned.json` and p
 
 CPU merge uses the pinned base plus the completed adapter and requires enough host RAM and free disk for a separate FP16 export. Quantization is a distinct CUDA stage that creates an NF4 export. Both keep earlier artifacts intact. Their destination directories must be absent.
 
+If PEFT requests an `offload_dir` during adapter loading even though the entire base fits on the CPU, use `nautical_training_stage merge --pin-merge-cpu --approved` for the merge invocation below. This keeps adapter placement on the same CPU as the base for that process. It rechecks the supplied source files and runs them unchanged. The additional option does not reduce the RAM required for the merged weights. Keep any interrupted output separate and verify the destination is unused before retrying.
+
 ```bash
 nautical_training_stage merge --approved
 "$PY" -B training/verify_export.py "$JOB/merged" --tier "$TIER" --format merged

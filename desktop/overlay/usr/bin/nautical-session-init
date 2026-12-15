@@ -9,13 +9,20 @@ XDG_STATE_HOME="${XDG_STATE_HOME:-$HOME/.local/state}"
 STATE_DIR="$XDG_STATE_HOME/nautical"
 mkdir -p "$STATE_DIR"
 
-# 1. Ensure generated theme files and cached wallpaper PNGs are up to date
+# 1. If the user explicitly opted into automatic Light/Twilight scheduling,
+#    sync the scheduled theme before generating files and start the single
+#    dormant session watcher (no-op when disabled).
+if command -v nautical-theme-schedule >/dev/null 2>&1; then
+    nautical-theme-schedule sync --no-reload || true
+fi
+
+# 2. Ensure generated theme files and cached wallpaper PNGs are up to date
 #    (respects user edits; never overwrites user-modified files)
 if command -v nautical-theme >/dev/null 2>&1; then
     nautical-theme apply --no-reload || true
 fi
 
-# 2. Manage only this user's wallpaper process. The environment import must
+# 3. Manage only this user's wallpaper process. The environment import must
 # finish before the first start, even on a slow first login.
 if [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ] && [ -n "${WAYLAND_DISPLAY:-}" ]; then
     if systemctl --user import-environment WAYLAND_DISPLAY HYPRLAND_INSTANCE_SIGNATURE &&

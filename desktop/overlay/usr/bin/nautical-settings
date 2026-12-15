@@ -144,6 +144,7 @@ class NauticalSettingsWindow(Gtk.ApplicationWindow):
         self._message_id = 0
         self._active_theme = backend.read_active_theme()
         self._visual = backend.load_visual_settings()
+        self._schedule = backend.load_theme_schedule_settings()
         self._clipboard = backend.load_clipboard_settings()
         self._tools = {tool.key: tool for tool in backend.discover_tools()}
         self._summary = backend.get_session_summary()
@@ -283,6 +284,7 @@ class NauticalSettingsWindow(Gtk.ApplicationWindow):
             try:
                 if self.get_visible():
                     self._visual = backend.load_visual_settings()
+                    self._schedule = backend.load_theme_schedule_settings()
                     self._clipboard = backend.load_clipboard_settings()
                     self._active_theme = backend.read_active_theme()
                     self._sync()
@@ -337,7 +339,13 @@ class NauticalSettingsWindow(Gtk.ApplicationWindow):
         self._themes[self._active_theme].set_active(True)
         self._anim_switch.set_active(not no_motion)
         self._trans_switch.set_active(self._visual.transparency)
+        if self._visual.blur_strength in self._blur_choices:
+            self._blur_choices[self._visual.blur_strength].set_active(True)
         self._motion_switch.set_active(self._visual.reduced_motion)
+        self._sched_enable.set_active(self._schedule.enabled)
+        self._set_time_spin(self._sched_light_h, self._sched_light_m, self._schedule.light_time)
+        self._set_time_spin(self._sched_twilight_h, self._sched_twilight_m, self._schedule.twilight_time)
+        self._update_schedule_hint()
         self._clip_enable.set_active(self._clipboard.enabled)
         self._storage[self._clipboard.mode].set_active(True)
         self._clip_images.set_active(self._clipboard.record_images)
@@ -346,11 +354,27 @@ class NauticalSettingsWindow(Gtk.ApplicationWindow):
 
     def _sensitivity(self):
         helper = bool(backend.find_executable("nautical-theme"))
+        sched_helper = bool(backend.find_executable("nautical-theme-schedule"))
         usable = not self._busy and helper
         self._theme_missing.set_visible(not helper)
         self._theme_card.set_sensitive(usable)
         self._effects.set_sensitive(usable)
         self._anim_switch.set_sensitive(not self._visual.reduced_motion)
+        blur_usable = usable and self._visual.transparency
+        for item in self._blur_choices.values():
+            item.set_sensitive(blur_usable)
+        sched_usable = usable and sched_helper
+        self._schedule_card.set_sensitive(sched_usable)
+        self._sched_enable.set_sensitive(sched_usable or (not self._busy and self._schedule.enabled))
+        times_usable = sched_usable and self._sched_enable.get_active()
+        for widget in (
+            self._sched_light_h, self._sched_light_m,
+            self._sched_twilight_h, self._sched_twilight_m,
+        ):
+            widget.set_sensitive(times_usable)
+        light_t, twilight_t = self._read_schedule_spins()
+        valid_times, _ = backend.validate_schedule_times(light_t, twilight_t)
+        self._sched_apply.set_sensitive(times_usable and valid_times)
         blocked = backend.clipboard_unavailable()
         self._clip_enable.set_sensitive(not self._busy and (not blocked or self._clipboard.enabled))
         choices = not self._busy and not blocked and self._clipboard.enabled
@@ -360,8 +384,63 @@ class NauticalSettingsWindow(Gtk.ApplicationWindow):
         self._clear.set_sensitive(not self._busy and bool(backend.find_executable("nautical-clipboard-service")))
 
 
+    @staticmethod
+    def _time_spin(upper, label, on_changed):
+        adj = Gtk.Adjustment(value=0, lower=0, upper=upper, step_increment=1, page_increment=5)
+        spin = Gtk.SpinButton(adjustment=adj, climb_rate=1, digits=0)
+        spin.set_numeric(True)
+        spin.set_wrap(True)
+        spin.set_width_chars(2)
+        spin.update_property([Gtk.AccessibleProperty.LABEL], [label])
+        spin.connect("output", lambda s: (s.set_text(f"{s.get_value_as_int():02d}"), True)[1])
+        spin.connect("value-changed", on_changed)
+        return spin
+
+    @staticmethod
+    def _set_time_spin(hour_spin, minute_spin, value):
+        try:
+            hh, mm = value.split(":")
+            hour_spin.set_value(int(hh))
+            minute_spin.set_value(int(mm))
+        except (ValueError, AttributeError):
+            hour_spin.set_value(7)
+            minute_spin.set_value(0)
+
+    def _read_schedule_spins(self):
+        light_t = f"{self._sched_light_h.get_value_as_int():02d}:{self._sched_light_m.get_value_as_int():02d}"
+        twilight_t = f"{self._sched_twilight_h.get_value_as_int():02d}:{self._sched_twilight_m.get_value_as_int():02d}"
+        return light_t, twilight_t
+
+    def _update_schedule_hint(self):
+        light_t, twilight_t = self._read_schedule_spins()
+        valid, err = backend.validate_schedule_times(light_t, twilight_t)
+        if not backend.find_executable("nautical-theme-schedule"):
+            self._sched_hint.set_text("The automatic theme schedule helper is unavailable.")
+            return
+        if not self._sched_enable.get_active():
+            self._sched_hint.set_text(
+                "Automatic switching is off. Choose Light or Twilight above, or press Super + T anytime."
+            )
+            return
+        if not valid:
+            self._sched_hint.set_text(err)
+            return
+        detail = (
+            f"24-hour local time: Light at {light_t}, Twilight at {twilight_t}. "
+            "Manual switches stay active until the next scheduled change."
+        )
+        if (
+            self._schedule.enabled
+            and light_t == self._schedule.light_time
+            and twilight_t == self._schedule.twilight_time
+        ):
+            next_at = backend.manual_override_until()
+            if next_at:
+                detail = f"Manual theme override active until {next_at}. {detail}"
+        self._sched_hint.set_text(detail)
+
     def _appearance(self):
-        area, box = page("Appearance", "Choose your desktop colors and motion. Press Super + T to switch themes.")
+        area, box = page("Appearance", "Choose your desktop colors, blur and motion. Press Super + T to switch themes.")
         self._theme_card = card("Desktop theme")
         choices = row(10)
         choices.set_homogeneous(True)
@@ -384,6 +463,45 @@ class NauticalSettingsWindow(Gtk.ApplicationWindow):
             self._themes[mode] = choice
         self._theme_card.append(choices)
         box.append(self._theme_card)
+
+        self._schedule_card = card("Automatic theme schedule")
+        self._sched_enable = control(
+            self._schedule_card, "Switch automatically",
+            "Change between Light and Twilight at your local morning and evening times. Off by default.",
+            self._schedule_toggled,
+        )
+        times_row = row(14)
+        times_row.set_hexpand(True)
+        light_box = row(6)
+        light_box.set_hexpand(True)
+        light_box.append(words("Light starts", "Local 24-hour time"))
+        self._sched_light_h = self._time_spin(23, "Light start hour", self._schedule_time_edited)
+        self._sched_light_m = self._time_spin(59, "Light start minute", self._schedule_time_edited)
+        light_box.append(self._sched_light_h)
+        light_box.append(text(":", "time-sep"))
+        light_box.append(self._sched_light_m)
+        times_row.append(light_box)
+        add_row(self._schedule_card, times_row)
+
+        twilight_row = row(14)
+        twilight_row.set_hexpand(True)
+        twilight_box = row(6)
+        twilight_box.set_hexpand(True)
+        twilight_box.append(words("Twilight starts", "Local 24-hour time"))
+        self._sched_twilight_h = self._time_spin(23, "Twilight start hour", self._schedule_time_edited)
+        self._sched_twilight_m = self._time_spin(59, "Twilight start minute", self._schedule_time_edited)
+        twilight_box.append(self._sched_twilight_h)
+        twilight_box.append(text(":", "time-sep"))
+        twilight_box.append(self._sched_twilight_m)
+        twilight_row.append(twilight_box)
+        self._sched_apply = button("Apply times", self._schedule_apply_clicked)
+        twilight_row.append(self._sched_apply)
+        add_row(self._schedule_card, twilight_row)
+
+        self._sched_hint = text("", "summary")
+        self._schedule_card.append(self._sched_hint)
+        box.append(self._schedule_card)
+
         self._effects = card("Motion and transparency")
         self._anim_switch = control(
             self._effects, "Window animations",
@@ -395,6 +513,28 @@ class NauticalSettingsWindow(Gtk.ApplicationWindow):
             "Use translucent panels and terminals. Hyprland also adds blur.",
             self._visual_changed,
         )
+        blur_detail = (
+            "Applies in Hyprland sessions. Openbox does not blur windows."
+            if backend.session_name() == "x11" else
+            "Adjust frosted-glass blur behind translucent windows and panels."
+        )
+        blur_section = column(8)
+        blur_section.append(words("Blur strength", blur_detail))
+        blur_row = row(8)
+        blur_row.set_homogeneous(True)
+        self._blur_choices = {}
+        first_blur = None
+        for preset in backend.blur_presets():
+            choice = Gtk.ToggleButton(label=preset.label)
+            if first_blur is None:
+                first_blur = choice
+            else:
+                choice.set_group(first_blur)
+            choice.connect("toggled", self._blur_changed, preset.key)
+            blur_row.append(choice)
+            self._blur_choices[preset.key] = choice
+        blur_section.append(blur_row)
+        add_row(self._effects, blur_section)
         self._motion_switch = control(
             self._effects, "Reduced motion",
             "Pause animations and transitions without losing the saved preference.",
@@ -416,11 +556,27 @@ class NauticalSettingsWindow(Gtk.ApplicationWindow):
 
         self._work(change)
 
+    def _selected_blur_strength(self):
+        for key, btn in self._blur_choices.items():
+            if btn.get_active():
+                return key
+        return self._visual.blur_strength
+
+    def _blur_changed(self, choice, key):
+        if self._syncing or self._busy or not choice.get_active() or key == self._visual.blur_strength:
+            return
+        self._visual_changed(None, None)
+
     def _visual_changed(self, _switch, _param):
         if self._syncing or self._busy:
             return
         animations = self._visual.animations if self._visual.reduced_motion else self._anim_switch.get_active()
-        new = backend.VisualSettings(animations, self._trans_switch.get_active(), self._motion_switch.get_active())
+        new = backend.VisualSettings(
+            animations,
+            self._trans_switch.get_active(),
+            self._motion_switch.get_active(),
+            self._selected_blur_strength(),
+        )
 
         def change():
             backend.save_visual_settings(new)
@@ -429,6 +585,46 @@ class NauticalSettingsWindow(Gtk.ApplicationWindow):
             return False, "Preferences saved, but the desktop refresh failed. Sign in again to retry."
 
         self._work(change)
+
+    def _schedule_time_edited(self, _spin):
+        if self._syncing:
+            return
+        self._update_schedule_hint()
+        self._sensitivity()
+
+    def _schedule_toggled(self, _switch, _param):
+        if self._syncing or self._busy:
+            return
+        enabled = self._sched_enable.get_active()
+        light_t, twilight_t = self._read_schedule_spins()
+        valid, err = backend.validate_schedule_times(light_t, twilight_t)
+        if enabled and not valid:
+            self._update_schedule_hint()
+            self._notice(err, error=True)
+            self._sync()
+            return
+        prefs = backend.ThemeScheduleSettings(
+            enabled=enabled,
+            light_time=light_t if valid else self._schedule.light_time,
+            twilight_time=twilight_t if valid else self._schedule.twilight_time,
+        )
+        self._work(lambda: backend.configure_theme_schedule(prefs, apply_now=True))
+
+    def _schedule_apply_clicked(self, _button):
+        if self._syncing or self._busy:
+            return
+        light_t, twilight_t = self._read_schedule_spins()
+        valid, err = backend.validate_schedule_times(light_t, twilight_t)
+        if not valid:
+            self._update_schedule_hint()
+            self._notice(err, error=True)
+            return
+        prefs = backend.ThemeScheduleSettings(
+            enabled=self._sched_enable.get_active(),
+            light_time=light_t,
+            twilight_time=twilight_t,
+        )
+        self._work(lambda: backend.configure_theme_schedule(prefs, apply_now=True))
 
     def _privacy(self):
         area, box = page("Clipboard privacy", "History is off by default. Enabling it may save passwords and private text.")

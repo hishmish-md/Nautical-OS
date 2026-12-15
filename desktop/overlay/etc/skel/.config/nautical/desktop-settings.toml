@@ -5,6 +5,12 @@
 animations = true
 transparency = true
 reduced_motion = false
+blur_strength = "balanced"
+
+[theme_schedule]
+enabled = false
+light_time = "07:00"
+twilight_time = "19:00"
 
 [clipboard]
 enabled = false

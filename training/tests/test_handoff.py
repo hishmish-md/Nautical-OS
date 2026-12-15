@@ -176,6 +176,12 @@ class PrivateHandoff(unittest.TestCase):
 
         _, job, argv = launch.prepare(args("check"), self.lock)
         self.assertNotIn("--approved", argv)
+        with self.assertRaises(ValueError):
+            launch.prepare(args("train", "--approved", "--pin-merge-cpu"), self.lock)
+        _, _, cpu = launch.prepare(args("merge", "--approved", "--pin-merge-cpu"), self.lock)
+        self.assertEqual(cpu[2], str(launch.HERE / "merge_cpu.py"))
+        self.assertEqual(cpu[3], "merge")
+        self.assertIn("--approved", cpu)
         self.assertFalse(job.exists())
         for stage in launch.STAGES[1:]:
             with self.subTest(stage=stage), self.assertRaises(ValueError):

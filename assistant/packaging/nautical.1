@@ -36,6 +36,13 @@ List and clear act on the selected project. Disabling keeps existing records.
 Run read-only checks. With
 .B \-\-save
 replace the latest private report. With
+.B \-\-compare
+compare current readings with that report using the same diagnostic mode
+and Compose filters. This leaves the saved report unchanged and uses no
+model. A missing, incompatible or future-dated report stops the comparison.
+Unavailable checks and transient memory samples are identified separately.
+Boot timing and per-boot journal counts are excluded from change claims.
+Use this option separately from save, last and explain. With
 .B \-\-last
 read the saved report. Use
 .B \-\-explain
@@ -158,6 +165,8 @@ defaults. The assistant's optional context_length preference can lower the budge
 .SH EXAMPLES
 .EX
 nautical diagnose \-\-quick
+nautical diagnose \-\-quick \-\-save
+nautical diagnose \-\-quick \-\-compare
 nautical memory scan \-\-project workshop \-\-path .
 nautical docs search \-\-tool pacman \-\- integrity
 nautical inspect storage.usage '{"mount_id":"root"}'

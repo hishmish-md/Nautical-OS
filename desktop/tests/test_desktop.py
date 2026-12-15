@@ -139,8 +139,9 @@ class TestNauticalDesktop(unittest.TestCase):
         self.assertNotIn("wl-paste --type image --watch cliphist store", lua_text)
         self.assertIn("nautical-clipboard-service sync", lua_text)
 
-        # Welcome once
+        # Welcome once & layer blur respects theme.blur_enabled
         self.assertIn("nautical-launch-ui --welcome-once", lua_text)
+        self.assertIn("blur = theme.blur_enabled", lua_text)
         self.assertTrue(check_balanced_braces(lua_text, lua=True))
 
     def test_privacy_first_clipboard_service_and_picker(self) -> None:
@@ -450,12 +451,279 @@ class TestNauticalDesktop(unittest.TestCase):
             self.assertIn('XTERM_BG="#091426"', twilight_xterm)
             self.assertIn('XTERM_FG="#E6F1FC"', twilight_xterm)
 
-            # 3. User-modified generated file is never overwritten
+            # 3. Blur strength presets & overrides.toml preservation
+            for strength, expected_enabled, expected_size, expected_passes in (
+                ("off", "false", 0, 0),
+                ("subtle", "true", 4, 2),
+                ("balanced", "true", 7, 3),
+                ("frosted", "true", 11, 4),
+            ):
+                backend.save_visual_settings(
+                    backend.VisualSettings(animations=True, transparency=True, reduced_motion=False, blur_strength=strength),
+                    config_dir=cfg,
+                )
+                theme_mod.apply_theme("light", themes_dir=THEMES_DIR, config_dir=cfg, cache_dir=cache, state_dir=state, reload_live=False)
+                lua_out = (gen / "hypr-theme.lua").read_text(encoding="utf-8")
+                self.assertIn(f"blur_enabled = {expected_enabled}", lua_out)
+                self.assertIn(f"blur_size = {expected_size}", lua_out)
+                self.assertIn(f"blur_passes = {expected_passes}", lua_out)
+
+            # Transparency OFF disables blur even if blur_strength is frosted (preserving saved blur_strength)
+            backend.save_visual_settings(
+                backend.VisualSettings(animations=True, transparency=False, reduced_motion=False, blur_strength="frosted"),
+                config_dir=cfg,
+            )
+            theme_mod.apply_theme("light", themes_dir=THEMES_DIR, config_dir=cfg, cache_dir=cache, state_dir=state, reload_live=False)
+            lua_no_trans = (gen / "hypr-theme.lua").read_text(encoding="utf-8")
+            self.assertIn("blur_enabled = false", lua_no_trans)
+            self.assertEqual(backend.load_visual_settings(cfg).blur_strength, "frosted")
+
+            # Custom overrides.toml blur geometry is honored when blur_strength is default ("balanced")
+            backend.save_visual_settings(
+                backend.VisualSettings(animations=True, transparency=True, reduced_motion=False, blur_strength="balanced"),
+                config_dir=cfg,
+            )
+            (cfg / "nautical" / "overrides.toml").write_text("[geometry]\nblur_size = 9\nblur_passes = 2\n", encoding="utf-8", newline="\n")
+            theme_mod.apply_theme("light", themes_dir=THEMES_DIR, config_dir=cfg, cache_dir=cache, state_dir=state, reload_live=False)
+            lua_override = (gen / "hypr-theme.lua").read_text(encoding="utf-8")
+            self.assertIn("blur_size = 9", lua_override)
+            self.assertIn("blur_passes = 2", lua_override)
+            (cfg / "nautical" / "overrides.toml").unlink()
+
+            # 4. User-modified generated file is never overwritten
             kitty = gen / "kitty-theme.conf"
             kitty.write_text("# user override\nforeground #abcdef\n", encoding="utf-8", newline="\n")
             report = theme_mod.apply_theme("light", themes_dir=THEMES_DIR, config_dir=cfg, cache_dir=cache, state_dir=state, reload_live=False)
             self.assertIn("# user override", kitty.read_text(encoding="utf-8"))
             self.assertTrue(any("skipped (user modified)" in line for line in report))
+
+    def test_appearance_toml_and_theme_schedule_opt_in_and_behavior(self) -> None:
+        from datetime import datetime
+
+        appearance_toml = OVERLAY / "usr" / "share" / "nautical" / "appearance.toml"
+        self.assertTrue(appearance_toml.is_file())
+        with appearance_toml.open("rb") as fh:
+            ap_data = tomllib.load(fh)
+        self.assertEqual(ap_data["blur"]["default"], "balanced")
+        self.assertEqual(ap_data["blur"]["order"], ["off", "subtle", "balanced", "frosted"])
+        self.assertFalse(ap_data["schedule"]["default_enabled"])
+        self.assertEqual(ap_data["schedule"]["default_light_time"], "07:00")
+        self.assertEqual(ap_data["schedule"]["default_twilight_time"], "19:00")
+
+        # Skel defaults: opt-in OFF, balanced blur
+        with (SKEL_CFG / "nautical" / "desktop-settings.toml").open("rb") as fh:
+            skel_settings = tomllib.load(fh)
+        self.assertEqual(skel_settings["visual"]["blur_strength"], "balanced")
+        self.assertIs(skel_settings["theme_schedule"]["enabled"], False)
+        self.assertEqual(skel_settings["theme_schedule"]["light_time"], "07:00")
+        self.assertEqual(skel_settings["theme_schedule"]["twilight_time"], "19:00")
+
+        # Session init hooks schedule sync before apply; scheduler uses zero signaling and no /tmp fallback
+        session_init = (BIN_DIR / "nautical-session-init").read_text(encoding="utf-8")
+        self.assertIn("nautical-theme-schedule sync --no-reload", session_init)
+        sched_script = (BIN_DIR / "nautical-theme-schedule").read_text(encoding="utf-8")
+        self.assertNotIn("killall", sched_script)
+        self.assertNotIn("pkill", sched_script)
+        self.assertNotIn("os.kill", sched_script)
+        self.assertNotIn("os.chmod(", sched_script)
+        self.assertNotIn('TMPDIR', sched_script)
+        self.assertNotIn('nautical-runtime-', sched_script)
+
+        apcfg = load_python_module_from_path("nautical_apcfg_test", LIB_DIR / "appearance_config.py")
+        sched_mod = load_python_module_from_path("nautical_theme_sched_test", BIN_DIR / "nautical-theme-schedule")
+        theme_mod = load_python_module_from_path("nautical_theme_sched_apply", BIN_DIR / "nautical-theme")
+
+        # Daytime schedule windows (07:00 light, 19:00 twilight)
+        w_day = apcfg.compute_schedule_window(datetime(2026, 12, 15, 16, 0), "07:00", "19:00")
+        self.assertEqual(w_day.desired_theme, "light")
+        self.assertEqual(w_day.period_key, "2026-12-15T07:00")
+        self.assertEqual(w_day.next_transition_iso, "2026-12-15T19:00")
+
+        w_eve = apcfg.compute_schedule_window(datetime(2026, 12, 15, 19, 0), "07:00", "19:00")
+        self.assertEqual(w_eve.desired_theme, "twilight")
+        self.assertEqual(w_eve.period_key, "2026-12-15T19:00")
+        self.assertEqual(w_eve.next_transition_iso, "2026-12-16T07:00")
+
+        w_early = apcfg.compute_schedule_window(datetime(2026, 12, 16, 3, 30), "07:00", "19:00")
+        self.assertEqual(w_early.desired_theme, "twilight")
+        self.assertEqual(w_early.period_key, "2026-12-15T19:00")
+        self.assertEqual(w_early.next_transition_iso, "2026-12-16T07:00")
+
+        # Overnight / night-shift schedule (20:00 light, 08:00 twilight)
+        w_night_light = apcfg.compute_schedule_window(datetime(2026, 12, 15, 22, 0), "20:00", "08:00")
+        self.assertEqual(w_night_light.desired_theme, "light")
+        w_night_dark = apcfg.compute_schedule_window(datetime(2026, 12, 16, 10, 0), "20:00", "08:00")
+        self.assertEqual(w_night_dark.desired_theme, "twilight")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cfg = root / "config"
+            state = root / "state"
+            (cfg / "nautical").mkdir(parents=True)
+            (cfg / "nautical" / "theme.toml").write_text('active = "light"\n', encoding="utf-8", newline="\n")
+
+            # Disabled by default: never switches even at 21:00
+            switched: list[str] = []
+            res_off = sched_mod.evaluate_and_apply(
+                now=datetime(2026, 12, 15, 21, 0),
+                config_dir=cfg,
+                state_dir=state,
+                theme_applier=lambda t: switched.append(t) or True,
+            )
+            self.assertEqual(res_off["action"], "disabled")
+            self.assertEqual(switched, [])
+
+            # Opt in to schedule
+            (cfg / "nautical" / "desktop-settings.toml").write_text(
+                '[theme_schedule]\nenabled = true\nlight_time = "07:00"\ntwilight_time = "19:00"\n',
+                encoding="utf-8",
+                newline="\n",
+            )
+
+            # At 21:00, switches from light -> twilight
+            def fake_switch(target: str) -> bool:
+                switched.append(target)
+                (cfg / "nautical" / "theme.toml").write_text(f'active = "{target}"\n', encoding="utf-8", newline="\n")
+                return True
+
+            res_sw = sched_mod.evaluate_and_apply(
+                now=datetime(2026, 12, 15, 21, 0),
+                config_dir=cfg,
+                state_dir=state,
+                theme_applier=fake_switch,
+            )
+            self.assertEqual(res_sw["action"], "switched")
+            self.assertEqual(switched, ["twilight"])
+
+            # Manual toggle (e.g. Super+T -> light at 21:15) is respected until 07:00
+            (cfg / "nautical" / "theme.toml").write_text('active = "light"\n', encoding="utf-8", newline="\n")
+            recorded = theme_mod.record_manual_override_if_scheduled(
+                cfg, state, "light", now=datetime(2026, 12, 15, 21, 15)
+            )
+            self.assertTrue(recorded)
+            switched.clear()
+            res_ov = sched_mod.evaluate_and_apply(
+                now=datetime(2026, 12, 15, 23, 0),
+                config_dir=cfg,
+                state_dir=state,
+                theme_applier=fake_switch,
+            )
+            self.assertEqual(res_ov["action"], "overridden")
+            self.assertTrue(res_ov["manual_override_active"])
+            self.assertEqual(switched, [])
+
+            # Simulated suspend across boundary: wake at 20:00 next evening -> override expired, switches to twilight
+            res_wake = sched_mod.evaluate_and_apply(
+                now=datetime(2026, 12, 16, 20, 0),
+                config_dir=cfg,
+                state_dir=state,
+                theme_applier=fake_switch,
+            )
+            self.assertEqual(res_wake["action"], "switched")
+            self.assertFalse(res_wake["manual_override_active"])
+            self.assertEqual(switched, ["twilight"])
+
+    def test_theme_schedule_runtime_security_and_lifecycle(self) -> None:
+        sched_mod = load_python_module_from_path("nautical_theme_sched_life", BIN_DIR / "nautical-theme-schedule")
+
+        # 1. Missing or relative XDG_RUNTIME_DIR is rejected (no /tmp fallback)
+        with mock.patch.dict(os.environ, {}, clear=True):
+            self.assertIsNone(sched_mod.runtime_schedule_dir())
+        with mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": "relative/path"}, clear=True):
+            self.assertIsNone(sched_mod.runtime_schedule_dir())
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            rt_root = root / "runtime"
+            rt_root.mkdir()
+            cfg = root / "config"
+            (cfg / "nautical").mkdir(parents=True)
+            (cfg / "nautical" / "desktop-settings.toml").write_text(
+                '[theme_schedule]\nenabled = true\nlight_time = "07:00"\ntwilight_time = "19:00"\n',
+                encoding="utf-8",
+                newline="\n",
+            )
+
+            # 2. Owned private runtime dir succeeds; symlinked runtime files are refused
+            rt_dir = sched_mod.runtime_schedule_dir(runtime_root=rt_root, create=True)
+            self.assertIsNotNone(rt_dir)
+            assert rt_dir is not None
+            self.assertTrue(rt_dir.is_dir())
+
+            # Simulate symlink target on control.json via lstat mock (portable on Windows too)
+            fake_link_stat = mock.Mock(st_mode=0o120777, st_uid=getattr(os, "getuid", lambda: 0)())
+            with mock.patch.object(sched_mod.os, "lstat", return_value=fake_link_stat):
+                self.assertFalse(sched_mod._atomic_write_json(rt_dir, "control.json", {"enabled": True}))
+                self.assertIsNone(sched_mod.runtime_schedule_dir(runtime_root=rt_root, create=False))
+
+            # 3. No live graphical session -> ensure_worker_running never spawns a process
+            with (
+                mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": str(cfg), "XDG_RUNTIME_DIR": str(rt_root)}, clear=True),
+                mock.patch.object(sched_mod.subprocess, "Popen") as popen,
+            ):
+                self.assertTrue(sched_mod.ensure_worker_running(runtime_root=rt_root))
+                popen.assert_not_called()
+
+            # 4. Live session with bad XDG_RUNTIME_DIR fails cleanly instead of falling back to /tmp
+            wl_env = {"XDG_CONFIG_HOME": str(cfg), "WAYLAND_DISPLAY": "wayland-1", "HYPRLAND_INSTANCE_SIGNATURE": "sig1"}
+            with (
+                mock.patch.dict(os.environ, wl_env, clear=True),
+                mock.patch.object(sched_mod.subprocess, "Popen") as popen,
+            ):
+                self.assertFalse(sched_mod.ensure_worker_running())
+                popen.assert_not_called()
+
+            # 5. Single-instance: already-locked same session does not double-spawn
+            wl_env_rt = dict(wl_env, XDG_RUNTIME_DIR=str(rt_root))
+            sess1 = sched_mod.current_session_token(wl_env_rt)
+            sched_mod._atomic_write_json(rt_dir, sched_mod.WORKER_META_NAME, {"pid": 12345, "session": sess1})
+            sched_mod.write_control(rt_dir, enabled=True, session_token=sess1)
+            with (
+                mock.patch.dict(os.environ, wl_env_rt, clear=True),
+                mock.patch.object(sched_mod, "is_worker_lock_held", return_value=True),
+                mock.patch.object(sched_mod, "nudge_worker") as nudge,
+                mock.patch.object(sched_mod.subprocess, "Popen") as popen,
+            ):
+                self.assertTrue(sched_mod.ensure_worker_running(runtime_root=rt_root))
+                popen.assert_not_called()
+                nudge.assert_called_once()
+
+            # 6. Quick toggle off -> on: request_stop writes enabled=False, then ensure_worker_running
+            #    re-enables and spawns a replacement worker even if old worker hasn't released lock yet
+            with (
+                mock.patch.dict(os.environ, wl_env_rt, clear=True),
+                mock.patch.object(sched_mod, "nudge_worker"),
+            ):
+                sched_mod.request_stop(runtime_root=rt_root)
+                self.assertFalse(sched_mod.read_control(rt_dir)["enabled"])
+                self.assertFalse(
+                    sched_mod.worker_should_continue(my_session=sess1, rt_dir=rt_dir, config_dir=cfg, check_display=False)
+                )
+
+            with (
+                mock.patch.dict(os.environ, wl_env_rt, clear=True),
+                mock.patch.object(sched_mod, "is_worker_lock_held", return_value=True),
+                mock.patch.object(sched_mod, "nudge_worker"),
+                mock.patch.object(sched_mod.subprocess, "Popen") as popen,
+            ):
+                self.assertTrue(sched_mod.ensure_worker_running(runtime_root=rt_root))
+                popen.assert_called_once()
+
+            # 7. Signout / relogin (new session token) or wrong session causes old worker to self-stop
+            x11_env_rt = {"XDG_CONFIG_HOME": str(cfg), "XDG_RUNTIME_DIR": str(rt_root), "DISPLAY": ":0"}
+            sess2 = sched_mod.current_session_token(x11_env_rt)
+            self.assertNotEqual(sess1, sess2)
+            sched_mod.write_control(rt_dir, enabled=True, session_token=sess2)
+            self.assertFalse(
+                sched_mod.worker_should_continue(my_session=sess1, rt_dir=rt_dir, config_dir=cfg, check_display=False)
+            )
+            self.assertTrue(
+                sched_mod.worker_should_continue(my_session=sess2, rt_dir=rt_dir, config_dir=cfg, check_display=False)
+            )
+            with mock.patch.object(sched_mod, "is_session_display_alive", return_value=False):
+                self.assertFalse(
+                    sched_mod.worker_should_continue(my_session=sess2, rt_dir=rt_dir, config_dir=cfg, check_display=True)
+                )
 
     def test_svg_xml_json_toml_braces_and_scripts(self) -> None:
         for path in list(OVERLAY.rglob("*.svg")) + list(OVERLAY.rglob("*.xml")):
@@ -483,9 +751,11 @@ class TestNauticalDesktop(unittest.TestCase):
 
         for script in (
             BIN_DIR / "nautical-theme",
+            BIN_DIR / "nautical-theme-schedule",
             BIN_DIR / "nautical-shortcuts",
             BIN_DIR / "nautical-settings",
             BIN_DIR / "nautical-clipboard-service",
+            LIB_DIR / "appearance_config.py",
             LIB_DIR / "settings_backend.py",
             LIB_DIR / "settings_style.py",
         ):

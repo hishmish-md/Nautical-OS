@@ -7,11 +7,18 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
+
+_LIB_DIR = str(Path(__file__).resolve().parent)
+if _LIB_DIR not in sys.path:
+    sys.path.insert(0, _LIB_DIR)
+
+import appearance_config as apcfg  # noqa: E402
 
 DEFAULT_SHORTCUTS_PATH = Path("/usr/share/nautical/shortcuts.toml")
 DEFAULT_THEMES_DIR = Path("/usr/share/nautical/themes")
@@ -22,6 +29,14 @@ class VisualSettings:
     animations: bool = True
     transparency: bool = True
     reduced_motion: bool = False
+    blur_strength: str = "balanced"
+
+
+@dataclass(frozen=True)
+class ThemeScheduleSettings:
+    enabled: bool = False
+    light_time: str = "07:00"
+    twilight_time: str = "19:00"
 
 
 @dataclass(frozen=True)
@@ -46,6 +61,11 @@ def xdg_config_home() -> Path:
     return Path(raw) if raw.startswith("/") else Path.home() / ".config"
 
 
+def xdg_state_home() -> Path:
+    raw = os.environ.get("XDG_STATE_HOME", "")
+    return Path(raw) if raw.startswith("/") else Path.home() / ".local" / "state"
+
+
 def desktop_settings_path(config_dir: Path | None = None) -> Path:
     return (config_dir or xdg_config_home()) / "nautical" / "desktop-settings.toml"
 
@@ -63,14 +83,48 @@ def _boolean(section: dict, key: str, default: bool) -> bool:
     return value if isinstance(value, bool) else default
 
 
+def blur_presets() -> tuple[apcfg.BlurPreset, ...]:
+    return apcfg.blur_presets()
+
+
+def validate_schedule_times(light_time: str, twilight_time: str) -> tuple[bool, str]:
+    return apcfg.validate_schedule_times(light_time, twilight_time)
+
+
 def load_visual_settings(config_dir: Path | None = None) -> VisualSettings:
     visual = _read(desktop_settings_path(config_dir)).get("visual")
     if not isinstance(visual, dict):
-        return VisualSettings()
+        return VisualSettings(blur_strength=apcfg.default_blur_strength())
     return VisualSettings(
         animations=_boolean(visual, "animations", True),
         transparency=_boolean(visual, "transparency", True),
         reduced_motion=_boolean(visual, "reduced_motion", False),
+        blur_strength=apcfg.normalize_blur_strength(visual.get("blur_strength")),
+    )
+
+
+def load_theme_schedule_settings(config_dir: Path | None = None) -> ThemeScheduleSettings:
+    defaults = apcfg.schedule_defaults()
+    sched = _read(desktop_settings_path(config_dir)).get("theme_schedule")
+    if not isinstance(sched, dict):
+        return ThemeScheduleSettings(
+            enabled=False,
+            light_time=defaults["default_light_time"],
+            twilight_time=defaults["default_twilight_time"],
+        )
+    light_raw = sched.get("light_time")
+    twilight_raw = sched.get("twilight_time")
+    light_time = defaults["default_light_time"]
+    twilight_time = defaults["default_twilight_time"]
+    if apcfg.is_valid_time(light_raw) and apcfg.is_valid_time(twilight_raw):
+        ok, _ = apcfg.validate_schedule_times(str(light_raw), str(twilight_raw))
+        if ok:
+            light_time = str(light_raw).strip()
+            twilight_time = str(twilight_raw).strip()
+    return ThemeScheduleSettings(
+        enabled=_boolean(sched, "enabled", False),
+        light_time=light_time,
+        twilight_time=twilight_time,
     )
 
 
@@ -155,6 +209,18 @@ def save_visual_settings(settings: VisualSettings, config_dir: Path | None = Non
         "animations": settings.animations,
         "transparency": settings.transparency,
         "reduced_motion": settings.reduced_motion,
+        "blur_strength": apcfg.normalize_blur_strength(settings.blur_strength),
+    })
+
+
+def save_theme_schedule_settings(settings: ThemeScheduleSettings, config_dir: Path | None = None) -> Path:
+    ok, err = apcfg.validate_schedule_times(settings.light_time, settings.twilight_time)
+    if not ok:
+        raise ValueError(err)
+    return _save(desktop_settings_path(config_dir), "theme_schedule", {
+        "enabled": bool(settings.enabled),
+        "light_time": settings.light_time.strip(),
+        "twilight_time": settings.twilight_time.strip(),
     })
 
 
@@ -171,7 +237,14 @@ def find_executable(name: str, search_path: str | None = None) -> str | None:
     return shutil.which(name, path="/usr/bin" if search_path is None else search_path)
 
 
-def _helper(program: str, action: str, timeout: float, *, capture: bool = False) -> bytes | None:
+def _helper(
+    program: str,
+    action: str,
+    timeout: float,
+    *,
+    capture: bool = False,
+    extra_args: tuple[str, ...] = (),
+) -> bytes | None:
     exe = find_executable(program)
     if not exe:
         return None
@@ -180,7 +253,7 @@ def _helper(program: str, action: str, timeout: float, *, capture: bool = False)
         env.pop(name, None)
     try:
         result = subprocess.run(
-            [exe, action], stdin=subprocess.DEVNULL, timeout=timeout, check=False, env=env,
+            [exe, action, *extra_args], stdin=subprocess.DEVNULL, timeout=timeout, check=False, env=env,
             stdout=subprocess.PIPE if capture else subprocess.DEVNULL,
             stderr=subprocess.DEVNULL, cwd="/",
         )
@@ -193,6 +266,69 @@ def _helper(program: str, action: str, timeout: float, *, capture: bool = False)
 
 def apply_theme_command(action: str = "apply", *, nautical_theme_bin: str = "nautical-theme") -> bool:
     return action in ("apply", "light", "twilight") and _helper(nautical_theme_bin, action, 40) is not None
+
+
+def run_theme_schedule(
+    action: str,
+    *extra_args: str,
+    service_bin: str = "nautical-theme-schedule",
+) -> bool:
+    if action not in ("sync", "stop", "check", "status"):
+        return False
+    if any(arg not in ("--apply-now", "--no-reload") for arg in extra_args):
+        return False
+    return _helper(service_bin, action, 35, extra_args=extra_args) is not None
+
+
+def theme_schedule_status(*, service_bin: str = "nautical-theme-schedule") -> dict | None:
+    result = _helper(service_bin, "status", 4, capture=True)
+    if not result or len(result) > 16384:
+        return None
+    try:
+        data = json.loads(result)
+        if isinstance(data, dict) and isinstance(data.get("enabled"), bool):
+            return data
+    except (ValueError, TypeError):
+        pass
+    return None
+
+
+def manual_override_until(
+    config_dir: Path | None = None,
+    state_dir: Path | None = None,
+) -> str | None:
+    """Return HH:MM of the next transition if a manual override is currently active."""
+    sched = load_theme_schedule_settings(config_dir)
+    if not sched.enabled:
+        return None
+    from datetime import datetime
+    window = apcfg.compute_schedule_window(datetime.now(), sched.light_time, sched.twilight_time)
+    st_dir = state_dir or xdg_state_home()
+    if apcfg.is_period_overridden(st_dir, window):
+        return window.next_transition.strftime("%H:%M")
+    return None
+
+
+def configure_theme_schedule(prefs: ThemeScheduleSettings, *, apply_now: bool = True) -> tuple[bool, str]:
+    """Persist automatic Light/Twilight schedule preferences and sync the dormant session helper."""
+    ok, err = validate_schedule_times(prefs.light_time, prefs.twilight_time)
+    if not ok:
+        return False, err
+    if prefs.enabled and not find_executable("nautical-theme-schedule"):
+        return False, "The automatic theme schedule helper is unavailable."
+    save_theme_schedule_settings(prefs)
+    if prefs.enabled:
+        extra = ("--apply-now",) if apply_now else ()
+        if run_theme_schedule("sync", *extra):
+            return True, f"Automatic schedule active: Light at {prefs.light_time}, Twilight at {prefs.twilight_time}."
+        try:
+            save_theme_schedule_settings(ThemeScheduleSettings(False, prefs.light_time, prefs.twilight_time))
+        except (ValueError, OSError):
+            return False, "Could not start the automatic schedule or restore the off setting."
+        return False, "Could not start the automatic theme schedule. Left off."
+    if find_executable("nautical-theme-schedule"):
+        run_theme_schedule("stop")
+    return True, "Automatic theme schedule is off. Your current theme stays active."
 
 
 def run_clipboard_service(action: str, *, service_bin: str = "nautical-clipboard-service") -> bool:

@@ -7,6 +7,7 @@ printf '%s\n' \
     'Live root shell on tty1. No disk was selected or unlocked.' \
     'Confirm each drive by size and serial before mounting. Begin read-only.' \
     '  lsblk -o PATH,SIZE,MODEL,SERIAL,FSTYPE,MOUNTPOINTS' \
+    '  nautical-rescue guide | less   # Walkthrough for a single VM disk' \
     '  less /usr/share/doc/nautical-rescue/README.md' \
     '  nautical-rescue --help' \
     'Unmount filesystems and close encryption mappings before exiting.' \

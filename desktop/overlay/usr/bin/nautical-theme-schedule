@@ -1,0 +1,827 @@
+#!/usr/bin/env python3
+"""Nautical OS optional automatic Light / Twilight theme schedule helper.
+
+Disabled by default. When explicitly opted in via nautical-settings:
+- Evaluates local 24-hour morning (light_time) and evening (twilight_time) boundaries
+  without network access, geolocation, or privileged operations.
+- Requires a private, user-owned XDG_RUNTIME_DIR (never falls back to /tmp) and refuses
+  symlinks for all runtime directories and files.
+- Enforces single-instance execution via an advisory flock held by the actual worker
+  process on $XDG_RUNTIME_DIR/nautical/theme-schedule/worker.lock.
+- Uses zero process signaling: the worker self-stops
+  immediately when settings are disabled, the session changes, or the display exits,
+  and wakes promptly via a private 0600 non-blocking FIFO when available.
+- Respects manual theme switches (Super+T, nautical-theme, or Control Center) until the
+  next scheduled boundary.
+"""
+
+from __future__ import annotations
+
+import argparse
+import errno
+import json
+import os
+import select
+import shutil
+import signal
+import stat
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import tomllib
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+try:
+    import fcntl
+except ImportError:  # Non-POSIX (e.g. Windows offline unit checks)
+    fcntl = None  # type: ignore[assignment]
+
+for candidate in (
+    Path("/usr/share/nautical/lib"),
+    Path(__file__).resolve().parent.parent / "share" / "nautical" / "lib",
+):
+    if candidate.is_dir() and str(candidate) not in sys.path:
+        sys.path.insert(0, str(candidate))
+
+import appearance_config as apcfg  # noqa: E402
+
+DEFAULT_SETTINGS_REL = Path("nautical") / "desktop-settings.toml"
+DEFAULT_THEME_REL = Path("nautical") / "theme.toml"
+
+LOCK_FILE_NAME = "worker.lock"
+WORKER_META_NAME = "worker.json"
+CONTROL_FILE_NAME = "control.json"
+WAKEUP_FIFO_NAME = "wakeup.fifo"
+
+
+def xdg_dir(env_var: str, fallback: str) -> Path:
+    raw = os.environ.get(env_var, "").strip()
+    return Path(raw).expanduser() if raw else Path.home() / fallback
+
+
+def _is_owned_by_current_user(st: os.stat_result) -> bool:
+    getuid = getattr(os, "getuid", None)
+    if getuid is None:
+        return True
+    return st.st_uid == getuid()
+
+
+def _is_private_mode(st: os.stat_result) -> bool:
+    if os.name != "posix":
+        return True
+    return (stat.S_IMODE(st.st_mode) & 0o077) == 0
+
+
+def _ensure_private_subdir(parent: Path, name: str, *, create: bool) -> Path | None:
+    """Verify or create a private, user-owned non-symlink subdirectory."""
+    target = parent / name
+    if create:
+        try:
+            os.mkdir(target, 0o700)
+        except FileExistsError:
+            pass
+        except OSError:
+            return None
+
+    try:
+        st = os.lstat(target)
+    except OSError:
+        return None
+
+    if stat.S_ISLNK(st.st_mode) or not stat.S_ISDIR(st.st_mode):
+        return None
+    if not _is_owned_by_current_user(st):
+        return None
+    if not _is_private_mode(st):
+        if os.name == "posix" and hasattr(os, "O_DIRECTORY") and hasattr(os, "O_NOFOLLOW"):
+            try:
+                fd = os.open(target, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+            except OSError:
+                return None
+            try:
+                fst = os.fstat(fd)
+                if not stat.S_ISDIR(fst.st_mode) or not _is_owned_by_current_user(fst):
+                    return None
+                os.fchmod(fd, 0o700)
+            except OSError:
+                return None
+            finally:
+                os.close(fd)
+        else:
+            return None
+    return target
+
+
+def runtime_schedule_dir(*, runtime_root: Path | None = None, create: bool = True) -> Path | None:
+    """Return a verified private runtime directory under XDG_RUNTIME_DIR (no /tmp fallback)."""
+    if runtime_root is None:
+        raw = os.environ.get("XDG_RUNTIME_DIR", "").strip()
+        if not raw:
+            return None
+        base = Path(raw)
+        if not base.is_absolute():
+            return None
+    else:
+        base = runtime_root
+        if not base.is_absolute():
+            return None
+
+    try:
+        st = os.lstat(base)
+    except OSError:
+        return None
+    if stat.S_ISLNK(st.st_mode) or not stat.S_ISDIR(st.st_mode):
+        return None
+    if not _is_owned_by_current_user(st) or not _is_private_mode(st):
+        return None
+
+    nautical_dir = _ensure_private_subdir(base, "nautical", create=create)
+    if nautical_dir is None:
+        return None
+    return _ensure_private_subdir(nautical_dir, "theme-schedule", create=create)
+
+
+def _atomic_write_json(directory: Path, filename: str, payload: dict[str, Any]) -> bool:
+    """Atomically write a private 0600 JSON file without following symlinks."""
+    target = directory / filename
+    try:
+        st = os.lstat(target)
+        if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode) or not _is_owned_by_current_user(st):
+            return False
+    except FileNotFoundError:
+        pass
+    except OSError:
+        return False
+
+    content = json.dumps(payload, sort_keys=True) + "\n"
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            newline="\n",
+            dir=directory,
+            prefix=f".{filename}.",
+            delete=False,
+        ) as temp:
+            scratch = Path(temp.name)
+            try:
+                if os.name == "posix":
+                    os.fchmod(temp.fileno(), 0o600)
+                temp.write(content)
+                temp.flush()
+                os.fsync(temp.fileno())
+                temp.close()
+                os.replace(scratch, target)
+            finally:
+                scratch.unlink(missing_ok=True)
+        return True
+    except OSError:
+        return False
+
+
+def _safe_read_json(directory: Path, filename: str) -> dict[str, Any]:
+    """Read a regular, user-owned non-symlink JSON file."""
+    target = directory / filename
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        fd = os.open(target, flags)
+    except OSError:
+        return {}
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or not _is_owned_by_current_user(st) or st.st_size > 16384:
+            return {}
+        with os.fdopen(fd, "r", encoding="utf-8") as fh:
+            fd = -1
+            data = json.load(fh)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError, json.JSONDecodeError):
+        return {}
+    finally:
+        if fd >= 0:
+            os.close(fd)
+
+
+def _open_lock_fd(rt_dir: Path) -> int | None:
+    """Open worker.lock without following symlinks and verify regular owned file."""
+    lock_path = rt_dir / LOCK_FILE_NAME
+    flags = os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        fd = os.open(lock_path, flags, 0o600)
+    except OSError:
+        return None
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or not _is_owned_by_current_user(st):
+            os.close(fd)
+            return None
+        if os.name == "posix":
+            os.fchmod(fd, 0o600)
+        return fd
+    except OSError:
+        os.close(fd)
+        return None
+
+
+def try_acquire_worker_lock(rt_dir: Path) -> int | None:
+    """Acquire an exclusive non-blocking advisory lock held for the worker lifetime."""
+    fd = _open_lock_fd(rt_dir)
+    if fd is None:
+        return None
+    if fcntl is None:
+        return fd
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return fd
+    except BlockingIOError:
+        os.close(fd)
+        return None
+    except OSError:
+        os.close(fd)
+        return None
+
+
+def is_worker_lock_held(rt_dir: Path) -> bool:
+    """Check whether a live worker currently holds worker.lock."""
+    if fcntl is None:
+        return False
+    fd = _open_lock_fd(rt_dir)
+    if fd is None:
+        return False
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return True
+        fcntl.flock(fd, fcntl.LOCK_UN)
+        return False
+    except OSError:
+        return False
+    finally:
+        os.close(fd)
+
+
+def _ensure_wakeup_fifo(rt_dir: Path) -> Path | None:
+    if os.name != "posix" or not hasattr(os, "mkfifo"):
+        return None
+    fifo = rt_dir / WAKEUP_FIFO_NAME
+    try:
+        os.mkfifo(fifo, 0o600)
+    except FileExistsError:
+        pass
+    except OSError:
+        return None
+    try:
+        st = os.lstat(fifo)
+    except OSError:
+        return None
+    if stat.S_ISLNK(st.st_mode) or not stat.S_ISFIFO(st.st_mode) or not _is_owned_by_current_user(st):
+        return None
+    return fifo
+
+
+def nudge_worker(rt_dir: Path) -> bool:
+    """Wake a sleeping worker via its private non-blocking FIFO (zero process signaling)."""
+    if os.name != "posix":
+        return False
+    fifo = rt_dir / WAKEUP_FIFO_NAME
+    try:
+        st = os.lstat(fifo)
+        if stat.S_ISLNK(st.st_mode) or not stat.S_ISFIFO(st.st_mode) or not _is_owned_by_current_user(st):
+            return False
+    except OSError:
+        return False
+    flags = os.O_WRONLY | os.O_NONBLOCK | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        fd = os.open(fifo, flags)
+    except OSError as exc:
+        if exc.errno in (errno.ENXIO, errno.ENOENT):
+            return False
+        return False
+    try:
+        os.write(fd, b"w")
+        return True
+    except OSError:
+        return False
+    finally:
+        os.close(fd)
+
+
+def current_session_token(env: dict[str, str] | None = None) -> str:
+    """Build a deterministic token identifying the active graphical session."""
+    source = os.environ if env is None else env
+    parts = (
+        f"sid={source.get('XDG_SESSION_ID', '').strip()}",
+        f"hypr={source.get('HYPRLAND_INSTANCE_SIGNATURE', '').strip()}",
+        f"wl={source.get('WAYLAND_DISPLAY', '').strip()}",
+        f"x11={source.get('DISPLAY', '').strip()}",
+    )
+    return "|".join(parts)
+
+
+def has_live_session(env: dict[str, str] | None = None) -> bool:
+    source = os.environ if env is None else env
+    return bool(source.get("WAYLAND_DISPLAY", "").strip() or source.get("DISPLAY", "").strip())
+
+
+def is_session_display_alive(env: dict[str, str] | None = None) -> bool:
+    """Best-effort check that this worker's graphical display socket still exists."""
+    if os.name != "posix":
+        return True
+    source = os.environ if env is None else env
+    wl = source.get("WAYLAND_DISPLAY", "").strip()
+    if wl:
+        wl_path = Path(wl)
+        if not wl_path.is_absolute():
+            rt = source.get("XDG_RUNTIME_DIR", "").strip()
+            if not rt:
+                return False
+            wl_path = Path(rt) / wl
+        return wl_path.exists()
+    display = source.get("DISPLAY", "").strip()
+    if display.startswith(":"):
+        num = display[1:].split(".", 1)[0]
+        if num.isdigit():
+            sock = Path(f"/tmp/.X11-unix/X{num}")
+            if Path("/tmp/.X11-unix").is_dir():
+                return sock.exists()
+    return True
+
+
+def read_control(rt_dir: Path) -> dict[str, Any]:
+    return _safe_read_json(rt_dir, CONTROL_FILE_NAME)
+
+
+def write_control(
+    rt_dir: Path,
+    *,
+    enabled: bool,
+    session_token: str,
+) -> dict[str, Any]:
+    prev = read_control(rt_dir)
+    prev_gen = prev.get("generation")
+    generation = (prev_gen + 1) if type(prev_gen) is int and prev_gen >= 0 else 1
+    payload = {
+        "enabled": bool(enabled),
+        "generation": generation,
+        "session": session_token,
+    }
+    _atomic_write_json(rt_dir, CONTROL_FILE_NAME, payload)
+    return payload
+
+
+def load_schedule_config(
+    config_dir: Path | None = None,
+    appearance_path: Path | None = None,
+) -> dict[str, Any]:
+    defaults = apcfg.schedule_defaults(appearance_path)
+    result: dict[str, Any] = {
+        "enabled": False,
+        "light_time": defaults["default_light_time"],
+        "twilight_time": defaults["default_twilight_time"],
+        "wake_check_seconds": defaults["wake_check_seconds"],
+    }
+    cfg_base = config_dir if config_dir is not None else xdg_dir("XDG_CONFIG_HOME", ".config")
+    path = cfg_base / DEFAULT_SETTINGS_REL
+    if not path.is_file():
+        return result
+    try:
+        with path.open("rb") as fh:
+            data = tomllib.load(fh)
+    except (OSError, tomllib.TOMLDecodeError):
+        return result
+    sched = data.get("theme_schedule")
+    if not isinstance(sched, dict):
+        return result
+    light_raw = sched.get("light_time")
+    twilight_raw = sched.get("twilight_time")
+    if apcfg.is_valid_time(light_raw) and apcfg.is_valid_time(twilight_raw):
+        ok, _ = apcfg.validate_schedule_times(str(light_raw), str(twilight_raw))
+        if ok:
+            result["light_time"] = str(light_raw).strip()
+            result["twilight_time"] = str(twilight_raw).strip()
+    result["enabled"] = sched.get("enabled") is True
+    return result
+
+
+def read_active_theme(config_dir: Path | None = None) -> str:
+    cfg_base = config_dir if config_dir is not None else xdg_dir("XDG_CONFIG_HOME", ".config")
+    path = cfg_base / DEFAULT_THEME_REL
+    if not path.is_file():
+        return "light"
+    try:
+        with path.open("rb") as fh:
+            data = tomllib.load(fh)
+    except (OSError, tomllib.TOMLDecodeError):
+        return "light"
+    active = str(data.get("active", "light")).strip().lower()
+    return active if active in ("light", "twilight") else "light"
+
+
+def _resolve_theme_binary(theme_bin: str = "nautical-theme") -> str | None:
+    if os.path.isabs(theme_bin) and Path(theme_bin).is_file():
+        return theme_bin
+    found = shutil.which(theme_bin)
+    if found:
+        return found
+    sibling = Path(__file__).resolve().parent / theme_bin
+    if sibling.is_file():
+        return str(sibling)
+    return None
+
+
+def invoke_scheduled_theme(
+    target_theme: str,
+    *,
+    no_reload: bool = False,
+    theme_bin: str = "nautical-theme",
+) -> bool:
+    exe = _resolve_theme_binary(theme_bin)
+    if not exe:
+        return False
+    cmd = [exe, target_theme, "--scheduled"]
+    if no_reload:
+        cmd.append("--no-reload")
+    try:
+        proc = subprocess.run(
+            cmd,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=30.0,
+            check=False,
+        )
+        return proc.returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def evaluate_and_apply(
+    *,
+    now: datetime | None = None,
+    config_dir: Path | None = None,
+    state_dir: Path | None = None,
+    appearance_path: Path | None = None,
+    no_reload: bool = False,
+    apply_now: bool = False,
+    theme_applier=None,
+) -> dict[str, Any]:
+    """Evaluate local schedule at `now` and switch theme only when required."""
+    cfg_base = config_dir if config_dir is not None else xdg_dir("XDG_CONFIG_HOME", ".config")
+    st_base = state_dir if state_dir is not None else xdg_dir("XDG_STATE_HOME", ".local/state")
+    cfg = load_schedule_config(cfg_base, appearance_path)
+    current_time = now if now is not None else datetime.now()
+    window = apcfg.compute_schedule_window(current_time, cfg["light_time"], cfg["twilight_time"])
+
+    if not cfg["enabled"]:
+        return {
+            "enabled": False,
+            "action": "disabled",
+            "desired_theme": window.desired_theme,
+            "next_transition": window.next_transition_iso,
+            "manual_override_active": False,
+        }
+
+    if apply_now:
+        apcfg.clear_manual_override(st_base)
+
+    state = apcfg.load_schedule_state(st_base)
+    suppressed = state.get("suppressed_period")
+    if suppressed and suppressed != window.period_key:
+        # We have crossed into a new scheduled period; expire the old manual override.
+        apcfg.clear_manual_override(st_base)
+        suppressed = None
+
+    if suppressed == window.period_key:
+        return {
+            "enabled": True,
+            "action": "overridden",
+            "desired_theme": window.desired_theme,
+            "next_transition": window.next_transition_iso,
+            "manual_override_active": True,
+        }
+
+    active = read_active_theme(cfg_base)
+    if active == window.desired_theme:
+        return {
+            "enabled": True,
+            "action": "unchanged",
+            "desired_theme": window.desired_theme,
+            "next_transition": window.next_transition_iso,
+            "manual_override_active": False,
+        }
+
+    applier = theme_applier or (lambda target: invoke_scheduled_theme(target, no_reload=no_reload))
+    ok = bool(applier(window.desired_theme))
+    return {
+        "enabled": True,
+        "action": "switched" if ok else "failed",
+        "desired_theme": window.desired_theme,
+        "next_transition": window.next_transition_iso,
+        "manual_override_active": False,
+    }
+
+
+def worker_should_continue(
+    *,
+    my_session: str,
+    rt_dir: Path,
+    config_dir: Path | None = None,
+    appearance_path: Path | None = None,
+    check_display: bool = True,
+) -> bool:
+    """Pure decision helper: should this worker stay alive for its session?"""
+    cfg = load_schedule_config(config_dir, appearance_path)
+    if not cfg["enabled"]:
+        return False
+    control = read_control(rt_dir)
+    if control:
+        if control.get("enabled") is False:
+            return False
+        ctrl_session = control.get("session")
+        if isinstance(ctrl_session, str) and ctrl_session and ctrl_session != my_session:
+            return False
+    if check_display and not is_session_display_alive():
+        return False
+    return True
+
+
+def request_stop(*, runtime_root: Path | None = None) -> bool:
+    """Ask any active worker to self-stop without sending OS signals."""
+    rt_dir = runtime_schedule_dir(runtime_root=runtime_root, create=False)
+    if rt_dir is None:
+        return True
+    write_control(rt_dir, enabled=False, session_token=current_session_token())
+    nudge_worker(rt_dir)
+    return True
+
+
+def ensure_worker_running(*, runtime_root: Path | None = None) -> bool:
+    """Ensure a single worker is running for the current graphical session."""
+    cfg = load_schedule_config()
+    if not cfg["enabled"]:
+        request_stop(runtime_root=runtime_root)
+        return True
+    if not has_live_session():
+        return True
+
+    rt_dir = runtime_schedule_dir(runtime_root=runtime_root, create=True)
+    if rt_dir is None:
+        return False
+
+    session_tok = current_session_token()
+    prev_control = read_control(rt_dir)
+    write_control(rt_dir, enabled=True, session_token=session_tok)
+
+    if is_worker_lock_held(rt_dir):
+        meta = _safe_read_json(rt_dir, WORKER_META_NAME)
+        if meta.get("session") == session_tok and prev_control.get("enabled") is True:
+            # Already running and not stopping for this exact session; nudge to pick up updated times.
+            nudge_worker(rt_dir)
+            return True
+        # An older session's worker or a stopping worker still holds the lock; nudge it to finish exiting.
+        nudge_worker(rt_dir)
+
+    script = str(Path(__file__).resolve())
+    try:
+        subprocess.Popen(
+            [sys.executable, script, "run"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+    except OSError:
+        return False
+    return True
+
+
+def _open_wakeup_fifo_fd(rt_dir: Path) -> int | None:
+    fifo_path = _ensure_wakeup_fifo(rt_dir)
+    if fifo_path is None or os.name != "posix":
+        return None
+    flags = os.O_RDWR | os.O_NONBLOCK | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        fd = os.open(fifo_path, flags)
+    except OSError:
+        return None
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISFIFO(st.st_mode) or not _is_owned_by_current_user(st):
+            os.close(fd)
+            return None
+        return fd
+    except OSError:
+        os.close(fd)
+        return None
+
+
+def _wait_with_wakeup(
+    fifo_fd: int | None,
+    stop_event: threading.Event,
+    timeout: float,
+) -> None:
+    """Sleep up to `timeout` seconds, waking immediately on FIFO write or signal."""
+    if fifo_fd is None or os.name != "posix":
+        stop_event.wait(timeout=timeout)
+        return
+    try:
+        if stop_event.is_set():
+            return
+        ready, _, _ = select.select([fifo_fd], [], [], timeout)
+        if ready:
+            try:
+                os.read(fifo_fd, 4096)
+            except OSError:
+                pass
+    except (OSError, ValueError):
+        pass
+
+
+def run_dormant_loop(
+    *,
+    config_dir: Path | None = None,
+    state_dir: Path | None = None,
+    runtime_root: Path | None = None,
+    appearance_path: Path | None = None,
+    max_lock_wait_seconds: float = 1.5,
+) -> int:
+    if not has_live_session():
+        return 0
+    rt_dir = runtime_schedule_dir(runtime_root=runtime_root, create=True)
+    if rt_dir is None:
+        return 1
+
+    my_session = current_session_token()
+
+    # Acquire the single-instance advisory lock. If an older session's worker or a
+    # stopping worker is still exiting after relogin/quick toggle, wait briefly.
+    lock_fd: int | None = None
+    deadline = time.monotonic() + max_lock_wait_seconds
+    while True:
+        lock_fd = try_acquire_worker_lock(rt_dir)
+        if lock_fd is not None:
+            break
+        if time.monotonic() >= deadline:
+            return 0
+        nudge_worker(rt_dir)
+        time.sleep(0.05)
+
+    stop_event = threading.Event()
+
+    def _handle_signal(_signum: int, _frame: Any) -> None:
+        stop_event.set()
+
+    for sig_name in ("SIGTERM", "SIGINT", "SIGHUP"):
+        sig = getattr(signal, sig_name, None)
+        if sig is not None:
+            signal.signal(sig, _handle_signal)
+
+    fifo_fd: int | None = None
+    try:
+        if not worker_should_continue(
+            my_session=my_session,
+            rt_dir=rt_dir,
+            config_dir=config_dir,
+            appearance_path=appearance_path,
+        ):
+            return 0
+
+        _atomic_write_json(
+            rt_dir,
+            WORKER_META_NAME,
+            {"pid": os.getpid(), "session": my_session},
+        )
+        fifo_fd = _open_wakeup_fifo_fd(rt_dir)
+
+        while not stop_event.is_set():
+            if not worker_should_continue(
+                my_session=my_session,
+                rt_dir=rt_dir,
+                config_dir=config_dir,
+                appearance_path=appearance_path,
+            ):
+                break
+            cfg = load_schedule_config(config_dir, appearance_path)
+            now = datetime.now()
+            evaluate_and_apply(
+                now=now,
+                config_dir=config_dir,
+                state_dir=state_dir,
+                appearance_path=appearance_path,
+                no_reload=False,
+            )
+            window = apcfg.compute_schedule_window(now, cfg["light_time"], cfg["twilight_time"])
+            remaining = max(1.0, (window.next_transition - now).total_seconds())
+            sleep_for = min(remaining, float(cfg["wake_check_seconds"]))
+            _wait_with_wakeup(fifo_fd, stop_event, sleep_for)
+    finally:
+        if fifo_fd is not None:
+            try:
+                os.close(fifo_fd)
+            except OSError:
+                pass
+        meta = _safe_read_json(rt_dir, WORKER_META_NAME)
+        if meta.get("pid") == os.getpid():
+            try:
+                (rt_dir / WORKER_META_NAME).unlink(missing_ok=True)
+            except OSError:
+                pass
+        if fcntl is not None:
+            try:
+                fcntl.flock(lock_fd, fcntl.LOCK_UN)
+            except OSError:
+                pass
+        os.close(lock_fd)
+    return 0
+
+
+def build_status(
+    *,
+    now: datetime | None = None,
+    config_dir: Path | None = None,
+    state_dir: Path | None = None,
+    runtime_root: Path | None = None,
+    appearance_path: Path | None = None,
+) -> dict[str, Any]:
+    cfg_base = config_dir if config_dir is not None else xdg_dir("XDG_CONFIG_HOME", ".config")
+    st_base = state_dir if state_dir is not None else xdg_dir("XDG_STATE_HOME", ".local/state")
+    cfg = load_schedule_config(cfg_base, appearance_path)
+    current_time = now if now is not None else datetime.now()
+    window = apcfg.compute_schedule_window(current_time, cfg["light_time"], cfg["twilight_time"])
+    rt_dir = runtime_schedule_dir(runtime_root=runtime_root, create=False)
+    lock_held = rt_dir is not None and is_worker_lock_held(rt_dir)
+    running_pid: int | None = None
+    if lock_held and rt_dir is not None:
+        meta = _safe_read_json(rt_dir, WORKER_META_NAME)
+        pid = meta.get("pid")
+        if type(pid) is int and pid > 1:
+            running_pid = pid
+    override_active = cfg["enabled"] and apcfg.is_period_overridden(st_base, window)
+    return {
+        "enabled": cfg["enabled"],
+        "light_time": cfg["light_time"],
+        "twilight_time": cfg["twilight_time"],
+        "desired_theme": window.desired_theme,
+        "next_transition": window.next_transition_iso,
+        "manual_override_active": override_active,
+        "running": lock_held,
+        "running_pid": running_pid,
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="nautical-theme-schedule",
+        description="Manage Nautical OS optional automatic Light / Twilight theme schedule.",
+    )
+    parser.add_argument(
+        "action",
+        choices=("sync", "stop", "status", "check", "run"),
+    )
+    parser.add_argument(
+        "--no-reload",
+        action="store_true",
+        help="Generate theme files without reloading live desktop daemons.",
+    )
+    parser.add_argument(
+        "--apply-now",
+        action="store_true",
+        help="Clear any manual override and immediately apply the scheduled theme.",
+    )
+    args = parser.parse_args(argv)
+
+    if args.action == "status":
+        print(json.dumps(build_status()))
+        return 0
+
+    if args.action == "stop":
+        request_stop()
+        return 0
+
+    if args.action == "check":
+        result = evaluate_and_apply(no_reload=args.no_reload, apply_now=args.apply_now)
+        return 0 if result["action"] != "failed" else 1
+
+    if args.action == "run":
+        return run_dormant_loop()
+
+    # sync
+    cfg = load_schedule_config()
+    if not cfg["enabled"]:
+        request_stop()
+        apcfg.clear_manual_override(xdg_dir("XDG_STATE_HOME", ".local/state"))
+        return 0
+
+    result = evaluate_and_apply(no_reload=args.no_reload, apply_now=args.apply_now)
+    if result["action"] == "failed":
+        return 1
+    return 0 if ensure_worker_running() else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
