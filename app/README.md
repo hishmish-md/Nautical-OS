@@ -11,7 +11,7 @@ The GTK4 app combines a local chat window, desktop settings, onboarding, diagnos
 | `nautical-ui --float` | Floating panel, app ID `org.nautical.Float` |
 | `nautical-ui --voice` | Floating panel and an eight-second local recording |
 | `nautical-ui --diagnostics` | On-demand checks and optional user timer |
-| `nautical-ui --tools` | Hardware readiness, companion apps and Workbench examples |
+| `nautical-ui --tools` | Offline updates, hardware readiness, companion apps and Workbench examples |
 | `nautical-ui --models` | Local model server, sample checks, importer and Complete media guide |
 | `nautical-ui --docs` | Manuals, local imports and optional online references |
 | `nautical-ui --memory` | Project notes, folder inventories, shared notes and project overview |
@@ -71,6 +71,14 @@ The picker avoids desktop recent-file history. The app sends the selected path t
 **Tools → Check hardware** runs `nautical-hardware-check --json` on demand. It may query an already active NVIDIA GPU. The report shows the local boot environment, available memory, kernel files, desktop indicators and findings needing review. The Light and Full estimates use currently free VRAM after reserving 1 GiB for the desktop. They depend on available drivers, the runtime and model files. Repeat on the installed system and verify actual performance separately.
 
 Both checks have a 105-second limit. Choose **Cancel check** to discard the result. Leaving the page also cancels a running check. The app keeps no check history and never displays raw model output from a test. Missing helpers and unsupported reports leave readiness unconfirmed.
+
+## Offline package updates
+
+Choose **Tools → Check for offline updates** on the installed system. The app runs `nautical-update status --json` to list installed versions and already mounted read-only ISO9660 roots. Nothing is mounted or opened during discovery. Choose **Preview** beside a matching Desktop or Complete release to run `nautical-update preview --media /mnt/release --json` with the selected mount root. The updater checks the signing key, package files, dependencies and installation profile. Status alone cannot verify a release.
+
+A verified preview shows the signer fingerprint, version changes or cache-only refresh, compressed package size and plan code when applicable. Compare against the selected ISO only. Status has a 30-second limit and preview has three minutes. Cancel the check or leave Tools to discard the result. No update runs automatically.
+
+For a change, make a backup and close other package managers. Keep the ISO mounted. Expand **Review in a terminal**, replace `/mnt/release` with the quoted mount path and compare the fresh terminal preview with the displayed plan. Only an interactive administrator terminal can apply changes. Check the plan and any pacman confirmation separately. Keep the previous offline cache until the new system has been checked. See `/usr/share/doc/nautical-update/README.md` for interruption handling.
 
 ## Offline voice
 

@@ -107,12 +107,24 @@ pub fn title(text: &str, detail: &str) -> gtk::Box {
     b
 }
 pub fn page(head: &str, description: &str) -> (gtk::ScrolledWindow, gtk::Box) {
+    page_with_action(head, description, None)
+}
+pub fn page_with_action(
+    head: &str,
+    description: &str,
+    action: Option<&gtk::Button>,
+) -> (gtk::ScrolledWindow, gtk::Box) {
     let outer = column(0);
     let inner = column(18);
     let title = title(head, description);
     title.first_child().unwrap().add_css_class("page-title");
-    title.set_margin_bottom(5);
-    inner.append(&title);
+    let header = row(12);
+    header.append(&title);
+    if let Some(button) = action {
+        header.append(button);
+    }
+    header.set_margin_bottom(5);
+    inner.append(&header);
     margin(&inner, 30, 28);
     outer.append(&inner);
     (scroller(&outer), inner)

@@ -1,4 +1,4 @@
-//! The two checkers have their own JSON and exit-code contracts. Capture only
+//! The checkers have distinct JSON and exit-code contracts. Capture only
 //! complete, bounded stdout. Never pass their raw output to a GTK widget.
 use super::{Issue, Kind, Report};
 use crate::bridge::Stop;
@@ -56,7 +56,11 @@ fn terminate(child: &mut Child) {
     let _ = child.wait();
 }
 
-fn capture(mut command: Command, stop: &Stop, limit: Duration) -> Result<(i32, Vec<u8>), Issue> {
+pub(super) fn capture(
+    mut command: Command,
+    stop: &Stop,
+    limit: Duration,
+) -> Result<(i32, Vec<u8>), Issue> {
     if stop.cancelled() {
         return Err(Issue::Cancelled);
     }

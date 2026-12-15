@@ -17,4 +17,9 @@ if command -v nautical-session-init >/dev/null 2>&1; then
     nautical-session-init || true
 fi
 
+# Bind the X11 locker to this display, X screensaver and logind sleep events.
+# i3lock releases logind's delay inhibitor when it has acquired the screen.
+if command -v xss-lock >/dev/null 2>&1 && command -v i3lock >/dev/null 2>&1; then
+    xss-lock --transfer-sleep-lock -- i3lock --nofork -c 0E1F3A &
+fi
 exec openbox-session

@@ -1,6 +1,7 @@
 //! On-demand checks are read-only. Treat each report as a single observation,
 //! separate from installation, runtime control and permission decisions.
 mod process;
+pub(crate) mod update;
 
 use serde::Deserialize;
 use serde_json::{Map, Value};

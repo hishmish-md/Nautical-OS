@@ -34,6 +34,8 @@ ALIASES = {name.replace(".tar.gz", "") + suffix: name + suffix
            for name in (DB, FILES) for suffix in ("", ".sig")}
 ARCH = "x86_64"
 SYSTEM_UID = 0
+SCHEMA = "nautical-update-v1"
+OLDER_MEDIA = "This older ISO lacks signed installed-only indexes. Use a newer matching release to update."
 VERSION = r"[0-9]+(?:\.[0-9]+){1,3}-[1-9][0-9]{0,6}"
 MIB = 1024 ** 2
 ENV = {"HOME": "/", "PATH": "/usr/bin", "LC_ALL": "C", "GNUPGHOME": "/nonexistent"}
@@ -86,16 +88,32 @@ def mount_id(fd):
     return match[1]
 
 
-def iso_mount(records, identity, location):
+def iso_roots(records):
+    """Parse the mount table only. Discovered names carry no trust or authority."""
     for line in records.splitlines():
         before, _, after = line.partition(" - ")
         fields, detail = before.split(), after.split()
-        if len(fields) < 6 or len(detail) < 3 or fields[0] != identity:
+        if (len(fields) < 6 or len(detail) < 3 or not fields[0].isdigit() or fields[3] != "/"
+                or detail[0] != "iso9660" or "ro" not in fields[5].split(",")
+                or "ro" not in detail[2].split(",")):
             continue
         mount = re.sub(r"\\([0-7]{3})", lambda m: chr(int(m[1], 8)), fields[4])
-        return (fields[3] == "/" and mount == str(location) and detail[0] == "iso9660"
-                and "ro" in fields[5].split(",") and "ro" in detail[2].split(","))
-    return False
+        yield fields[0], mount
+
+
+def iso_mount(records, identity, location):
+    return (identity, str(location)) in iso_roots(records)
+
+
+def mounted_candidates():
+    records = Path("/proc/self/mountinfo").read_text(errors="surrogateescape")
+    names = set()
+    for _, mount in iso_roots(records):
+        path = Path(mount)
+        if (mount.isprintable() and str(path) == mount and path.anchor == "/" and len(path.parts) > 1
+                and ".." not in path.parts and path.parts[1] not in ("dev", "proc", "sys")):
+            names.add(mount)
+    return sorted(names)
 
 
 def check_iso(fd, location):
@@ -464,7 +482,6 @@ def release(repo, subset, local, trust, status=False):
     check_folder(repo, expected_names(full))
     missing = set(ALIASES.values()) - set(os.listdir(subset.fd))
     if missing == set(ALIASES.values()) and status:
-        print("This older ISO lacks signed installed-only indexes. Use a newer matching release to update.")
         return None
     require(not missing, "Incomplete installed-only indexes. Use a newer matching Desktop or Complete ISO.")
     packages, listings, raw = indexes(subset, trust)
@@ -679,6 +696,43 @@ def status(location):
                 for n, p in sorted(result[0].items()):
                     label = {1: "upgrade", 0: "installed", -1: "older, refused"}[compare(p.version, local[n])]
                     print(f"  {n:<26} {p.version} ({label})")
+            else:
+                print(OLDER_MEDIA)
+
+
+def read_only_report(action, location):
+    if action == "status":
+        _, local = installed()
+        report = {"installed": local, "mounts": mounted_candidates()}
+        if location:
+            with media(location) as (repo, subset):
+                result = release(repo, subset, local, keys(), status=True)
+            if result:
+                report["available"] = {n: p.version for n, p in result[0].items()}
+            else:
+                report.update(available=None, notice=OLDER_MEDIA)
+        return report
+    require(action == "preview" and location is not None, "Choose an ISO to preview.")
+    plan = build_plan(location)
+    size = sum(p.size for p in plan.packages.values()) if plan.updates or plan.refresh else 0
+    return {"installed": plan.current, "signer": plan.trust["nautical-trusted"][:40].decode("ascii"),
+            "updates": plan.updates, "refresh": plan.refresh, "stage_bytes": size, "plan": plan.code}
+
+
+def json_report(action, location):
+    output = {"schema": SCHEMA, "action": action}
+    try:
+        output.update(read_only_report(action, location))
+    except Stop as error:
+        output["error"] = str(error)
+    except FileNotFoundError:
+        output["error"] = "Missing release file, local repository or required system tool."
+    except Exception:
+        # Do not forward file paths, raw archive data or subprocess errors to a GUI.
+        output["error"] = "Cannot verify the release. Check media, system tools and permissions."
+    print(json.dumps(output, sort_keys=True))
+    if "error" in output:
+        raise SystemExit(1)
 
 
 def describe(plan):
@@ -700,10 +754,16 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("action", choices=("status", "preview", "apply"))
     parser.add_argument("--media", type=Path, metavar="/MOUNT", help="already mounted read-only release ISO")
+    parser.add_argument("--json", action="store_true", help="read-only status or preview report")
     args = parser.parse_args()
     if args.action != "status" and not args.media:
         parser.error("preview and apply require --media /MOUNT")
+    if args.json and args.action == "apply":
+        parser.error("--json is only available for read-only status and preview")
     require(sys.version_info >= (3, 14), "Python 3.14 or later is required for signed zstd package inspection.")
+    if args.json:
+        json_report(args.action, args.media)
+        return
     if args.action == "status":
         status(args.media)
         return

@@ -1,7 +1,7 @@
 #!/usr/bin/python -ISB
 """Disposable signed release and local pacman fixtures. Never installs packages."""
 import base64
-from contextlib import ExitStack, redirect_stdout
+from contextlib import ExitStack, redirect_stdout, redirect_stderr
 import importlib.machinery
 import io
 import json
@@ -90,15 +90,21 @@ class Signing:
             for alias, target in app.ALIASES.items():
                 (folder / alias).symlink_to(target)
 
-    def release(self, path, version, iso):
-        repo = path / "nautical/repo" if iso else path
+    def release(self, path, version, cache=None):
+        repo = path / "nautical/repo"
         repo.mkdir(parents=True)
         entries = [line for name in INSTALLED for line in self.package(repo, name, version)]
-        if iso:
-            subset = path / "nautical/x86_64"
-            subset.mkdir()
-            self.database(subset, entries, aliases=False)
-            entries.extend(self.package(repo, app.LIVE_ONLY, version))
+        subset = path / "nautical/x86_64"
+        subset.mkdir()
+        self.database(subset, entries, aliases=False)
+        if cache:
+            # Reuse the exact signed package bytes. Re-signing an identical
+            # release at a different time would falsely require a cache update.
+            shutil.copytree(repo, cache)
+            shutil.copytree(subset, cache, dirs_exist_ok=True)
+            for alias, target in app.ALIASES.items():
+                (cache / alias).symlink_to(target)
+        entries.extend(self.package(repo, app.LIVE_ONLY, version))
         self.database(repo, entries)
 
 
@@ -113,9 +119,8 @@ class Tests(unittest.TestCase):
         cls.signer = Signing(cls.base / "keys")
         cls.addClassCleanup(subprocess.run, ["gpgconf", "--homedir", str(cls.signer.home),
                                              "--kill", "gpg-agent"], check=False)
-        cls.signer.release(cls.base / "old", OLD, False)
-        cls.signer.release(cls.base / "release", NEW, True)
-        cls.signer.release(cls.base / "older", OLD, True)
+        cls.signer.release(cls.base / "older", OLD, cache=cls.base / "old")
+        cls.signer.release(cls.base / "release", NEW)
 
     def setUp(self):
         t = tempfile.TemporaryDirectory(dir=self.base)
@@ -270,6 +275,69 @@ class Tests(unittest.TestCase):
         with self.assertRaisesRegex(app.Stop, "Incomplete"):
             app.build_plan(self.iso)
         self.install.assert_not_called()
+
+    def json_cli(self, action, *args, code=0):
+        with patch.object(sys, "argv", ["nautical-update", action, "--json", *map(str, args)]), \
+                redirect_stdout(io.StringIO()) as stdout, redirect_stderr(io.StringIO()) as stderr:
+            if code:
+                with self.assertRaises(SystemExit) as result:
+                    app.main()
+                self.assertEqual(result.exception.code, code)
+            else:
+                app.main()
+        self.install.assert_not_called()
+        if code == 2:
+            self.assertIn("--json", stderr.getvalue())
+            self.assertFalse(stdout.getvalue())
+            return
+        self.assertFalse(stderr.getvalue())
+        doc = json.loads(stdout.getvalue())
+        self.assertEqual(doc["schema"], "nautical-update-v1")
+        self.assertEqual(doc["action"], action)
+        return doc
+
+    def test_json_unverified_mount_candidates_are_never_opened(self):
+        record = r"20 10 11:0 / /mnt/z\040iso ro,noexec - iso9660 /dev/sr0 ro"
+        rows = [record, record.replace("20 ", "21 "), record.replace(r"z\040iso", "a"),
+                record.replace("ro,noexec", "rw,noexec"), record.replace("iso9660", "ext4"),
+                record.replace("/mnt/", "/proc/"), record.replace(r"\040", r"\012"),
+                record.replace(" / ", " /sub "), record.replace("/mnt/", "/mnt/../")]
+        with patch.object(Path, "read_text", return_value="\n".join(rows)) as reader, \
+                patch.object(app, "media", side_effect=AssertionError("unrequested mount access")):
+            report = self.json_cli("status")
+        reader.assert_called_once()
+        self.assertEqual(report["mounts"], ["/mnt/a", "/mnt/z iso"])
+        self.assertEqual(report["installed"], dict.fromkeys(INSTALLED, OLD))
+        self.assertNotIn("signer", report)
+
+    def test_json_status_with_and_without_subset(self):
+        with patch.object(app, "mounted_candidates", return_value=[]):
+            doc = self.json_cli("status", "--media", self.iso)
+            self.assertEqual(doc["available"], dict.fromkeys(INSTALLED, NEW))
+            for name in app.ALIASES.values():
+                (self.subset / name).unlink()
+            doc = self.json_cli("status", "--media", self.iso)
+            self.assertIsNone(doc["available"])
+            self.assertIn("older ISO", doc["notice"])
+
+    def test_json_verified_preview_and_current(self):
+        for path, change in ((self.iso, True), (self.base / "older", False)):
+            report = self.json_cli("preview", "--media", path)
+            self.assertEqual(report["installed"], dict.fromkeys(INSTALLED, OLD))
+            self.assertEqual(report["updates"], dict.fromkeys(INSTALLED, NEW) if change else {})
+            self.assertIs(report["refresh"], change)
+            self.assertRegex(report["plan"], "^[0-9a-f]{12}$")
+            self.assertEqual(report["signer"], self.signer.keys["nautical-trusted"][:40].decode())
+            self.assertEqual(report["stage_bytes"] > 0, change)
+
+    def test_json_preview_failure_and_no_apply(self):
+        (self.subset / app.DB).write_bytes(b"modified")
+        report = self.json_cli("preview", "--media", self.iso, code=1)
+        self.assertEqual(set(report), {"schema", "action", "error"})
+        self.assertIn("Signature verification failed", report["error"])
+        report = self.json_cli("preview", "--media", self.iso / "missing", code=1)
+        self.assertNotIn(str(self.iso), report["error"])
+        self.json_cli("apply", "--media", self.iso, code=2)
 
     def test_unsupported_local_components_and_lock(self):
         for name in (app.LIVE_ONLY, "nautical-guard", "nautical-surprise"):

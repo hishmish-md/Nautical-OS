@@ -21,6 +21,19 @@ nautical-update status --media /mnt/release
 
 Only existing Nautical packages can advance. The tool leaves Arch packages, mirrors, boot partitions, model weights, the GPU runtime and per-user settings alone. Existing pacman hooks and normal backup-file handling still apply. A changed configuration can yield a `.pacnew` file. Review those changes separately.
 
+## Read-only desktop integration
+
+```sh
+nautical-update status --json
+nautical-update preview --media /mnt/release --json
+```
+
+Both emit one JSON object with schema `nautical-update-v1`, an `action` and an `installed` map from component names to current versions. Use ordinary user permissions.
+
+- **Status** lists `mounts` discovered from the process mount table. These unverified paths are already mounted read-only ISO9660 roots. Discovery never opens or probes them. Supplying `--media` explicitly adds the selected release's indexed versions as `available`, or null and a `notice` for an older ISO.
+- **Preview** verifies the selected media and returns the validated signing fingerprint in `signer`, the plan code in `plan`, changed package versions in `updates`, and a `refresh` flag for a changed repository cache. The `stage_bytes` field totals compressed package bytes to stage. Additional storage is needed for unpacked files and safety margins. An empty `updates` map and false `refresh` indicate the current release. The signer and code remain present in that case, with zero staging bytes.
+- **Failure** returns a nonzero status and a JSON `error` for a valid report request. Invalid command syntax prints usage instead. The command refuses `apply --json`. Only the interactive terminal can approve a new transaction.
+
 ## What the command verifies
 
 - A mounted read-only ISO9660 filesystem with canonical filenames. Regular files must be single-link entries on the same mount. The conventional repository alias symlinks are checked but never followed.

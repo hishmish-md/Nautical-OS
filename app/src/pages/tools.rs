@@ -188,10 +188,13 @@ fn workbench(ui: &Rc<Ui>) -> gtk::Box {
 }
 
 pub(super) fn build(ui: &Rc<Ui>) -> gtk::ScrolledWindow {
-    let (scroll, body) = page(
+    let (check, updates) = super::updates::build(ui);
+    let (scroll, body) = page_with_action(
         "System tools",
-        "Open an installed Nautical app in its own window. No model is required.",
+        "Local checks and companion apps. No model required.",
+        Some(&check),
     );
+    body.append(&updates);
     let apps = card();
     apps.add_css_class("compact-card");
     apps.add_css_class("tool-links");

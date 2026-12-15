@@ -17,6 +17,7 @@ hyprlock
 hyprpaper
 hyprpolkitagent
 i3lock
+xss-lock
 inter-font
 kitty
 libnotify

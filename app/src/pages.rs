@@ -12,6 +12,7 @@ mod memory;
 mod models;
 mod settings;
 mod tools;
+mod updates;
 mod welcome;
 
 pub fn build(ui: &Rc<Ui>, p: Page) -> gtk::ScrolledWindow {
