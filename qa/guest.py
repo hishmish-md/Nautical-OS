@@ -79,7 +79,8 @@ def boot(args):
             '-drive', firmware,
             '-drive', disk,
             '-device', f'virtio-blk-pci,drive=testdisk,serial=NAUTICAL-SCRATCH-01,bootindex={disk_order}',
-            '-name', 'Nautical', '-display', display, '-vga', args.graphics, '-serial', 'file:serial.log',
+            '-name', 'Nautical', '-display', display, '-vga', args.graphics,
+            '-serial', 'null' if args.temporary else 'file:serial.log',
             '-device', 'qemu-xhci', '-device', 'usb-tablet',
             '-qmp', 'unix:qmp,server=on,wait=off', '-pidfile', 'guest.pid']
     if args.speakers:

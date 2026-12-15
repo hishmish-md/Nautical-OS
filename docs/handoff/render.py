@@ -350,10 +350,8 @@ def render_html(release: dict[str, Any], hero: dict[str, Any], gallery: list[dic
     )
 
     win_ps_block = (
-        f"Get-FileHash -Algorithm SHA256 .\\{desktop['filename']}\n"
-        f"Get-FileHash -Algorithm SHA256 .\\{complete['filename']}\n"
-        f"# Verify signature + checksum in one pass with local verify_media.py:\n"
-        f"python .\\verify_media.py --fingerprint {fingerprint} .\\{desktop['filename']}"
+        "# Use the trusted verification helper and compare the full signing fingerprint.\n"
+        f"python -IB .\\verify_media.py --fingerprint {fingerprint} .\\{desktop['filename']} .\\{complete['filename']}"
     )
 
     gallery_html = ""
@@ -1550,8 +1548,8 @@ dialog.lightbox::backdrop {{
       </div>
 
       <div class="card">
-        <h3>Manual check on Windows PowerShell</h3>
-        <p class="muted">Compare the SHA-256 output against the digests above, and verify the GPG signature with <code>verify_media.py</code>:</p>
+        <h3>Verify both images in PowerShell</h3>
+        <p class="muted">From the release folder, use a trusted copy of <code>verify_media.py</code> to check the signature and SHA-256 of each image. Compare the full fingerprint with your independent builder record first.</p>
         {_copy_block("Windows PowerShell verification", win_ps_block, multiline=True)}
       </div>
     </div>
@@ -1586,8 +1584,8 @@ dialog.lightbox::backdrop {{
         </p>
         <ul class="clean-list muted">
           <li>No host disk access, no network interface, no shared clipboard.</li>
-          <li>Choose Hyprland in the login screen for the main desktop. Openbox is available as a fallback.</li>
-          <li>All session state disappears when the VM closes.</li>
+          <li>This prepared guest opens with Hyprland selected. Use F1 at login to choose another session.</li>
+          <li>Guest disk and firmware changes disappear when the VM closes.</li>
         </ul>
       </div>
 
@@ -1607,7 +1605,7 @@ dialog.lightbox::backdrop {{
     <div class="card" style="margin-bottom: 1rem;">
       <h3>What to expect inside a VM</h3>
       <ul class="clean-list">
-        <li><strong>Desktop session:</strong> In SDDM, the VM initially favors <strong>Openbox</strong> for broader virtual graphics compatibility. <strong>Hyprland</strong> is the primary desktop on supported graphics.</li>
+        <li>A fresh VM installation may select <strong>Openbox</strong> for virtual graphics compatibility. Press <strong>F1</strong> at login to choose <strong>Hyprland</strong> on supported graphics.</li>
         <li><strong>Super key on Windows hosts:</strong> If Windows intercepts a <code>Super</code> shortcut while the VM window is focused, use the top panel or desktop menu instead.</li>
         <li><strong>Offline by design:</strong> The VM omits network interfaces, GPU passthrough, and shared clipboard.</li>
         <li><strong>CPU model testing:</strong> If testing the Light model on CPU inside a VM, allow 8–12 GiB of guest RAM and use <code>nautical-model start light --cpu</code> after installing.</li>
@@ -1798,17 +1796,22 @@ dialog.lightbox::backdrop {{
           before starting one.
         </p>
         {_copy_block(
-            "CPU model sequence (VM or no CUDA)",
-            "nautical-model list\n"
+            "Start Light in the VM",
             "nautical-model start light --cpu\n"
-            "nautical-model status\n"
-            'nautical ask -- "What does the pacman package database contain?"\n'
-            "nautical-model stop",
+            "nautical-model status",
             multiline=True,
         )}
+        <p>Repeat <code>nautical-model status</code> until you see <code>state: running</code> and <code>health: ready</code>. Loading can take a minute or more.</p>
+        {_copy_block(
+            "After the model is ready",
+            "nautical-model check\n"
+            'nautical ask -- "What is a Linux process group? Give a short example."',
+            multiline=True,
+        )}
+        {_copy_block("Release memory when finished", "nautical-model stop")}
         <ul class="clean-list muted" style="margin-top: 0.7rem;">
           <li><strong>Supported NVIDIA GPU:</strong> use <code>nautical-model start light</code> or <code>nautical-model start full</code>.</li>
-          <li><strong>Startup time:</strong> the runtime may spend time verifying model hashes and initializing the provider; wait for a healthy status.</li>
+          <li>Browse the offline reference with <code>nautical guide</code>. Find a manual by purpose with <code>nautical docs discover -- compress</code>.</li>
           <li><strong>Safety boundary:</strong> services stay on loopback. A model response cannot authorize a package transaction or service restart.</li>
         </ul>
       </div>
