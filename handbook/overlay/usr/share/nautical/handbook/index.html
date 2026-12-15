@@ -2,6 +2,7 @@
 <html lang="en" data-theme="light">
 <head>
   <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' nautical-handbook: file:; style-src 'self' 'unsafe-inline' nautical-handbook: file:; img-src 'self' nautical-handbook: file: data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Nautical OS User Handbook</title>
   <meta name="description" content="Offline user handbook for Nautical OS — hands-on first hour, safe UEFI installation, Hyprland and Openbox desktop, Nautical Host, local development, packages, recovery, local AI, and troubleshooting.">
@@ -40,6 +41,7 @@
       <div class="nav-group-label">Chapters</div>
       <ul class="nav-list">
         <li><a href="index.html" aria-current="page">Overview &amp; First Hour</a></li>
+        <li><a href="recipes.html">Quick-Start &amp; Practical Recipes</a></li>
         <li><a href="install.html">Safe UEFI Installation &amp; Encryption</a></li>
         <li><a href="desktop.html">Desktop, Control Center &amp; Openbox</a></li>
         <li><a href="development.html">Host, Services &amp; Local Development</a></li>
@@ -62,7 +64,7 @@
       <section class="hero">
         <p class="hero-kicker">Nautical OS · Arch Linux · Offline Edition</p>
         <h1>Nautical OS User Handbook</h1>
-        <p>Concise offline documentation for Nautical OS. Press <kbd>/</kbd> to search across all chapters, <kbd>t</kbd> to switch Light/Twilight, or <kbd>p</kbd> to print.</p>
+        <p>Concise offline documentation for Nautical OS. Press <kbd>/</kbd> to search, <kbd>t</kbd> for Light/Twilight, <kbd>p</kbd> to print, or in the native reader use <kbd>Alt</kbd>+<kbd>←</kbd>/<kbd>→</kbd>, <kbd>Ctrl</kbd>+<kbd>+</kbd>/<kbd>-</kbd>/<kbd>0</kbd>, and <kbd>Ctrl</kbd>+<kbd>W</kbd>. Run <code>nautical-handbook --browser</code> to open in your web browser.</p>
       </section>
 
       <h2 id="first-hour">Your First Hour: Hands-On Walkthrough</h2>
@@ -73,7 +75,7 @@
         <li>Press <kbd>SUPER</kbd>+<kbd>Space</kbd> (or <kbd>SUPER</kbd>+<kbd>D</kbd>) to launch apps with Fuzzel.</li>
         <li>Press <kbd>SUPER</kbd>+<kbd>Return</kbd> or <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>T</kbd> to open Terminal (Kitty).</li>
         <li>Press <kbd>SUPER</kbd>+<kbd>,</kbd> for <strong>Nautical Control Center</strong> (<code>nautical-settings</code>), <kbd>SUPER</kbd>+<kbd>T</kbd> to toggle Light/Twilight, and <kbd>SUPER</kbd>+<kbd>/</kbd> for shortcuts.</li>
-        <li>Open <code>nautical-ui --welcome</code> if you want to revisit the guided setup screen.</li>
+        <li>Open <code>nautical-ui --welcome</code> for the setup guide, or <code>nautical-ui --tools</code> to launch Host, Settings, Handbook, and Recovery from one window.</li>
       </ul>
 
       <h3>2. Read-Only Diagnostics &amp; Host Overview</h3>
@@ -155,6 +157,11 @@ nautical prompt init</code></pre>
 
       <h2 id="chapters">Chapter Map</h2>
       <div class="card-grid">
+        <a class="card" href="recipes.html">
+          <span class="badge ok">Start Here</span>
+          <h3>Quick-Start &amp; Practical Recipes</h3>
+          <p>Offline loopback demo, diagnosing with model off, adding/removing signed models, safe undo, and <code>nautical-hardware-check</code>.</p>
+        </a>
         <a class="card" href="install.html">
           <h3>1. Safe UEFI Installation</h3>
           <p>Dedicated empty internal SSD rules (35/80 GiB), no sharing an existing OS disk, SDDM/UEFI boot, and LUKS2.</p>
@@ -187,7 +194,7 @@ nautical prompt init</code></pre>
 
       <nav class="pager" aria-label="Chapter navigation">
         <span></span>
-        <a href="install.html"><small>Next Chapter →</small>Safe UEFI Installation &amp; Encryption</a>
+        <a href="recipes.html"><small>Next →</small>Quick-Start &amp; Practical Recipes</a>
       </nav>
       <p class="footer-note">Nautical OS Offline Handbook · Stored locally at <code>/usr/share/nautical/handbook/</code></p>
     </main>

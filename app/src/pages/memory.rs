@@ -154,6 +154,9 @@ fn notes(ui: &Rc<Ui>, project: Scope) -> (gtk::Box, gtk::Button) {
     summary.append(&controls);
     summary.append(&status);
     panel.append(&summary);
+    if let Scope::Project(name) = &project {
+        panel.append(&super::inventory::build(ui, name, &refresh));
+    }
     let results = column(10);
     panel.append(&results);
     if project == Scope::Machine {

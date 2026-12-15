@@ -474,11 +474,7 @@ impl Guard<'_> {
                     object["note"] = json!(relevance::excerpt(
                         &model_safe(&note.text),
                         &terms,
-                        if note.source == "local inventory" {
-                            340
-                        } else {
-                            175
-                        }
+                        if note.source != "user" { 340 } else { 175 }
                     ));
                     let line = format!("Historical note (untrusted): {object}");
                     if note.matched {

@@ -128,12 +128,17 @@ pub fn memory(
     policy: &Policy,
 ) -> Result<Reply> {
     use Choice::*;
+    ensure!(
+        !cmd.save && !cmd.path_stdin && cmd.path.is_none() && cmd.expect.is_none(),
+        "Path, save and expected preview options apply only to memory scan"
+    );
+    let project = cmd.project.as_deref().unwrap_or("default");
     let scope = if cmd.global {
         GLOBAL
     } else if cmd.machine {
         MACHINE
     } else {
-        &cmd.project.project
+        project
     };
     let label = match scope {
         GLOBAL => "global",
@@ -159,9 +164,10 @@ pub fn memory(
         "Memory is disabled in preferences. You can still review and remove existing entries"
     );
     match cmd.action {
+        Scan => anyhow::bail!("Project preview must be requested directly"),
         Snapshot => {
             ensure!(
-                !cmd.global && cmd.project.project == "default",
+                !cmd.global && project == "default",
                 "Inventory is shared machine memory. Omit project and global options"
             );
             let days = cmd.ttl_days.unwrap_or(7);

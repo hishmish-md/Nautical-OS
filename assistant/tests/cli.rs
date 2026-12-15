@@ -1,5 +1,8 @@
 //! Exercise the public binary without a GPU, cloud endpoint or host changes.
 use serde_json::{Value, json};
+#[cfg(target_os = "linux")]
+#[path = "cli/project.rs"]
+mod project;
 use std::{
     io::{BufRead, BufReader, Read, Write},
     net::{TcpListener, TcpStream},
@@ -22,12 +25,11 @@ fn run(home: &Path, endpoint: &str, args: &[&str], input: &str, ok: bool) -> Val
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    child
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(input.as_bytes())
-        .unwrap();
+    // Invalid arguments can be rejected before the binary reads its stdin.
+    // Still require the failure status and structured error envelope below.
+    if let Err(e) = child.stdin.take().unwrap().write_all(input.as_bytes()) {
+        assert!(!ok && e.kind() == std::io::ErrorKind::BrokenPipe, "{e}");
+    }
     let output = child.wait_with_output().unwrap();
     let value: Value = serde_json::from_slice(&output.stdout).unwrap_or_else(|error| {
         panic!(

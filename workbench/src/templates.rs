@@ -1124,7 +1124,8 @@ class HostDemoTests(unittest.TestCase):
 
             with self.assertRaises(urllib.error.HTTPError) as ctx:
                 urllib.request.urlopen(base + "/does-not-exist", timeout=2)
-            self.assertEqual(ctx.exception.code, 404)
+            with ctx.exception as error:
+                self.assertEqual(error.code, 404)
         finally:
             httpd.shutdown()
             httpd.server_close()

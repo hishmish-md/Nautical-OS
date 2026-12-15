@@ -22,6 +22,7 @@ HANDBOOK_DIR = (
 
 PAGE_ORDER = [
     "index.html",
+    "recipes.html",
     "install.html",
     "desktop.html",
     "development.html",

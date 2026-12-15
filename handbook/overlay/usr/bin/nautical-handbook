@@ -1,27 +1,36 @@
 #!/usr/bin/env sh
 # Nautical OS — Offline User Handbook launcher
-# Opens the local HTML handbook via xdg-open without network access.
+# Prefers the native GTK4 + WebKitGTK 6.0 offline viewer for the packaged
+# handbook under /usr/share/nautical/handbook, with explicit --browser
+# override and xdg-open fallback.
 
 set -eu
 
-HANDBOOK_DIR="${NAUTICAL_HANDBOOK_DIR:-/usr/share/nautical/handbook}"
+DEFAULT_DIR="/usr/share/nautical/handbook"
+HANDBOOK_DIR="${NAUTICAL_HANDBOOK_DIR:-$DEFAULT_DIR}"
+VIEWER_BIN="/usr/lib/nautical-handbook/viewer"
 PAGE="index.html"
 ANCHOR=""
-PRINT_ONLY=0
+PRINT_MODE=""
+USE_BROWSER=0
 
 usage() {
     cat <<'EOF'
 Usage: nautical-handbook [OPTIONS]
 
-Open the offline Nautical OS User Handbook in your default browser via xdg-open.
+Open the offline Nautical OS User Handbook. Uses the native GTK4 offline
+reader by default for the packaged handbook, or falls back to xdg-open.
 
 Options:
   --hotkeys         Open the printable one-page hotkey reference
-  --page <name>     Open a specific chapter (install, desktop, development,
-                    packages-containers, recovery, assistant, troubleshooting,
-                    hotkeys, index)
+  --page <name>     Open a specific chapter (index, recipes, install, desktop,
+                    development, packages-containers, recovery, assistant,
+                    troubleshooting, hotkeys)
   --section <id>    Jump to a section anchor on the selected page
+  --browser         Open in your default web browser via xdg-open instead of
+                    the native offline reader
   --print-path      Print the resolved local file path and exit
+  --print-uri       Print the local file:// URI (with optional #section) and exit
   -h, --help        Show this help message
 EOF
 }
@@ -51,8 +60,16 @@ while [ "$#" -gt 0 ]; do
             ANCHOR="$2"
             shift 2
             ;;
+        --browser)
+            USE_BROWSER=1
+            shift
+            ;;
         --print-path)
-            PRINT_ONLY=1
+            PRINT_MODE="path"
+            shift
+            ;;
+        --print-uri)
+            PRINT_MODE="uri"
             shift
             ;;
         -h|--help)
@@ -68,7 +85,7 @@ while [ "$#" -gt 0 ]; do
 done
 
 case "$PAGE" in
-    */*|*..*)
+    */*|*..*|*\\*)
         printf 'nautical-handbook: invalid page name: %s\n' "$PAGE" >&2
         exit 2
         ;;
@@ -81,9 +98,37 @@ if [ ! -f "$TARGET_FILE" ]; then
     exit 1
 fi
 
-if [ "$PRINT_ONLY" -eq 1 ]; then
+if [ "$PRINT_MODE" = "path" ]; then
     printf '%s\n' "$TARGET_FILE"
     exit 0
+fi
+
+if [ "$PRINT_MODE" = "uri" ]; then
+    if [ -n "$ANCHOR" ]; then
+        printf 'file://%s#%s\n' "$TARGET_FILE" "$ANCHOR"
+    else
+        printf 'file://%s\n' "$TARGET_FILE"
+    fi
+    exit 0
+fi
+
+# Prefer the native GTK4 + WebKitGTK 6.0 viewer for the fixed packaged root
+if [ "$USE_BROWSER" -eq 0 ] \
+    && [ "$HANDBOOK_DIR" = "$DEFAULT_DIR" ] \
+    && [ -x "$VIEWER_BIN" ] \
+    && { [ -n "${WAYLAND_DISPLAY:-}" ] || [ -n "${DISPLAY:-}" ]; }; then
+    set +e
+    if [ -n "$ANCHOR" ]; then
+        "$VIEWER_BIN" --page "$PAGE" --section "$ANCHOR"
+    else
+        "$VIEWER_BIN" --page "$PAGE"
+    fi
+    viewer_rc=$?
+    set -e
+    # Exit code 2 indicates GTK4/WebKitGTK runtime unavailable; fall back to xdg-open.
+    if [ "$viewer_rc" -ne 2 ]; then
+        exit "$viewer_rc"
+    fi
 fi
 
 if ! command -v xdg-open >/dev/null 2>&1; then

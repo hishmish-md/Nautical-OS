@@ -2,8 +2,11 @@ use crate::{Page, Ui};
 use gtk::glib;
 use std::rc::Rc;
 
+mod check;
 mod diagnostics;
 mod docs;
+mod folder;
+mod inventory;
 mod media;
 mod memory;
 mod models;

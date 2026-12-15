@@ -71,6 +71,28 @@ to record a short machine inventory for seven days. Inspect or correct it using
 An edited inventory becomes a user note. No logs or serial numbers are collected.
 Search accepts a phrase after a double dash or through standard input.
 .TP
+.B memory scan \-\-project NAME \-\-path DIRECTORY
+Preview toolchains, package and lock markers, deployment, documentation, tests,
+CI and workspace hints. To keep the directory out of the process arguments, use
+.B \-\-path\-stdin
+instead of the path option. The preview is local and opens no memory database.
+It examines directory entries only. Versions and running state remain unverified.
+Choose a specific readable project, avoiding home roots, system and private
+folders, symbolic links and parent traversal. The scan requires Linux openat2.
+It skips links and child mounts, checking up to 2048 entries across 32 directories
+and two levels below the root. Partial results are marked.
+.PP
+Use
+.B \-\-save
+with the same scan command to store a project note for seven days, or set
+.B \-\-ttl\-days
+to a value from 1 to 3650. To require the same directory and marker inventory, add
+.B \-\-expect SHA256
+using data.preview_sha256 from the JSON preview.
+The saved note keeps controlled labels and excludes paths and filenames.
+Refreshing replaces only the previous unedited inventory for this project.
+The model cannot invoke scans.
+.TP
 .B docs search [\-\-tool NAME] [\-\-version VERSION] \-\- QUERY
 Search indexed documents and a matching installed manual.
 .TP
@@ -136,6 +158,7 @@ defaults. The assistant's optional context_length preference can lower the budge
 .SH EXAMPLES
 .EX
 nautical diagnose \-\-quick
+nautical memory scan \-\-project workshop \-\-path .
 nautical docs search \-\-tool pacman \-\- integrity
 nautical inspect storage.usage '{"mount_id":"root"}'
 nautical ask \-\-project workshop \-\- Check available RAM

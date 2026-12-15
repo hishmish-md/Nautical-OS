@@ -2,6 +2,7 @@
 <html lang="en" data-theme="light">
 <head>
   <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' nautical-handbook: file:; style-src 'self' 'unsafe-inline' nautical-handbook: file:; img-src 'self' nautical-handbook: file: data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Offline Assistant, Models &amp; Privacy — Nautical OS Handbook</title>
   <link rel="icon" type="image/svg+xml" href="assets/nautical-star.svg">
@@ -35,6 +36,7 @@
       <div class="nav-group-label">Chapters</div>
       <ul class="nav-list">
         <li><a href="index.html">Overview &amp; First Hour</a></li>
+        <li><a href="recipes.html">Quick-Start &amp; Practical Recipes</a></li>
         <li><a href="install.html">Safe UEFI Installation &amp; Encryption</a></li>
         <li><a href="desktop.html">Desktop, Control Center &amp; Openbox</a></li>
         <li><a href="development.html">Host, Services &amp; Local Development</a></li>
@@ -80,7 +82,8 @@ nautical-ui --sidebar       # Compact sidebar (SUPER + S)
 nautical-ui --float         # Floating panel (SUPER + Shift + Space)
 nautical-ui --voice         # Floating panel + 8s local recording (SUPER + Shift + V)
 nautical-ui --diagnostics   # Diagnostics &amp; optional user timer (SUPER + Shift + D)
-nautical-ui --models        # Local model server &amp; GGUF/HF importer
+nautical-ui --tools         # Companion apps &amp; copy-only Workbench examples
+nautical-ui --models        # Local model server, importer &amp; Complete media guide
 nautical-ui --docs          # Manuals, local imports &amp; optional online fetch
 nautical-ui --memory        # Project &amp; shared notes
 nautical-ui --settings      # Prompt, style, privacy &amp; permissions (SUPER + Shift + ,)
@@ -106,32 +109,34 @@ nautical-model start full --gpu-memory 0.80 --context 8192
 # Validate without starting a service
 nautical-model start light --cpu --dry-run
 
-# Import a local trusted .gguf file or HF folder (no copy; SHA-256 verified)
+# Import a local trusted .gguf file or HF folder (reference only; no copy)
 nautical-model import /path/to/model.gguf --name my-model --set-default
 nautical-model start custom --cpu
 
-# Stop serving cleanly and return to No-AI mode (auto-unloads after 30m idle)
-nautical-model stop</code></pre>
+# Run 4 bounded synthetic onboarding checks against an already-running server
+# Reports recommendation: candidate, chat_only, incompatible, or offline
+nautical-model check --json
 
-      <h2 id="nautical-media">Adding Runtime, Light, or Full Later via <code>nautical-media</code></h2>
-      <p>If you installed Nautical in <strong>No model</strong> mode (or installed only Light) and later want to add the CUDA vLLM runtime, Light, or Full from the verified original <strong>Complete ISO</strong>:</p>
-      <ol>
-        <li>Mount the original Complete ISO <strong>read-only</strong> as <code>iso9660</code> (for example at <code>/mnt/nautical-iso</code>).</li>
-        <li>Inspect the signed manifests on the mounted ISO (no root required):
-          <pre><code>nautical-media list --media /mnt/nautical-iso</code></pre>
-        </li>
-        <li>Add only the payload(s) you want (requires <code>sudo</code> and interactive confirmation—you will be prompted to type <code>ADD runtime</code>, <code>ADD light</code>, or <code>ADD full</code>):
-          <pre><code># Add only the CUDA vLLM runtime (/opt/nautical/runtime)
-sudo nautical-media add runtime --media /mnt/nautical-iso
+# Stop serving cleanly (auto-unloads after 30m idle) or forget a custom alias
+nautical-model stop
+nautical-model forget my-model    # Removes alias only; never deletes disk files</code></pre>
 
-# Add the Light or Full model profile (/var/lib/nautical/models)
-sudo nautical-media add light --media /mnt/nautical-iso
-sudo nautical-media add full --media /mnt/nautical-iso</code></pre>
-        </li>
-      </ol>
+      <h2 id="nautical-media">Adding or Removing Signed Payloads via <code>nautical-media</code></h2>
+      <p>From the verified original <strong>Complete ISO</strong> mounted read-only as <code>iso9660</code> (example mount root: <code>/mnt/complete</code>; also shown as copy-only examples in <code>nautical-ui --models</code> → <strong>Complete media guide</strong>):</p>
+      <pre><code># 1. Inspect signed manifests and sizes (no root required)
+nautical-media list --media /mnt/complete
+
+# 2. Add CUDA vLLM runtime and/or Light or Full profile (prompts: ADD &lt;role&gt;)
+sudo nautical-media add runtime --media /mnt/complete
+sudo nautical-media add light --media /mnt/complete
+sudo nautical-media add full --media /mnt/complete
+
+# 3. Remove a bundled Light or Full profile (run nautical-model stop first; prompts: REMOVE &lt;role&gt;)
+nautical-model stop
+sudo nautical-media remove light --media /mnt/complete</code></pre>
       <div class="callout ok">
         <div class="callout-title">How <code>nautical-media</code> protects your system</div>
-        <p>It requires an existing read-only <code>iso9660</code> mount, verifies detached binary GPG signatures against <code>/usr/share/pacman/keyrings/nautical.gpg</code>, checks SHA-256 digests and free space (leaving at least 1 GiB free), never overwrites existing files or preferences, and starts no services automatically.</p>
+        <p>It requires an existing read-only <code>iso9660</code> mount, verifies detached binary GPG signatures against <code>/usr/share/pacman/keyrings/nautical.gpg</code>, checks SHA-256 digests and free space (leaving at least 1 GiB free), never overwrites existing files, leaves the GPU runtime and per-user preferences untouched on removal, updates <code>/etc/nautical/model-profile</code> atomically, and starts no services automatically.</p>
       </div>
 
       <h2 id="prompts-preferences">Master Prompt &amp; User Preferences</h2>

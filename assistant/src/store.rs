@@ -80,6 +80,10 @@ impl Store {
                 singleton INTEGER PRIMARY KEY CHECK(singleton=1),
                 memory_id INTEGER NOT NULL REFERENCES memories(id) ON DELETE CASCADE
             );
+            CREATE TABLE IF NOT EXISTS project_snapshot(
+                scope TEXT PRIMARY KEY NOT NULL,
+                memory_id INTEGER UNIQUE NOT NULL REFERENCES memories(id) ON DELETE CASCADE
+            );
             CREATE TABLE IF NOT EXISTS sources(
                 id TEXT PRIMARY KEY, tool TEXT NOT NULL, version TEXT NOT NULL, source TEXT NOT NULL,
                 license TEXT NOT NULL, digest TEXT NOT NULL, imported_at INTEGER NOT NULL,
@@ -134,6 +138,31 @@ impl Store {
         tx.commit()?;
         Ok(id)
     }
+    /// One automatically replaceable inventory per project. Editing the note
+    /// removes its link, so a later scan can only replace an untouched scan.
+    pub fn project_snapshot(&self, project: &str, text: &str, days: u32) -> Result<(i64, i64)> {
+        config::slug(project)?;
+        let (text, expiry) = checked(text, Some(days))?;
+        let expiry = expiry.context("Project inventories require an expiration date")?;
+        let tx = self.db.unchecked_transaction()?;
+        tx.execute(
+            "DELETE FROM memories WHERE scope=?1
+            AND id=(SELECT memory_id FROM project_snapshot WHERE scope=?1)",
+            [project],
+        )?;
+        tx.execute(
+            "INSERT INTO memories(scope,text,created_at,verified_at,expires_at)
+            VALUES(?1,?2,?3,?3,?4)",
+            params![project, text, epoch(), expiry],
+        )?;
+        let id = tx.last_insert_rowid();
+        tx.execute(
+            "INSERT INTO project_snapshot(scope,memory_id) VALUES(?1,?2)",
+            params![project, id],
+        )?;
+        tx.commit()?;
+        Ok((id, expiry))
+    }
     pub fn edit_memory(&self, scope: &str, id: i64, text: &str, days: Option<u32>) -> Result<()> {
         ensure!(
             !self.contains_pending_code(text)?,
@@ -148,6 +177,7 @@ impl Store {
         )?;
         ensure!(n == 1, "No matching memory in this scope");
         tx.execute("DELETE FROM machine_snapshot WHERE memory_id=?1", [id])?;
+        tx.execute("DELETE FROM project_snapshot WHERE memory_id=?1", [id])?;
         tx.commit()?;
         Ok(())
     }
@@ -192,7 +222,11 @@ impl Store {
         let terms = crate::relevance::terms(query);
         let mut st = self.db.prepare(
             "SELECT id,scope,text,created_at,verified_at,expires_at,
-            EXISTS(SELECT 1 FROM machine_snapshot WHERE memory_id=memories.id),
+            CASE WHEN EXISTS(SELECT 1 FROM machine_snapshot WHERE memory_id=memories.id)
+                 THEN 'local inventory'
+                 WHEN EXISTS(SELECT 1 FROM project_snapshot WHERE memory_id=memories.id AND scope=memories.scope)
+                 THEN 'project inventory'
+                 ELSE 'user' END,
             100*(instr(lower(text),lower(?4))>0) +
                 (SELECT count(*) FROM json_each(?7) WHERE instr(lower(memories.text),value)>0) AS hits
             FROM memories WHERE (scope=?1 OR scope=?2 OR scope=?6)
@@ -213,7 +247,11 @@ impl Store {
                 ],
                 |r| {
                     let s: String = r.get(1)?;
-                    let snapshot = r.get::<_, bool>(6)?;
+                    let source = match r.get::<_, String>(6)?.as_str() {
+                        "project inventory" => "project inventory",
+                        "local inventory" => "local inventory",
+                        _ => "user",
+                    };
                     Ok(Memory {
                         id: r.get(0)?,
                         scope: visible_scope(&s).into(),
@@ -223,8 +261,8 @@ impl Store {
                         created_at: r.get(3)?,
                         verified_at: r.get(4)?,
                         expires_at: r.get(5)?,
-                        source: if snapshot { "local inventory" } else { "user" },
-                        confidence: if snapshot {
+                        source,
+                        confidence: if source != "user" {
                             "observed"
                         } else {
                             "user-confirmed"
@@ -527,6 +565,52 @@ mod tests {
         assert!(db.doc(&first.doc_id).is_err());
         assert_eq!(db.search("test", Some("demo"), None)?.len(), 1);
         assert!(db.search(" OR *\"NEAR(", None, None)?.is_empty());
+        Ok(())
+    }
+    #[test]
+    fn project_inventory_respects_edits_expiry_and_scope() -> Result<()> {
+        let db = Store::temp();
+        assert!(db.project_snapshot(GLOBAL, "hidden", 7).is_err());
+        assert!(db.project_snapshot(MACHINE, "hidden", 7).is_err());
+        db.add_memory("alpha", "Assume a local development environment", None)?;
+        db.add_memory(GLOBAL, "Use short answers", None)?;
+        db.project_snapshot("beta", "A separate workspace", 4)?;
+        let (old, _) = db.project_snapshot("alpha", "Cargo", 7)?;
+        let (new, expiry) = db.project_snapshot("alpha", "Go modules", 4)?;
+        assert_ne!(old, new);
+        let notes = db.memories("alpha", true, "", -1)?;
+        assert_eq!(notes.len(), 3);
+        let observed = notes.iter().find(|m| m.id == new).unwrap();
+        assert_eq!(observed.source, "project inventory");
+        assert_eq!(observed.confidence, "observed");
+        assert_eq!(observed.expires_at, Some(expiry));
+        assert!((expiry - observed.created_at - 4 * 86400).abs() <= 1);
+        assert!(db.edit_memory("beta", new, "No", None).is_err());
+        assert!(db.project_snapshot("alpha", "Bad replacement", 0).is_err());
+        assert_eq!(db.memories("alpha", false, "Go modules", 1)?[0].id, new);
+        db.edit_memory("alpha", new, "Migrate from Go to Rust", None)?;
+        let (recent, _) = db.project_snapshot("alpha", "Rust", 7)?;
+        let notes = db.memories("alpha", false, "", -1)?;
+        assert_eq!(notes.len(), 3);
+        assert_eq!(notes[1].source, "user");
+        assert_eq!(notes[1].text, "Migrate from Go to Rust");
+        assert_eq!(notes[1].expires_at, Some(expiry));
+        db.db
+            .execute("UPDATE memories SET expires_at=0 WHERE id=?1", [recent])?;
+        assert_eq!(db.memories("alpha", false, "", -1)?.len(), 2);
+        let db = Store::from_connection(db.db)?;
+        assert_eq!(
+            db.db.query_row(
+                "SELECT count(*) FROM project_snapshot WHERE scope='alpha'",
+                [],
+                |r| r.get::<_, i64>(0)
+            )?,
+            0
+        );
+        db.project_snapshot("alpha", "Cargo", 7)?;
+        db.remove_memory("alpha", None)?;
+        assert_eq!(db.memories("beta", false, "", -1)?.len(), 1);
+        assert_eq!(db.memories("alpha", true, "", -1)?[0].scope_type, "global");
         Ok(())
     }
     #[test]

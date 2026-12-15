@@ -1,0 +1,386 @@
+#!/usr/bin/python3 -IB
+"""Nautical OS — Native GTK4 + WebKitGTK 6.0 offline handbook reader.
+
+Serves only allowlisted static files from the fixed trusted directory
+/usr/share/nautical/handbook via a custom nautical-handbook:// URI scheme
+inside an ephemeral, memory-only, sandboxed WebKit session.
+"""
+
+from __future__ import annotations
+
+import argparse
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+
+# Isolated Python uses system PyGObject and the packaged viewer module.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import nautical_handbook_viewer as core  # noqa: E402
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        prog="nautical-handbook-viewer",
+        description="Native GTK4 + WebKitGTK 6.0 offline reader for the Nautical OS Handbook.",
+        allow_abbrev=False,
+    )
+    parser.add_argument("--page", default="index.html", help="Handbook chapter filename")
+    parser.add_argument("--section", default="", help="Optional anchor ID on the chapter")
+    parser.add_argument("--hotkeys", action="store_true", help="Open the one-page hotkey sheet")
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(argv)
+    page = "hotkeys.html" if args.hotkeys else args.page
+    try:
+        initial_uri = core.build_handbook_uri(page=page, anchor=args.section)
+        core.resolve_trusted_asset(initial_uri, root=core.TRUSTED_ROOT)
+    except core.AssetError as exc:
+        print(f"nautical-handbook-viewer: {exc}", file=sys.stderr)
+        return 1
+
+    try:
+        import gi
+
+        gi.require_version("Gtk", "4.0")
+        gi.require_version("Gdk", "4.0")
+        gi.require_version("WebKit", "6.0")
+        from gi.repository import Gdk, Gio, GLib, Gtk, WebKit
+    except Exception as exc:  # pragma: no cover - requires GTK4 + WebKitGTK 6.0 on Arch
+        print(
+            f"nautical-handbook-viewer: GTK4 / WebKitGTK 6.0 unavailable ({exc}).",
+            file=sys.stderr,
+        )
+        return 2
+
+    class HandbookApp(Gtk.Application):
+        def __init__(self, start_uri: str) -> None:
+            super().__init__(
+                application_id="org.nautical.Handbook",
+                flags=Gio.ApplicationFlags.NON_UNIQUE,
+            )
+            self.start_uri = start_uri
+            self.window: Gtk.ApplicationWindow | None = None
+            self.webview: WebKit.WebView | None = None
+            self.back_btn: Gtk.Button | None = None
+            self.fwd_btn: Gtk.Button | None = None
+            self.notice_revealer: Gtk.Revealer | None = None
+            self.notice_label: Gtk.Label | None = None
+
+        def do_activate(self) -> None:
+            if self.window is not None:
+                self.window.present()
+                return
+
+            theme = core.read_nautical_theme()
+            gtk_settings = Gtk.Settings.get_default()
+            if gtk_settings is not None:
+                if gtk_settings.find_property("gtk-interface-color-scheme"):
+                    scheme = Gtk.InterfaceColorScheme
+                    gtk_settings.set_property(
+                        "gtk-interface-color-scheme",
+                        scheme.DARK if theme == "twilight" else scheme.LIGHT,
+                    )
+                else:
+                    gtk_settings.set_property("gtk-application-prefer-dark-theme", theme == "twilight")
+
+            window = Gtk.ApplicationWindow(application=self)
+            window.set_title("Nautical Handbook")
+            window.set_default_size(980, 720)
+            window.set_size_request(360, 480)
+            self.window = window
+
+            # Compact header bar (no duplicate chapter sidebar)
+            header = Gtk.HeaderBar()
+            header.set_show_title_buttons(True)
+
+            nav_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+            nav_box.add_css_class("linked")
+
+            back_btn = Gtk.Button.new_from_icon_name("go-previous-symbolic")
+            back_btn.set_tooltip_text("Back (Alt+Left)")
+            back_btn.set_sensitive(False)
+            back_btn.connect("clicked", lambda _b: self._go_back())
+
+            fwd_btn = Gtk.Button.new_from_icon_name("go-next-symbolic")
+            fwd_btn.set_tooltip_text("Forward (Alt+Right)")
+            fwd_btn.set_sensitive(False)
+            fwd_btn.connect("clicked", lambda _b: self._go_forward())
+
+            home_btn = Gtk.Button.new_from_icon_name("go-home-symbolic")
+            home_btn.set_tooltip_text("Overview (Alt+Home)")
+            home_btn.connect("clicked", lambda _b: self._go_home())
+
+            nav_box.append(back_btn)
+            nav_box.append(fwd_btn)
+            nav_box.append(home_btn)
+            header.pack_start(nav_box)
+
+            browser_btn = Gtk.Button(label="Open in Browser")
+            browser_btn.set_tooltip_text(
+                "Open current chapter in your default browser (for printing or browser tools)"
+            )
+            browser_btn.connect("clicked", lambda _b: self._open_in_browser())
+            header.pack_end(browser_btn)
+
+            window.set_titlebar(header)
+            self.back_btn = back_btn
+            self.fwd_btn = fwd_btn
+
+            # Ephemeral memory-only NetworkSession (no cookies, no disk cache, no downloads)
+            network_session = WebKit.NetworkSession.new_ephemeral()
+            network_session.connect("download-started", lambda _s, dl: dl.cancel())
+
+            # Sandboxed WebContext with allowlisted custom URI scheme
+            web_context = WebKit.WebContext.new()
+            web_context.set_cache_model(WebKit.CacheModel.DOCUMENT_VIEWER)
+            web_context.register_uri_scheme(core.SCHEME, self._on_uri_scheme)
+
+            sec_mgr = web_context.get_security_manager()
+            sec_mgr.register_uri_scheme_as_secure(core.SCHEME)
+            sec_mgr.register_uri_scheme_as_local(core.SCHEME)
+            sec_mgr.register_uri_scheme_as_cors_enabled(core.SCHEME)
+
+            settings = WebKit.Settings()
+            settings.set_enable_javascript(True)
+            settings.set_allow_file_access_from_file_urls(False)
+            settings.set_allow_universal_access_from_file_urls(False)
+            settings.set_enable_media(False)
+            settings.set_enable_media_stream(False)
+            settings.set_enable_webrtc(False)
+            settings.set_enable_developer_extras(False)
+            settings.set_javascript_can_open_windows_automatically(False)
+            settings.set_javascript_can_access_clipboard(False)
+            settings.set_enable_html5_database(False)
+
+            webview = WebKit.WebView(
+                web_context=web_context,
+                network_session=network_session,
+                settings=settings,
+            )
+            webview.set_vexpand(True)
+            webview.set_hexpand(True)
+
+            webview.connect("decide-policy", self._on_decide_policy)
+            webview.connect("create", lambda _wv, _action: None)
+            webview.connect("permission-request", self._on_permission_request)
+            webview.connect("context-menu", lambda _wv, _menu, _hit: True)
+            webview.connect("print", self._on_print)
+            webview.connect("load-changed", self._on_load_changed)
+            webview.connect("notify::title", self._on_title_changed)
+            self.webview = webview
+
+            # Non-modal notice bar for graceful print/browser feedback
+            notice_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+            notice_box.set_margin_top(6)
+            notice_box.set_margin_bottom(6)
+            notice_box.set_margin_start(12)
+            notice_box.set_margin_end(12)
+
+            notice_label = Gtk.Label(xalign=0.0)
+            notice_label.set_hexpand(True)
+            notice_label.set_wrap(True)
+            notice_box.append(notice_label)
+
+            notice_browser_btn = Gtk.Button(label="Open in Browser")
+            notice_browser_btn.connect("clicked", lambda _b: self._open_in_browser())
+            notice_box.append(notice_browser_btn)
+
+            dismiss_btn = Gtk.Button.new_from_icon_name("window-close-symbolic")
+            dismiss_btn.set_tooltip_text("Dismiss notice")
+            dismiss_btn.connect("clicked", lambda _b: self._hide_notice())
+            notice_box.append(dismiss_btn)
+
+            revealer = Gtk.Revealer()
+            revealer.set_child(notice_box)
+            revealer.set_reveal_child(False)
+            self.notice_revealer = revealer
+            self.notice_label = notice_label
+
+            root_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+            root_box.append(revealer)
+            root_box.append(webview)
+            window.set_child(root_box)
+
+            # Keyboard shortcuts: Ctrl+W, Alt+Left/Right, Alt+Home, Ctrl+/-/0
+            key_ctrl = Gtk.EventControllerKey()
+            key_ctrl.connect("key-pressed", self._on_key_pressed)
+            window.add_controller(key_ctrl)
+
+            webview.load_uri(self.start_uri)
+            window.present()
+
+        def _show_notice(self, message: str) -> None:
+            if self.notice_label and self.notice_revealer:
+                self.notice_label.set_text(message)
+                self.notice_revealer.set_reveal_child(True)
+
+        def _hide_notice(self) -> None:
+            if self.notice_revealer:
+                self.notice_revealer.set_reveal_child(False)
+
+        def _update_nav_buttons(self) -> None:
+            if self.webview and self.back_btn and self.fwd_btn:
+                self.back_btn.set_sensitive(self.webview.can_go_back())
+                self.fwd_btn.set_sensitive(self.webview.can_go_forward())
+
+        def _go_back(self) -> None:
+            if self.webview and self.webview.can_go_back():
+                self.webview.go_back()
+
+        def _go_forward(self) -> None:
+            if self.webview and self.webview.can_go_forward():
+                self.webview.go_forward()
+
+        def _go_home(self) -> None:
+            if self.webview:
+                self.webview.load_uri(core.build_handbook_uri("index.html"))
+
+        def _adjust_zoom(self, delta: float | None) -> None:
+            if not self.webview:
+                return
+            if delta is None:
+                self.webview.set_zoom_level(1.0)
+            else:
+                self.webview.set_zoom_level(
+                    core.clamp_zoom(self.webview.get_zoom_level() + delta)
+                )
+
+        def _open_in_browser(self) -> None:
+            if not self.webview:
+                return
+            current_uri = self.webview.get_uri() or self.start_uri
+            try:
+                target = core.resolve_browser_target(current_uri, root=core.TRUSTED_ROOT)
+            except core.AssetError:
+                self._show_notice("Current page cannot be opened externally.")
+                return
+            xdg_open = shutil.which("xdg-open")
+            if not xdg_open:
+                self._show_notice(f"xdg-open is not installed. Local file: {target}")
+                return
+            try:
+                subprocess.Popen(
+                    [xdg_open, target],
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    start_new_session=True,
+                )
+                self._hide_notice()
+            except OSError:
+                self._show_notice("Could not launch external browser via xdg-open.")
+
+        def _on_uri_scheme(self, request: WebKit.URISchemeRequest) -> None:
+            uri = request.get_uri()
+            try:
+                data, mime = core.load_trusted_asset(uri, root=core.TRUSTED_ROOT)
+            except core.AssetError as exc:
+                err = GLib.Error.new_literal(
+                    Gio.io_error_quark(),
+                    str(exc),
+                    Gio.IOErrorEnum.PERMISSION_DENIED,
+                )
+                request.finish_error(err)
+                return
+            stream = Gio.MemoryInputStream.new_from_bytes(GLib.Bytes.new(data))
+            request.finish(stream, len(data), mime)
+
+        def _on_decide_policy(
+            self,
+            _webview: WebKit.WebView,
+            decision: WebKit.PolicyDecision,
+            decision_type: WebKit.PolicyDecisionType,
+        ) -> bool:
+            if decision_type == WebKit.PolicyDecisionType.NEW_WINDOW_ACTION:
+                decision.ignore()
+                return True
+            if decision_type == WebKit.PolicyDecisionType.NAVIGATION_ACTION:
+                nav_action = decision.get_navigation_action()
+                uri = nav_action.get_request().get_uri() or ""
+                if core.is_navigation_allowed(uri, root=core.TRUSTED_ROOT):
+                    decision.use()
+                else:
+                    decision.ignore()
+                return True
+            if decision_type == WebKit.PolicyDecisionType.RESPONSE:
+                resp = decision.get_response()
+                uri = resp.get_uri() or ""
+                mime = resp.get_mime_type() or ""
+                if core.is_response_allowed(uri, mime, root=core.TRUSTED_ROOT):
+                    decision.use()
+                else:
+                    decision.ignore()
+                return True
+            decision.ignore()
+            return True
+
+        def _on_permission_request(
+            self, _webview: WebKit.WebView, request: WebKit.PermissionRequest
+        ) -> bool:
+            request.deny()
+            return True
+
+        def _on_print(
+            self, _webview: WebKit.WebView, print_operation: WebKit.PrintOperation
+        ) -> bool:
+            try:
+                print_operation.run_dialog(self.window)
+            except Exception:
+                self._show_notice(
+                    "Native printing is unavailable in this session. Use 'Open in Browser' to print."
+                )
+            return True
+
+        def _on_load_changed(
+            self, _webview: WebKit.WebView, _load_event: WebKit.LoadEvent
+        ) -> None:
+            self._update_nav_buttons()
+
+        def _on_title_changed(self, webview: WebKit.WebView, _pspec: object) -> None:
+            if self.window:
+                title = (webview.get_title() or "").strip()
+                self.window.set_title(title or "Nautical Handbook")
+
+        def _on_key_pressed(
+            self,
+            _controller: Gtk.EventControllerKey,
+            keyval: int,
+            _keycode: int,
+            state: Gdk.ModifierType,
+        ) -> bool:
+            ctrl = bool(state & Gdk.ModifierType.CONTROL_MASK)
+            alt = bool(state & Gdk.ModifierType.ALT_MASK)
+
+            if ctrl and keyval in (Gdk.KEY_w, Gdk.KEY_W, Gdk.KEY_q, Gdk.KEY_Q):
+                if self.window:
+                    self.window.close()
+                return True
+            if alt and keyval == Gdk.KEY_Left:
+                self._go_back()
+                return True
+            if alt and keyval == Gdk.KEY_Right:
+                self._go_forward()
+                return True
+            if alt and keyval == Gdk.KEY_Home:
+                self._go_home()
+                return True
+            if ctrl and keyval in (Gdk.KEY_plus, Gdk.KEY_equal, Gdk.KEY_KP_Add):
+                self._adjust_zoom(0.1)
+                return True
+            if ctrl and keyval in (Gdk.KEY_minus, Gdk.KEY_KP_Subtract):
+                self._adjust_zoom(-0.1)
+                return True
+            if ctrl and keyval in (Gdk.KEY_0, Gdk.KEY_KP_0):
+                self._adjust_zoom(None)
+                return True
+            return False
+
+    app = HandbookApp(initial_uri)
+    return app.run([])
+
+
+if __name__ == "__main__":
+    sys.exit(main())

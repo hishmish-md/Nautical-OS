@@ -36,7 +36,9 @@ def add_tree(src, dst):
                               'usr/share/applications/nautical-install.desktop'}:
             # The main app owns the launcher. The live installer is separate.
             continue
-        executable = rel.parts[:2] == ('usr', 'bin') or child.name in {'nautical-model-wait-ready', 'select-session'}
+        executable = (rel.parts[:2] == ('usr', 'bin')
+                      or rel.as_posix() == 'usr/lib/nautical-handbook/viewer'
+                      or child.name in {'nautical-model-wait-ready', 'select-session'})
         put(child, dst / rel, 0o755 if executable else 0o644)
 
 
@@ -85,6 +87,10 @@ def stage(module, dest, compiled, keys, assets, version):
                 dest/'usr/bin/nautical-hardware-check', 0o755)
             put(PROJECT/'qa/hardware/README.md',
                 dest/'usr/share/doc/nautical-hardware-check/README.md')
+            put(PROJECT/'installer/updates/nautical-update',
+                dest/'usr/bin/nautical-update', 0o755)
+            put(PROJECT/'installer/updates/README.md',
+                dest/'usr/share/doc/nautical-update/README.md')
         if module == 'art':
             subprocess.run(['bash', code / 'render.sh', dest], check=True)
     if not any(dest.rglob('*')):

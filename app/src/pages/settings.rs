@@ -84,6 +84,7 @@ pub(super) fn build(ui: &Rc<Ui>) -> gtk::ScrolledWindow {
         "For general models. Disable all model-requested operations.",
         s.chat_only,
     );
+    ui.chat_only.set(Some(&chat_only));
     assistant.append(&plain);
     tabs.add_titled(&assistant, Some("assistant"), "Assistant");
     let privacy = card();

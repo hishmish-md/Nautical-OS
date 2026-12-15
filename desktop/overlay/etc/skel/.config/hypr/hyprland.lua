@@ -292,6 +292,7 @@ local mod = "SUPER"
 
 -- Core applications
 hl.bind(mod .. " + Return", hl.dsp.exec_cmd("kitty"))
+hl.bind("CTRL + ALT + T", hl.dsp.exec_cmd("kitty"))
 hl.bind(mod .. " + Space", hl.dsp.exec_cmd("fuzzel"))
 hl.bind(mod .. " + D", hl.dsp.exec_cmd("fuzzel"))
 hl.bind(mod .. " + E", hl.dsp.exec_cmd("thunar"))

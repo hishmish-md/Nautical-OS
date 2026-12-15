@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' nautical-handbook: file:; style-src 'self' 'unsafe-inline' nautical-handbook: file:; img-src 'self' nautical-handbook: file: data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Quick-Start Journey &amp; Practical Recipes — Nautical OS Handbook</title>
+  <meta name="description" content="Practical offline recipes for Nautical OS: loopback hosting demo, diagnosing with model off, adding or removing signed models, undoing changes safely, and checking hardware readiness.">
+  <link rel="icon" type="image/svg+xml" href="assets/nautical-star.svg">
+  <link rel="stylesheet" href="assets/handbook.css">
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to main content</a>
+
+  <header class="topbar" role="banner">
+    <button type="button" id="menu-toggle" class="menu-toggle" aria-controls="sidebar" aria-expanded="false" aria-label="Toggle navigation menu">☰ Menu</button>
+    <a class="brand" href="index.html">
+      <img src="assets/nautical-star.svg" alt="" width="28" height="28">
+      <span>Nautical Handbook</span>
+      <span class="brand-sub">Offline</span>
+    </a>
+
+    <div class="search-wrap" role="search">
+      <label class="skip-link" for="handbook-search">Search the handbook</label>
+      <input id="handbook-search" class="search-input" type="search" placeholder="Search handbook (press /)" autocomplete="off" aria-expanded="false" aria-controls="search-results">
+      <span class="search-hint" aria-hidden="true">/</span>
+      <div id="search-results" class="search-results" role="listbox" aria-label="Search results"></div>
+    </div>
+
+    <div class="topbar-actions">
+      <a class="btn" href="hotkeys.html">Hotkeys</a>
+      <button type="button" id="theme-toggle" class="btn" aria-pressed="false"><span class="theme-label">Light</span></button>
+      <button type="button" id="print-btn" class="btn">Print</button>
+    </div>
+  </header>
+
+  <div class="shell">
+    <nav id="sidebar" class="sidebar" aria-label="Handbook chapters">
+      <div class="nav-group-label">Chapters</div>
+      <ul class="nav-list">
+        <li><a href="index.html">Overview &amp; First Hour</a></li>
+        <li><a href="recipes.html" aria-current="page">Quick-Start &amp; Practical Recipes</a></li>
+        <li><a href="install.html">Safe UEFI Installation &amp; Encryption</a></li>
+        <li><a href="desktop.html">Desktop, Control Center &amp; Openbox</a></li>
+        <li><a href="development.html">Host, Services &amp; Local Development</a></li>
+        <li><a href="packages-containers.html">Packages, Upgrades, AUR &amp; Docker</a></li>
+        <li><a href="recovery.html">Snapshots, Maintenance &amp; Recovery</a></li>
+        <li><a href="assistant.html">Offline Assistant, Models &amp; Privacy</a></li>
+        <li><a href="troubleshooting.html">Troubleshooting, NVIDIA, LTS &amp; VMs</a></li>
+      </ul>
+      <div class="nav-group-label">Quick Reference</div>
+      <ul class="nav-list">
+        <li><a href="hotkeys.html">Printable One-Page Hotkeys</a></li>
+      </ul>
+      <div class="page-toc" aria-label="On this page">
+        <div class="nav-group-label">On This Page</div>
+        <ul id="page-toc-list"></ul>
+      </div>
+    </nav>
+
+    <main id="main-content" class="content" tabindex="-1">
+      <section class="hero">
+        <p class="hero-kicker">Offline User's Guide · Practical Recipes</p>
+        <h1>Quick-Start Journey &amp; Practical Recipes</h1>
+        <p>End-to-end offline workflows combining Control Center, Nautical Host, Workbench, Nautical UI Tools, Recovery, local models, and hardware readiness checks.</p>
+      </section>
+
+      <h2 id="quick-start-journey">Quick-Start Multi-Component Journey</h2>
+      <p>Follow this five-stage path to verify a fresh installation completely offline:</p>
+      <ol>
+        <li><strong>Desktop &amp; companion hub:</strong> Press <kbd>SUPER</kbd>+<kbd>,</kbd> for <strong>Nautical Control Center</strong> (<code>nautical-settings</code>) to adjust Light/Twilight or motion settings, or open <code>nautical-ui --tools</code> to launch Host, Settings, Handbook, and Recovery from one window (opening Tools runs no background commands).</li>
+        <li><strong>Read-only host baseline:</strong> Open <strong>Nautical Host</strong> (or run <code>nautical-host --text</code>) and <code>nautical-recovery maintenance</code> to confirm CPU, memory, failed units, Btrfs subvolumes, and Snapper state before making changes.</li>
+        <li><strong>Offline developer sandbox:</strong> Run <a href="#recipe-loopback-demo">Recipe 1</a> to scaffold and verify the <code>host-demo</code> loopback service without internet access.</li>
+        <li><strong>Optional local AI check:</strong> Keep No-AI mode active (<a href="#recipe-diagnose-offline">Recipe 2</a>), or start a bundled/custom model and run <code>nautical-model check --json</code> (<a href="#recipe-add-remove-model">Recipe 3</a>).</li>
+        <li><strong>Backup &amp; hardware evidence:</strong> Preview an external backup (<a href="#recipe-undo-safely">Recipe 4</a>) and run <code>nautical-hardware-check</code> (<a href="#recipe-hardware-check">Recipe 5</a>).</li>
+      </ol>
+
+      <h2 id="recipe-loopback-demo">Recipe 1: Build &amp; Run the Loopback Demo Offline</h2>
+      <p>Scaffold and verify a local web service bound strictly to <code>127.0.0.1:8088</code> with zero network access and zero elevated privileges:</p>
+      <pre><code># 1. Scaffold the offline hosting demo into a new directory
+nautical-workbench create --template host-demo ~/Projects/my-demo
+cd ~/Projects/my-demo
+
+# 2. Start, inspect, test, and stop the local loopback server
+./hostctl.sh start
+./hostctl.sh status
+./hostctl.sh test
+./hostctl.sh stop</code></pre>
+      <p><strong>Optional — user-session rootless Docker:</strong> If you want to test container workflows without touching the system Docker daemon or joining the root-equivalent <code>docker</code> group, <code>nautical-workbench</code> manages only your user session's <code>docker.service</code> (<code>/run/user/&lt;uid&gt;/docker.sock</code>, disabled by default):</p>
+      <pre><code>nautical-workbench docker status
+nautical-workbench docker preflight
+nautical-workbench docker start
+nautical-workbench docker verify
+nautical-workbench docker stop</code></pre>
+
+      <h2 id="recipe-diagnose-offline">Recipe 2: Diagnose Your System with Model Off</h2>
+      <p>Nautical's diagnostic stack requires no running AI model and makes no network requests. Confirm No-AI mode, then gather bounded read-only evidence:</p>
+      <pre><code># Confirm no local model is consuming RAM or VRAM
+nautical-model status
+
+# Read-only host overview (no graphical session required)
+nautical-host --text
+
+# Structured system health checks (also available via nautical-ui --diagnostics)
+nautical diagnose --quick
+nautical diagnose --storage
+nautical diagnose --boot
+
+# Read-only Btrfs, Snapper, kernel, and maintenance inspection
+nautical-recovery status
+nautical-recovery maintenance</code></pre>
+      <p>For targeted facts without a model, query local manuals or measured metrics directly: <code>nautical ask -- "How much RAM is available right now?"</code> or <code>nautical docs search --tool pacman -- integrity</code>.</p>
+
+      <h2 id="recipe-add-remove-model">Recipe 3: Add, Check, or Remove a Model After Installation</h2>
+      <p>After a Desktop or No-model installation, you can add bundled payloads from the verified original <strong>Complete ISO</strong> mounted read-only (for example at <code>/mnt/complete</code>; also shown as copy-only examples in <code>nautical-ui --models</code> → <strong>Complete media guide</strong>):</p>
+      <pre><code># 1. Verify signed manifests and sizes on the mounted read-only Complete ISO
+nautical-media list --media /mnt/complete
+
+# 2. Add GPU vLLM runtime and/or Light or Full profile (interactive ADD confirmation)
+sudo nautical-media add runtime --media /mnt/complete
+sudo nautical-media add light --media /mnt/complete
+
+# 3. Validate without starting, then start the profile
+nautical-model start light --dry-run
+nautical-model start light</code></pre>
+
+      <h3>Synthetic Onboarding Check (<code>candidate</code> vs. <code>chat_only</code>)</h3>
+      <p>Once a model is running on loopback port <code>8787</code> (bundled or custom), run the read-only synthetic onboarding check. It never starts/stops services, executes tools, or sends private data:</p>
+      <pre><code>nautical-model check --json</code></pre>
+      <ul>
+        <li><strong><code>candidate</code>:</strong> All 4 synthetic probes (endpoint readiness, plain chat, package-query decision, and clarify/decline on missing details) succeeded. This is a quick sanity check, not a full benchmark or safety guarantee.</li>
+        <li><strong><code>chat_only</code>:</strong> Plain chat responded, but structured tool decisions did not match Nautical's schema—enable <strong>Settings → Assistant → Chat only</strong> (<code>chat_only = true</code>).</li>
+        <li><strong><code>offline</code> / <code>incompatible</code>:</strong> No server answered on loopback or the endpoint did not advertise alias <code>nautical</code>.</li>
+      </ul>
+
+      <h3>Removing a Bundled Profile or Forgetting a Custom Reference</h3>
+      <pre><code># Always stop local serving first
+nautical-model stop
+
+# Remove a bundled Light or Full profile using the same signed Complete ISO (prompts REMOVE)
+sudo nautical-media remove light --media /mnt/complete
+
+# Or unregister a custom imported alias without deleting files on disk
+nautical-model forget my-model</code></pre>
+
+      <h2 id="recipe-undo-safely">Recipe 4: Undo Changes Safely</h2>
+      <ol>
+        <li><strong>Before a major upgrade or config edit:</strong> Create a named root snapshot (requires Polkit auth) and preview an external backup of personal folders:
+          <pre><code>nautical-recovery snapshots create --name "before-change"
+nautical-recovery backup --source ~/Documents --source ~/Projects --dest /run/media/$USER/BACKUP
+nautical-recovery backup --source ~/Documents --source ~/Projects --dest /run/media/$USER/BACKUP --execute</code></pre>
+        </li>
+        <li><strong>Compare what changed:</strong> <code>nautical-recovery snapshots diff &lt;older&gt; &lt;newer&gt;</code>.</li>
+        <li><strong>Restore files and empty directories to a NEW path:</strong> <code>nautical-recovery restore</code> preserves both regular files and empty directories (including empty top-level folders), strips special mode bits, blocks symlinks, and never overwrites existing files:
+          <pre><code>nautical-recovery restore preview --backup /run/media/$USER/BACKUP/&lt;dir&gt; --select Projects/my-app --dest ~/Restored-New
+nautical-recovery restore apply   --backup /run/media/$USER/BACKUP/&lt;dir&gt; --select Projects/my-app --dest ~/Restored-New</code></pre>
+        </li>
+        <li><strong>If the system will not boot graphically:</strong> Pick <strong>Linux LTS</strong> or <strong>Nautical Linux LTS - Text recovery</strong> from the flat GRUB menu. For live-media read-only audits, run <code>nautical-recovery-check --root /mnt/nautical</code>; for a one-boot snapshot clone, follow <code>/usr/share/doc/nautical-rescue/README.md</code> on the live media.</li>
+      </ol>
+
+      <h2 id="recipe-hardware-check">Recipe 5: Check Hardware Readiness Manually</h2>
+      <p>Run <code>nautical-hardware-check</code> inside the session you want to inspect. It reads public system metadata only—no home directories, logs, package refresh, or privileged actions:</p>
+      <pre><code># Human-readable readiness report
+nautical-hardware-check
+
+# Sanitized JSON report (schema: nautical-hardware-v1)
+nautical-hardware-check --json
+
+# Skip nvidia-smi and inspect driver metadata only
+nautical-hardware-check --no-gpu-query</code></pre>
+      <p>The tool checks firmware, video/DRM/NVIDIA, kernels, desktop/portals/PipeWire, sleep states, and bundled model file indicators (without loading any model). Manual acceptance items (such as multi-monitor VRR, lock/resume, and peak VRAM) remain marked <code>not_run</code> until you verify them; see <code>/usr/share/doc/nautical-hardware-check/README.md</code> for the checklist.</p>
+
+      <h2 id="known-limitations">Known Limitations &amp; Practical Boundaries</h2>
+      <ul>
+        <li><strong>QEMU / VM CPU inference path:</strong> Inside a QEMU/KVM virtual machine without discrete NVIDIA GPU passthrough, local inference uses CPU GGUF (<code>llama-server</code>) rather than CUDA vLLM and runs substantially slower than on a supported GPU.</li>
+        <li><strong>VM Openbox X11 session chooser:</strong> In low-GPU VMs without 3D acceleration, Hyprland Wayland may not render smoothly. At the SDDM login screen, press <kbd>F1</kbd> to choose <strong>Nautical Fallback (Openbox X11)</strong> (<kbd>F2</kbd> switches users).</li>
+        <li><strong>Bundled models vs. custom references:</strong> Bundled <code>light</code> and <code>full</code> profiles live under <code>/var/lib/nautical/models</code> and are added or removed by the installer or <code>nautical-media</code> against GPG-signed Complete ISO manifests. By contrast, <code>nautical-model import</code> records only a path reference in <code>~/.config/nautical/model.toml</code> without copying weights, and <code>nautical-model forget</code> removes only that reference.</li>
+        <li><strong>ISO signatures &amp; private data:</strong> Always verify the ISO detached signature and SHA-256 checksum before booting or using <code>nautical-media</code>. Never place passwords, tokens, or private keys into assistant prompts, notes, or custom model directories; basic redaction cannot catch every secret, and local SQLite memory is not independently encrypted outside LUKS2.</li>
+      </ul>
+
+      <nav class="pager" aria-label="Chapter navigation">
+        <a href="index.html"><small>← Previous</small>Overview &amp; First Hour</a>
+        <a href="install.html"><small>Next Chapter →</small>Safe UEFI Installation &amp; Encryption</a>
+      </nav>
+      <p class="footer-note">Nautical OS Offline Handbook · Quick-Start &amp; Practical Recipes</p>
+    </main>
+  </div>
+
+  <script src="assets/search-index.js"></script>
+  <script src="assets/handbook.js"></script>
+</body>
+</html>

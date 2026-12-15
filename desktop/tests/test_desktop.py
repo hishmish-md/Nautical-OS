@@ -278,6 +278,7 @@ class TestNauticalDesktop(unittest.TestCase):
             self.assertIn(item, menu_text)
 
         tint2_text = (SKEL_CFG / "tint2" / "tint2rc").read_text(encoding="utf-8")
+        self.assertIn("disable_transparency = 1", tint2_text)
         self.assertIn("taskbar_mode = multi_desktop", tint2_text)
         self.assertIn("nautical-settings.desktop", tint2_text)
         self.assertIn("thunar.desktop", tint2_text)
@@ -443,6 +444,7 @@ class TestNauticalDesktop(unittest.TestCase):
             self.assertIn("rgba(14, 31, 58, 1.00)", twilight_wb)
             self.assertIn("gtk-application-prefer-dark-theme=1", (cfg / "gtk-4.0" / "settings.ini").read_text(encoding="utf-8"))
             twilight_tint2 = (gen / "tint2rc").read_text(encoding="utf-8")
+            self.assertIn("disable_transparency = 1", twilight_tint2)
             self.assertIn("background_color = #0E1F3A 100", twilight_tint2)
             twilight_xterm = (gen / "xterm-theme.sh").read_text(encoding="utf-8")
             self.assertIn('XTERM_BG="#091426"', twilight_xterm)

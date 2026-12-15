@@ -100,7 +100,7 @@ pub enum Memory<'a> {
     Export,
 }
 
-#[derive(Debug)]
+// Inputs can include private prompts, notes or folder paths. Do not log jobs.
 pub struct Job {
     program: &'static str,
     args: Vec<String>,
@@ -256,6 +256,50 @@ impl Job {
             url,
         ])
     }
+    pub fn project_inventory(
+        project: &str,
+        folder: &std::path::Path,
+        expected: Option<&str>,
+    ) -> Option<Self> {
+        let input = folder.as_os_str().as_encoded_bytes();
+        if !crate::state::is_project(project)
+            || !folder.is_absolute()
+            || folder.parent().is_none()
+            || folder
+                .components()
+                .any(|c| c == std::path::Component::ParentDir)
+            || input.len() > 4095
+            || input.iter().any(u8::is_ascii_control)
+        {
+            return None;
+        }
+        let mut job = Self::service(&["memory", "scan"]);
+        job.program = "/usr/bin/nautical";
+        job.scope(Some(project));
+        job.args.push("--path-stdin".into());
+        job.input = Some(input.to_vec());
+        // A preview is read-only. Saving always binds this second request to
+        // the reviewed directory identity, project and marker set.
+        if let Some(hash) = expected {
+            if hash.len() != 64
+                || !hash
+                    .bytes()
+                    .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+            {
+                return None;
+            }
+            job.args.extend([
+                "--save".into(),
+                "--ttl-days".into(),
+                "7".into(),
+                "--expect".into(),
+                hash.into(),
+            ]);
+        }
+        job.timeout = Duration::from_secs(20);
+        Some(job)
+    }
+
     pub fn snapshot() -> Self {
         Self::service(&["memory", "snapshot", "--machine"])
     }
@@ -360,7 +404,7 @@ impl Job {
             Err(e) => {
                 return Reply::error(if e.kind() == std::io::ErrorKind::NotFound {
                     match self.program {
-                        "nautical" => "The Nautical assistant is not installed. Install the assistant package to use this feature.",
+                        "nautical" | "/usr/bin/nautical" => "The Nautical assistant is not installed. Install the assistant package to use this feature.",
                         "nautical-model" => "The local model manager is not installed.",
                         "nautical-voice" => "The Nautical voice helper is unavailable.",
                         "espeak-ng" => "Install eSpeak NG for offline speech.",
@@ -508,6 +552,48 @@ mod tests {
         stop.cancel();
         assert!(stop.aborted());
     }
+    #[test]
+    fn project_folder_uses_stdin_and_requires_a_preview_to_save() {
+        use std::path::Path;
+        let path = Path::new("/fixture/private folder");
+        let preview = Job::project_inventory("-demo", path, None).unwrap();
+        assert_eq!(preview.program, "/usr/bin/nautical");
+        assert_eq!(
+            preview.args,
+            [
+                "--json",
+                "memory",
+                "scan",
+                "--project=-demo",
+                "--path-stdin"
+            ]
+        );
+        assert_eq!(preview.input.unwrap(), b"/fixture/private folder");
+        let hash = "a".repeat(64);
+        let saved = Job::project_inventory("paper", path, Some(&hash)).unwrap();
+        assert_eq!(
+            saved.args,
+            [
+                "--json",
+                "memory",
+                "scan",
+                "--project",
+                "paper",
+                "--path-stdin",
+                "--save",
+                "--ttl-days",
+                "7",
+                "--expect",
+                hash.as_str()
+            ]
+        );
+        assert!(!saved.args.join(" ").contains("private"));
+        for bad in ["", "relative", "/", "/tmp/../etc", "/folder\n"] {
+            assert!(Job::project_inventory("paper", Path::new(bad), None).is_none());
+        }
+        assert!(Job::project_inventory("paper", path, Some("--force")).is_none());
+    }
+
     #[test]
     fn approval() {
         let j = Job::ask("demo", "ask", &[]);

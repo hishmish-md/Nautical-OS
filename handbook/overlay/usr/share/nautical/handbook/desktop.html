@@ -2,6 +2,7 @@
 <html lang="en" data-theme="light">
 <head>
   <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' nautical-handbook: file:; style-src 'self' 'unsafe-inline' nautical-handbook: file:; img-src 'self' nautical-handbook: file: data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Desktop, Control Center &amp; Openbox — Nautical OS Handbook</title>
   <link rel="icon" type="image/svg+xml" href="assets/nautical-star.svg">
@@ -35,6 +36,7 @@
       <div class="nav-group-label">Chapters</div>
       <ul class="nav-list">
         <li><a href="index.html">Overview &amp; First Hour</a></li>
+        <li><a href="recipes.html">Quick-Start &amp; Practical Recipes</a></li>
         <li><a href="install.html">Safe UEFI Installation &amp; Encryption</a></li>
         <li><a href="desktop.html" aria-current="page">Desktop, Control Center &amp; Openbox</a></li>
         <li><a href="development.html">Host, Services &amp; Local Development</a></li>
@@ -79,7 +81,7 @@
         <li><strong>Appearance &amp; Motion:</strong> Switch Light/Twilight and toggle <strong>Animations</strong>, <strong>Transparency &amp; Frosted Glass</strong>, and <strong>Reduced Motion</strong>. Saved in <code>~/.config/nautical/desktop-settings.toml</code> and applied live without overwriting unrelated user settings.</li>
         <li><strong>Clipboard &amp; Privacy (<code>nautical-settings --page privacy</code>):</strong> Clipboard history recording is <strong>disabled by default</strong> so passwords and sensitive text are never captured automatically. When opted in, choose <strong>Session-only</strong> (default: <code>$XDG_RUNTIME_DIR/nautical/cliphist/db</code>, mode <code>0700</code>, cleared on logout/reboot) or <strong>Persistent</strong> (<code>$XDG_STATE_HOME/nautical/cliphist/db</code>, mode <code>0700</code>), optionally toggle image recording, or clear history in one click. Existing <code>~/.cache/cliphist/db</code> files are never modified; recording is managed by <code>nautical-clipboard-service</code> via exact tracked PIDs.</li>
         <li><strong>Displays, Audio &amp; Connectivity:</strong> Launches available installed utilities—Displays (<code>nwg-displays</code> / <code>wdisplays</code> / <code>arandr</code>), Audio (<code>pavucontrol</code>), Network (<code>nm-connection-editor</code>), Bluetooth (<code>blueman-manager</code>), and Printers (<code>system-config-printer</code>).</li>
-        <li><strong>Nautical Services &amp; Support:</strong> Quick launchers for Assistant Settings (<code>nautical-ui --settings</code>, <kbd>SUPER</kbd>+<kbd>Shift</kbd>+<kbd>,</kbd>), System Recovery (<code>nautical-recovery</code>), Nautical Handbook (<code>nautical-handbook</code>), Diagnostics, and the built-in Hotkeys Cheatsheet.</li>
+        <li><strong>Nautical Services &amp; Support:</strong> Quick launchers for Assistant Settings (<code>nautical-ui --settings</code>, <kbd>SUPER</kbd>+<kbd>Shift</kbd>+<kbd>,</kbd>), Companion Tools (<code>nautical-ui --tools</code>), System Recovery (<code>nautical-recovery</code>), Nautical Handbook (<code>nautical-handbook</code>), Diagnostics, and the built-in Hotkeys Cheatsheet.</li>
       </ul>
 
       <h2 id="themes">Light &amp; Twilight Themes</h2>

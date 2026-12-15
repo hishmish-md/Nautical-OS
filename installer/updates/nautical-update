@@ -1,0 +1,729 @@
+#!/usr/bin/python -ISB
+"""Upgrade installed Nautical components from a mounted, signed release."""
+import argparse
+import base64
+from contextlib import ExitStack, contextmanager
+import ctypes
+from dataclasses import dataclass
+import fcntl
+from fnmatch import fnmatchcase
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import re
+import stat
+import subprocess
+import sys
+import tarfile
+import tempfile
+
+ROOT = Path("/usr/share/nautical")
+CACHE = ROOT / "repo"
+KEYS = Path("/usr/share/pacman/keyrings")
+KEY_FILES = ("nautical.gpg", "nautical-trusted", "nautical-revoked")
+LOCK = Path("/var/lib/pacman/db.lck")
+REPO_CONF = b"[nautical]\nSigLevel = Required DatabaseRequired\nServer = file:///usr/share/nautical/repo\n"
+PACKAGES = {"nautical-" + n for n in (
+    "keyring", "identity", "art", "desktop", "assistant", "model", "ui",
+    "voice-en", "workbench", "host", "recovery", "handbook")}
+LIVE_ONLY = "nautical-calamares"
+DB, FILES = "nautical.db.tar.gz", "nautical.files.tar.gz"
+ALIASES = {name.replace(".tar.gz", "") + suffix: name + suffix
+           for name in (DB, FILES) for suffix in ("", ".sig")}
+ARCH = "x86_64"
+SYSTEM_UID = 0
+VERSION = r"[0-9]+(?:\.[0-9]+){1,3}-[1-9][0-9]{0,6}"
+MIB = 1024 ** 2
+ENV = {"HOME": "/", "PATH": "/usr/bin", "LC_ALL": "C", "GNUPGHOME": "/nonexistent"}
+NOFOLLOW = os.O_NOFOLLOW | os.O_CLOEXEC
+DIRECTORY = NOFOLLOW | os.O_DIRECTORY | os.O_RDONLY
+OPTIONS = """[options]
+Architecture = x86_64
+SigLevel = Required
+LocalFileSigLevel = Required
+RemoteFileSigLevel = Required
+CheckSpace
+"""
+
+
+class Stop(RuntimeError):
+    pass
+
+
+def require(ok, message):
+    if not ok:
+        raise Stop(message)
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def command(args, inherited=(), reason="A local package check failed."):
+    result = subprocess.run(args, pass_fds=inherited, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                            stderr=subprocess.DEVNULL, timeout=120, env=ENV)
+    require(result.returncode == 0, reason)
+    return result.stdout
+
+
+def protected(path, directory=False):
+    """All ancestors and the object itself must be controlled by root."""
+    for part in (*reversed(path.parents), path):
+        st = part.lstat()
+        kind = (stat.S_ISDIR(st.st_mode) if directory or part != path
+                else stat.S_ISREG(st.st_mode) and st.st_nlink == 1)
+        require(kind and st.st_uid == SYSTEM_UID and not st.st_mode & 0o022,
+                "A required installed path has unsafe ownership, links or permissions.")
+    return st
+
+
+def mount_id(fd):
+    info = Path(f"/proc/self/fdinfo/{fd}").read_text()
+    match = re.search(r"(?m)^mnt_id:\s*(\d+)$", info)
+    require(match, "Cannot determine the mount identity.")
+    return match[1]
+
+
+def iso_mount(records, identity, location):
+    for line in records.splitlines():
+        before, _, after = line.partition(" - ")
+        fields, detail = before.split(), after.split()
+        if len(fields) < 6 or len(detail) < 3 or fields[0] != identity:
+            continue
+        mount = re.sub(r"\\([0-7]{3})", lambda m: chr(int(m[1], 8)), fields[4])
+        return (fields[3] == "/" and mount == str(location) and detail[0] == "iso9660"
+                and "ro" in fields[5].split(",") and "ro" in detail[2].split(","))
+    return False
+
+
+def check_iso(fd, location):
+    records = Path("/proc/self/mountinfo").read_text(errors="surrogateescape")
+    require(os.fstatvfs(fd).f_flag & os.ST_RDONLY and iso_mount(records, mount_id(fd), location),
+            "Use the root of an existing read-only ISO9660 mount.")
+
+
+class Folder:
+    """Directory descriptors pin one mount. Canonical files are never opened via aliases."""
+    def __init__(self, fd, identity):
+        self.fd, self.identity = fd, identity
+        require(mount_id(fd) == identity, "A nested mount obscures a release directory.")
+
+    def read(self, name, limit):
+        require(re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,220}", name), "Invalid release filename.")
+        probe = os.open(name, os.O_PATH | NOFOLLOW, dir_fd=self.fd)
+        try:
+            st = os.fstat(probe)
+            require(mount_id(probe) == self.identity and stat.S_ISREG(st.st_mode)
+                    and st.st_nlink == 1 and 0 < st.st_size <= limit,
+                    "Expected one ordinary release file of the correct size.")
+            fd = os.open(name, os.O_RDONLY | os.O_NONBLOCK | NOFOLLOW, dir_fd=self.fd)
+            with os.fdopen(fd, "rb") as source:
+                require(os.path.samestat(st, os.fstat(fd)) and mount_id(fd) == self.identity,
+                        "Release file changed during verification.")
+                data = source.read(st.st_size + 1)
+                require(len(data) == st.st_size, "Truncated release file.")
+                return data
+        finally:
+            os.close(probe)
+
+
+@contextmanager
+def media(location):
+    require(location.is_absolute() and location.anchor == "/" and len(location.parts) > 1
+            and ".." not in location.parts and location.parts[1] not in ("dev", "proc", "sys"),
+            "Supply the absolute mount path without parent references.")
+    with ExitStack() as stack:
+        def directory(name, parent=None):
+            fd = os.open(name, DIRECTORY, dir_fd=parent)
+            stack.callback(os.close, fd)
+            return fd
+        fd = directory("/")
+        for name in location.parts[1:]:
+            fd = directory(name, fd)
+        check_iso(fd, location)
+        identity = mount_id(fd)
+        top = Folder(directory("nautical", fd), identity)
+        yield (Folder(directory("repo", top.fd), identity),
+               Folder(directory(ARCH, top.fd), identity))
+
+
+def keys():
+    result = {}
+    for key in KEY_FILES:
+        path = KEYS / key
+        require(protected(path).st_size < MIB, "Invalid keyring size.")
+        result[key] = path.read_bytes()
+    require(result["nautical.gpg"] and re.fullmatch(rb"[0-9A-F]{40}:4:\n", result["nautical-trusted"])
+            and not result["nautical-revoked"].strip(), "A single trusted Nautical signing key is required.")
+    return result
+
+
+def sealed(stack, data):
+    fd = os.memfd_create("nautical-update", os.MFD_CLOEXEC | os.MFD_ALLOW_SEALING)
+    stack.callback(os.close, fd)
+    with os.fdopen(fd, "wb", closefd=False) as target:
+        target.write(data)
+    fcntl.fcntl(fd, fcntl.F_ADD_SEALS, fcntl.F_SEAL_WRITE | fcntl.F_SEAL_GROW |
+                fcntl.F_SEAL_SHRINK | fcntl.F_SEAL_SEAL)
+    os.lseek(fd, 0, os.SEEK_SET)
+    return f"/proc/self/fd/{fd}", fd
+
+
+@contextmanager
+def verified(data, signature, trust):
+    require(signature and signature[0] & 0x80, "A binary detached signature is required.")
+    with ExitStack() as stack:
+        source, fd = sealed(stack, data)
+        sig, sfd = sealed(stack, signature)
+        key, kfd = sealed(stack, trust["nautical.gpg"])
+        failure = "Signature verification failed. Use media signed by the installed Nautical key."
+        out = command(["/usr/bin/gpgv", "--keyring", key, "--status-fd=1", "--weak-digest", "SHA1",
+                       "--", sig, source], (fd, sfd, kfd), failure)
+        rows = [r.split() for r in out.splitlines() if r.startswith(b"[GNUPG:] ")]
+        valid = [r for r in rows if len(r) >= 11 and r[1] == b"VALIDSIG"]
+        failed = {b"BADSIG", b"ERRSIG", b"NO_PUBKEY", b"EXPSIG", b"EXPKEYSIG", b"REVKEYSIG",
+                  b"KEYEXPIRED", b"SIGEXPIRED", b"NODATA", b"BADARMOR", b"FAILURE"}
+        require(len(valid) == 1 and valid[0][9] in (b"8", b"9", b"10", b"12", b"14")
+                and valid[0][10] == b"00" and valid[0][2] == trust["nautical-trusted"][:40]
+                and not any(len(r) > 1 and r[1] in failed for r in rows), failure)
+        yield source, fd
+
+
+def query(*args, inherited=(), reason="The installed pacman database could not be checked."):
+    with ExitStack() as stack:
+        config, fd = sealed(stack, OPTIONS.encode())
+        return command(["/usr/bin/pacman", "--config", config, *args],
+                       (fd, *inherited), reason).decode().splitlines()
+
+
+def package_rows(lines):
+    rows = {}
+    for line in lines:
+        fields = line.split()
+        require(len(fields) == 2 and fields[0] not in rows, "Ambiguous pacman package listing.")
+        rows[fields[0]] = fields[1]
+    return rows
+
+
+def installed():
+    require(os.uname().machine == ARCH and not os.path.lexists(LOCK),
+            "Require x86_64 and an idle pacman database. Never remove a lock automatically.")
+    rows = package_rows(query("-Q"))
+    local = {n: v for n, v in rows.items() if n == "nautical" or n.startswith("nautical-")}
+    require({"nautical-keyring", "nautical-identity"} <= local.keys() <= PACKAGES
+            and all(re.fullmatch(VERSION, v) for v in local.values()),
+            "This installation contains an unknown, live-only or unsupported project package.")
+    return rows, local
+
+
+def check_policy(selected):
+    # -U uses an isolated configuration with no sync repositories or server URLs.
+    # Do not silently override local excludes, extra hook directories or alternate roots.
+    release = ROOT / "os-release"
+    require(not Path("/run/archiso/bootmnt").exists() and protected(release).st_size < 8192
+            and "ID=nautical" in release.read_text().splitlines(),
+            "Run this from an installed Nautical system.")
+    protected(Path("/etc/pacman.conf"))
+    protected(Path("/var/lib/pacman/local"), directory=True)
+    wanted = {"RootDir": "/", "DBPath": "/var/lib/pacman/", "GPGDir": "/etc/pacman.d/gnupg/",
+              "HookDir": "/etc/pacman.d/hooks/", "Architecture": ARCH}
+    args = ["/usr/bin/pacman-conf", "-v", *wanted, "NoUpgrade", "NoExtract", "IgnorePkg", "IgnoreGroup"]
+    lines = command(args, reason="Cannot inspect local pacman policy.").decode().splitlines()
+    for line in lines:
+        name, _, value = line.partition(" = ")
+        if name == "IgnorePkg" and not any(fnmatchcase(n, value) for n in selected):
+            continue
+        require(name in wanted and wanted.pop(name) == value,
+                "Custom pacman paths, hooks or exclusions require manual review.")
+    require(not wanted and protected(Path("/etc/pacman.d/nautical.conf")).st_size == len(REPO_CONF)
+            and Path("/etc/pacman.d/nautical.conf").read_bytes() == REPO_CONF,
+            "The installed Nautical repository policy has changed.")
+    repo = command(["/usr/bin/pacman-conf", "-r", "nautical", "-v", "Server", "SigLevel"])
+    require(sorted(repo.decode().splitlines()) == sorted([
+        "Server = file:///usr/share/nautical/repo", "SigLevel = PackageRequired",
+        "SigLevel = PackageTrustedOnly", "SigLevel = DatabaseRequired", "SigLevel = DatabaseTrustedOnly"]),
+        "The installed Nautical repository must use its signed local database.")
+
+@dataclass(frozen=True)
+class Package:
+    name: str
+    version: str
+    filename: str
+    size: int
+    unpacked: int
+    sha256: str
+    signature: bytes
+    dependencies: tuple
+
+
+def one(fields, key):
+    values = fields.get(key, [])
+    require(len(values) == 1, "Required package metadata is missing or ambiguous.")
+    return values[0]
+
+
+def description(data, directory, allow_live):
+    fields = {}
+    for group in data.decode().strip().split("\n\n"):
+        label, *values = group.splitlines()
+        require(re.fullmatch("%[A-Z0-9_]+%", label) and label not in fields and values,
+                "Invalid signed package record.")
+        fields[label] = values
+    name, version = one(fields, "%NAME%"), one(fields, "%VERSION%")
+    filename = f"{name}-{version}-{ARCH}.pkg.tar.zst"
+    require((name in PACKAGES or allow_live and name == LIVE_ONLY)
+            and one(fields, "%BASE%") == name and one(fields, "%ARCH%") == ARCH
+            and len(version) <= 40 and re.fullmatch(VERSION, version)
+            and directory == f"{name}-{version}" and one(fields, "%FILENAME%") == filename,
+            "Unexpected package name, architecture, release number or filename.")
+    sha = one(fields, "%SHA256SUM%")
+    size, unpacked = int(one(fields, "%CSIZE%")), int(one(fields, "%ISIZE%"))
+    sig = base64.b64decode(one(fields, "%PGPSIG%"), validate=True)
+    require(re.fullmatch("[a-f0-9]{64}", sha) and 0 < size <= 256 * MIB
+            and 0 < unpacked <= 512 * MIB and 0 < len(sig) <= 8192, "Invalid repository metadata.")
+    deps = tuple(fields.get("%DEPENDS%", []))
+    if name != LIVE_ONLY:
+        require(not {"%CONFLICTS%", "%PROVIDES%", "%REPLACES%", "%GROUPS%"} & fields.keys()
+                and len(deps) <= 256 and all(re.fullmatch(r"[a-z0-9][a-z0-9+_.-]{0,90}", d) for d in deps),
+                "Unsupported package relationships in the release.")
+    return Package(name, version, filename, size, unpacked, sha, sig, deps)
+
+
+def database(data, files=False, allow_live=False):
+    packages, listings, seen = {}, {}, set()
+    with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as archive:
+        for entry in archive:
+            name = entry.name
+            require(name not in seen and len(seen) < 100 and entry.size <= MIB,
+                    "Excessive or duplicated repository entries.")
+            seen.add(name)
+            directory, _, part = name.partition("/")
+            if entry.isdir():
+                require(not part and entry.size == 0, "Invalid directory in repository.")
+                continue
+            require(entry.isreg() and part in (("files", "desc") if files else ("desc",)),
+                    "Unexpected object in repository.")
+            text = archive.extractfile(entry).read()
+            if part == "desc":
+                pkg = description(text, directory, allow_live)
+                require(pkg.name not in packages, "Multiple versions of a project package in one release.")
+                packages[pkg.name] = pkg
+            else:
+                require(text.startswith(b"%FILES%\n"), "Invalid package file listing.")
+                listings[directory] = text.decode().strip().splitlines()[1:]
+    names = {f"{p.name}-{p.version}" for p in packages.values()}
+    require(names and {s.split("/")[0] for s in seen} == names and
+            (not files or listings.keys() == names), "Incomplete signed repository index.")
+    return packages, listings
+
+
+def indexes(folder, trust, full=False):
+    raw, packages, listings = {}, {}, {}
+    for name in (DB, FILES):
+        data, signature = folder.read(name, 4 * MIB), folder.read(name + ".sig", 8192)
+        with verified(data, signature, trust):
+            records, listings = database(data, files=name == FILES, allow_live=full)
+        require(not packages or packages == records, "Signed repository indexes disagree.")
+        packages = records
+        raw[name], raw[name + ".sig"] = data, signature
+    return packages, listings, raw
+
+
+def inspect_package(data, pkg, trust, expected_files, selected):
+    special = {"usr/share/pacman/keyrings/" + k: v for k, v in trust.items()} if pkg.name == "nautical-keyring" else {}
+    if pkg.name == "nautical-identity":
+        special["etc/pacman.d/nautical.conf"] = REPO_CONF
+        special["usr/share/nautical/profile.json"] = None
+    fields, seen, listing = {}, set(), set()
+    with tarfile.open(fileobj=io.BytesIO(data), mode="r:zst", stream=True) as archive:
+        for item in archive:
+            name = item.name
+            require(name not in seen and len(seen) < 20000 and len(name) < 1024 and name.isprintable()
+                    and "\\" not in name and all(p not in ("", ".", "..") for p in name.split("/"))
+                    and (item.isreg() or item.isdir()) and item.uid == item.gid == 0
+                    and not item.mode & 0o6002 and item.size <= 512 * MIB, "Unsafe project archive member.")
+            seen.add(name)
+            if name in (".BUILDINFO", ".MTREE", ".PKGINFO"):
+                require(item.isreg(), "Invalid package metadata.")
+                if name == ".PKGINFO":
+                    require(item.size <= MIB, "Oversized package metadata.")
+                    for line in archive.extractfile(item).read().decode().splitlines():
+                        if line and not line.startswith("#"):
+                            key, sep, value = line.partition(" = ")
+                            require(sep, "Malformed package metadata.")
+                            fields.setdefault(key, []).append(value)
+                continue
+            require(name.split("/")[0] in ("etc", "usr", "opt", "var")
+                    and not name.startswith(("usr/share/libalpm/", "usr/share/nautical/repo",
+                                             "etc/pacman.conf", "var/lib/pacman/", "etc/pacman.d/hooks/")),
+                    "Unexpected package script or managed path.")
+            if item.isreg() and name.startswith(("usr/share/pacman/", "etc/pacman.d/")):
+                require(name in special, "A package would change pacman policy or trust.")
+            listing.add(name + ("/" if item.isdir() else ""))
+            if name in special:
+                require(item.isreg() and item.size < MIB, "Invalid project trust or profile file.")
+                expected, content = special.pop(name), archive.extractfile(item).read()
+                if expected is None:
+                    profile = json.loads(content)
+                    require(isinstance(profile, dict) and profile.get("arch") == ARCH
+                            and isinstance(profile.get("packages"), list)
+                            and sorted(profile["packages"]) == sorted(selected),
+                            "The release profile differs from the installed components.")
+                else:
+                    require(expected == content, "A trust key or repository change needs separate review.")
+    require(not special and sorted(listing) == sorted(expected_files)
+            and one(fields, "pkgname") == one(fields, "pkgbase") == pkg.name
+            and one(fields, "pkgver") == pkg.version and one(fields, "arch") == ARCH
+            and int(one(fields, "size")) == pkg.unpacked and tuple(fields.get("depend", [])) == pkg.dependencies
+            and not {"conflict", "replaces", "provides", "group", "install"} & fields.keys(),
+            "Package metadata or file listing does not match the signed repository.")
+
+
+def package_bytes(folder, package):
+    data = folder.read(package.filename, package.size)
+    signature = folder.read(package.filename + ".sig", 8192)
+    require(len(data) == package.size and digest(data) == package.sha256 and signature == package.signature,
+            "Package bytes or signature differ from the signed repository.")
+    return data
+
+
+def expected_names(packages):
+    return set(ALIASES.values()) | {p.filename + suffix for p in packages.values() for suffix in ("", ".sig")}
+
+
+def check_folder(folder, names, local=False):
+    current = set(os.listdir(folder.fd))
+    require(names <= current <= names | ALIASES.keys() and (not local or ALIASES.keys() <= current),
+            "Missing or extra files in a repository directory.")
+    for name in current:
+        st = os.stat(name, dir_fd=folder.fd, follow_symlinks=False)
+        require(not local or st.st_uid == SYSTEM_UID, "Unexpected ownership in the installed repository.")
+        if name in ALIASES:
+            require(stat.S_ISLNK(st.st_mode) and os.readlink(name, dir_fd=folder.fd) == ALIASES[name],
+                    "Unexpected repository alias.")
+        else:
+            require(stat.S_ISREG(st.st_mode) and st.st_nlink == 1 and (not local or not st.st_mode & 0o022),
+                    "Unsafe file in a repository.")
+
+
+def cache_state(path, trust):
+    protected(path, directory=True)
+    with ExitStack() as stack:
+        parent = os.open(path.parent, DIRECTORY)
+        stack.callback(os.close, parent)
+        fd = os.open(path.name, DIRECTORY, dir_fd=parent)
+        stack.callback(os.close, fd)
+        folder = Folder(fd, mount_id(parent))
+        packages, _, raw = indexes(folder, trust)
+        check_folder(folder, expected_names(packages), local=True)
+        for pkg in packages.values():
+            package_bytes(folder, pkg)
+        return packages, raw
+
+
+def compare(new, old):
+    result = command(["/usr/bin/vercmp", new, old]).strip()
+    require(result in (b"-1", b"0", b"1"), "Unrecognized pacman version ordering.")
+    return int(result)
+
+
+def write(path, data):
+    with path.open("xb") as out:
+        out.write(data)
+        os.fchmod(out.fileno(), 0o644)
+        out.flush()
+        os.fsync(out.fileno())
+
+
+@dataclass
+class Plan:
+    before: dict
+    current: dict
+    packages: dict
+    updates: dict
+    trust: dict
+    old: tuple
+    raw: dict
+
+    @property
+    def refresh(self):
+        return self.old[0] != self.packages
+
+    @property
+    def code(self):
+        values = [(name, self.current[name], pkg.version, pkg.sha256)
+                  for name, pkg in sorted(self.packages.items())]
+        return digest(json.dumps(values).encode())[:12]
+
+
+def release(repo, subset, local, trust, status=False):
+    full, all_files, _ = indexes(repo, trust, full=True)
+    require(local.keys() <= full.keys(), "Release is missing an installed component.")
+    check_folder(repo, expected_names(full))
+    missing = set(ALIASES.values()) - set(os.listdir(subset.fd))
+    if missing == set(ALIASES.values()) and status:
+        print("This older ISO lacks signed installed-only indexes. Use a newer matching release to update.")
+        return None
+    require(not missing, "Incomplete installed-only indexes. Use a newer matching Desktop or Complete ISO.")
+    packages, listings, raw = indexes(subset, trust)
+    require(packages.keys() == local.keys() and all(full[n] == p for n, p in packages.items())
+            and all(all_files[k] == v for k, v in listings.items()),
+            "The mounted profile must match all installed Nautical components exactly.")
+    return packages, listings, raw
+
+
+def build_plan(location, stage=None):
+    rows, local = installed()
+    trust = keys()
+    check_policy(local)
+    query("-Dk", reason="Pacman reports an inconsistent installed database. Resolve it before updating.")
+    old = cache_state(CACHE, trust)
+    require(old[0].keys() == local.keys(), "Installed cache and installed component sets differ.")
+    with media(location) as (repo, subset):
+        packages, listings, raw = release(repo, subset, local, trust)
+        updates = {}
+        for name, pkg in sorted(packages.items()):
+            order = compare(pkg.version, local[name])
+            prior = old[0][name]
+            require(order >= 0 and compare(pkg.version, prior.version) >= 0,
+                    "Refusing an older release or a package downgrade.")
+            require(pkg.version != prior.version or pkg.sha256 == prior.sha256,
+                    "A package was rebuilt without a version increase.")
+            if order > 0:
+                updates[name] = pkg.version
+        deps = sorted({dep for p in packages.values() for dep in p.dependencies})
+        if deps:
+            query("-T", "--", *deps, reason="An installed dependency is missing. Resolve it separately.")
+        for name, pkg in sorted(packages.items()):
+            data = package_bytes(repo, pkg)
+            with verified(data, pkg.signature, trust) as (path, fd):
+                require(query("-Qp", path, inherited=(fd,)) == [f"{name} {pkg.version}"],
+                        "Pacman package identity differs from the selected candidate.")
+            inspect_package(data, pkg, trust, listings[f"{name}-{pkg.version}"], local)
+            if stage:
+                write(stage / pkg.filename, data)
+                write(stage / (pkg.filename + ".sig"), pkg.signature)
+            del data
+        if stage:
+            for name, data in raw.items():
+                write(stage / name, data)
+            for alias, name in ALIASES.items():
+                (stage / alias).symlink_to(name)
+    return Plan(rows, local, packages, updates, trust, old, raw)
+
+
+# This fixed local guard runs under pacman's transaction lock. Both additions and
+# removals must abort, even if another process changed state after our preview.
+GUARD = r'''from pathlib import Path
+import json, subprocess, sys
+base = Path(__file__).parent
+before, names = json.loads((base / "expected.json").read_bytes())
+output = subprocess.check_output(["/usr/bin/pacman", "--config", str(base / "pacman.conf"), "-Q"],
+                                 stdin=subprocess.DEVNULL, timeout=60)
+actual = dict(line.split() for line in output.decode().splitlines())
+if actual != before or sorted(sys.stdin.read().splitlines()) != names:
+    sys.exit("Package state or transaction targets changed. Start a new Nautical preview.")
+'''
+HOOK = """[Trigger]
+Operation = Install
+Operation = Upgrade
+Operation = Remove
+Type = Package
+Target = *
+
+[Action]
+Description = Checking approved Nautical transaction
+When = PreTransaction
+Exec = /usr/bin/python -ISB {guard}
+AbortOnFail
+NeedsTargets
+"""
+
+
+def transaction_files(work, plan):
+    hooks = work / "hooks"
+    hooks.mkdir()
+    write(work / "expected.json", json.dumps([plan.before, sorted(plan.updates)]).encode())
+    write(work / "guard.py", GUARD.encode())
+    write(hooks / "00-nautical-update.hook", HOOK.format(guard=work / "guard.py").encode())
+    config = work / "pacman.conf"
+    write(config, (OPTIONS + f"HookDir = /etc/pacman.d/hooks/\nHookDir = {hooks}\n").encode())
+    return config
+
+
+def pacman_transaction(work, stage, plan):
+    config = transaction_files(work, plan)
+    base = ["/usr/bin/pacman", "--config", str(config)]
+    paths = [str(stage / plan.packages[n].filename) for n in sorted(plan.updates)]
+    out = command([*base, "-Up", "--print-format", "%n %v", "--", *paths],
+                  reason="Pacman's signed transaction preflight failed. Check dependencies and local key trust.")
+    require(package_rows(out.decode().splitlines()) == plan.updates,
+            "Pacman prepared a different transaction. Nothing was installed.")
+    require(installed()[0] == plan.before and keys() == plan.trust, "Installed packages or trust changed.")
+    print("Review pacman's final transaction and confirm only the approved package upgrades.", flush=True)
+    run_transaction([*base, "-U", "--confirm", "--", *paths])
+
+
+def run_transaction(args):
+    result = subprocess.run(args, env=ENV)
+    require(result.returncode == 0, "Pacman cancelled or failed. Check its output and /var/log/pacman.log.")
+
+
+def sync_directory(path):
+    fd = os.open(path, DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def exchange(stage, destination):
+    # Both complete directories survive a successful exchange. Never use unlink
+    # or two ordinary renames as a substitute on unsupported filesystems.
+    rename = ctypes.CDLL(None, use_errno=True).renameat2
+    rename.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint]
+    rename.restype = ctypes.c_int
+    if rename(-100, os.fsencode(stage), -100, os.fsencode(destination), 2):
+        err = ctypes.get_errno()
+        raise OSError(err, os.strerror(err))
+
+
+def free_space(plan):
+    packed = sum(p.size + len(p.signature) for p in plan.packages.values()) + 16 * MIB
+    unpacked = sum(plan.packages[n].unpacked for n in plan.updates)
+    # A new repository coexists with the old one. Allow room for pacman,
+    # filesystem metadata, existing backup files and the snapshot hook too.
+    needed = packed + unpacked + 512 * MIB
+    for path in (Path("/"), ROOT, Path("/var/lib/pacman")):
+        st = os.statvfs(path)
+        require(not st.f_flag & os.ST_RDONLY and st.f_bavail * st.f_frsize >= needed,
+                f"Each target filesystem needs at least {needed // MIB + 1} MiB free.")
+
+
+def commit(location, plan, stage, work):
+    fresh = build_plan(location, stage=stage)
+    require(plan == fresh, "The release, cache or installed state changed. Start a new preview.")
+    os.chmod(stage, 0o755)
+    sync_directory(stage)
+    sync_directory(work)
+    candidate = (plan.packages, plan.raw)
+    require(cache_state(stage, plan.trust) == candidate, "Staged repository verification failed.")
+    if plan.updates:
+        pacman_transaction(work, stage, plan)
+    expected = plan.before | plan.updates
+    require(installed()[0] == expected and keys() == plan.trust, "Installed package or key postcondition failed.")
+    query("-Dk", reason="Pacman reported an inconsistent database after the transaction.")
+    check_policy(plan.current)
+    require(cache_state(CACHE, plan.trust) == plan.old and cache_state(stage, plan.trust) == candidate
+            and installed()[0] == expected, "Repository or installed package state changed before exchange.")
+    exchange(stage, CACHE)
+    sync_directory(ROOT)
+    sync_directory(work)
+    require(cache_state(CACHE, plan.trust) == candidate and cache_state(stage, plan.trust) == plan.old,
+            "Inspect both preserved repositories before using pacman again.")
+
+
+def isolate_network():
+    # Keep the mount namespace, including the filesystem socket used by the
+    # system D-Bus and Snapper. Change only this updater's network namespace.
+    bus = Path("/run/dbus/system_bus_socket")
+    socket = bus.stat() if bus.exists() else None
+    try:
+        os.unshare(os.CLONE_NEWNET)
+    except (AttributeError, OSError) as error:
+        raise Stop("Cannot isolate the offline transaction. Apply requires Linux network namespaces.") from error
+    require(socket is None or (stat.S_ISSOCK(socket.st_mode) and os.path.samestat(socket, bus.stat())),
+            "The local system bus socket changed. Retry after the system settles.")
+
+
+def apply(location, plan):
+    require(os.geteuid() == 0 and sys.stdin.isatty() and sys.stdout.isatty(),
+            "Run apply explicitly with sudo in an interactive terminal.")
+    protected(ROOT, directory=True)
+    fd = os.open(ROOT, DIRECTORY)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        free_space(plan)
+        approval = "UPDATE " + plan.code
+        require(input(f"Type {approval} to stage this exact release: ") == approval,
+                "Cancelled before staging or installing packages.")
+        isolate_network()
+        work = Path(tempfile.mkdtemp(dir=ROOT, prefix=".update-"))
+        stage = work / "repo"
+        print(f"Private staging area and previous repository after success: {work}", flush=True)
+        try:
+            stage.mkdir(mode=0o700)
+            commit(location, plan, stage, work)
+        except BaseException:
+            print("Stopped. Check pacman output and 'nautical-update status' before retrying. "
+                  f"Files were preserved at {work}. No automatic rollback was attempted.", file=sys.stderr)
+            raise
+        print(f"Verified installed packages and offline repository. Previous cache preserved at {stage}.")
+        print("Run your normal full pacman -Syu when online to refresh sync indexes.")
+    finally:
+        os.close(fd)
+
+
+def status(location):
+    _, local = installed()
+    print("Installed Nautical components")
+    for n, v in sorted(local.items()):
+        print(f"  {n:<26} {v}")
+    if location:
+        with media(location) as (repo, subset):
+            result = release(repo, subset, local, keys(), status=True)
+            if result:
+                print("Matching signed media indexes. Package payloads still require preview.")
+                for n, p in sorted(result[0].items()):
+                    label = {1: "upgrade", 0: "installed", -1: "older, refused"}[compare(p.version, local[n])]
+                    print(f"  {n:<26} {p.version} ({label})")
+
+
+def describe(plan):
+    print("Verified signed release for installed Nautical components")
+    for name, version in sorted(plan.updates.items()):
+        print(f"  {name:<26} {plan.current[name]} -> {version}")
+    if not plan.updates and not plan.refresh:
+        print("All installed components and the offline cache are current.")
+        return False
+    if not plan.updates:
+        print("Package versions are current. Only the signed offline cache needs refreshing.")
+    size = sum(p.size for p in plan.packages.values())
+    print(f"{len(plan.updates)} upgrades. Preserve the previous cache and stage {size / MIB:.1f} MiB.")
+    print(f"Plan {plan.code}. No Arch package, model or optional component will be added.")
+    return True
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument("action", choices=("status", "preview", "apply"))
+    parser.add_argument("--media", type=Path, metavar="/MOUNT", help="already mounted read-only release ISO")
+    args = parser.parse_args()
+    if args.action != "status" and not args.media:
+        parser.error("preview and apply require --media /MOUNT")
+    require(sys.version_info >= (3, 14), "Python 3.14 or later is required for signed zstd package inspection.")
+    if args.action == "status":
+        status(args.media)
+        return
+    if args.action == "apply":
+        require(os.geteuid() == 0 and sys.stdin.isatty() and sys.stdout.isatty(),
+                "Run apply explicitly with sudo in an interactive terminal.")
+    print("Checking signed release and installed packages...", flush=True)
+    plan = build_plan(args.media)
+    if describe(plan) and args.action == "apply":
+        apply(args.media, plan)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Stop as error:
+        sys.exit(f"Stopped. {error}")
+    except (KeyboardInterrupt, EOFError):
+        sys.exit("Interrupted. Check installed status before retrying an interrupted transaction.")
+    except FileNotFoundError:
+        sys.exit("Missing release file, local repository or required system tool.")
+    except (OSError, ValueError, TypeError, KeyError, tarfile.TarError, subprocess.SubprocessError) as error:
+        sys.exit(f"Stopped safely on {type(error).__name__}. Check media, dependencies, permissions and free space.")

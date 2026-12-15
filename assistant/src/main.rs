@@ -9,6 +9,7 @@ mod history;
 mod host;
 mod model;
 mod permissions;
+mod project;
 mod protocol;
 mod readings;
 mod relevance;
@@ -131,6 +132,11 @@ fn run(cli: Cli) -> Result<Reply> {
     let paths = Paths::detect()?;
     if let Cmd::History { project, action } = command {
         return history::Shared::new(&paths, &project.project)?.action(action);
+    }
+    if let Cmd::Memory(cmd) = &command
+        && cmd.action == cli::Choice::Scan
+    {
+        return project::scan(cmd, &paths);
     }
     let policy = Policy::load()?;
     let prefs = Prefs::load(&paths)?;
@@ -306,13 +312,36 @@ fn main() -> ExitCode {
     let cli = match Cli::try_parse() {
         Ok(cli) => cli,
         Err(error) => {
-            if error.use_stderr()
-                && std::env::args_os()
+            if error.use_stderr() {
+                let args: Vec<_> = std::env::args_os()
+                    .skip(1)
                     .take_while(|arg| arg != "--")
-                    .any(|arg| arg == "--json")
-            {
-                print_json(false, &error.to_string(), Value::Null);
-                return ExitCode::from(2);
+                    .collect();
+                let json = args.iter().any(|arg| arg == "--json");
+                // Clap diagnostics may echo malformed paths or unexpected arguments.
+                if args
+                    .iter()
+                    .find(|a| *a != "--json")
+                    .is_some_and(|a| a == "memory")
+                    && args.iter().any(|a| {
+                        a == "scan"
+                            || a == "--path"
+                            || a == "--path-stdin"
+                            || a.as_encoded_bytes().starts_with(b"--path=")
+                    })
+                {
+                    let usage = "Invalid project scan arguments. Use memory scan --project NAME with --path DIRECTORY or --path-stdin. See memory --help";
+                    if json {
+                        print_json(false, usage, Value::Null);
+                    } else {
+                        eprintln!("nautical: {usage}");
+                    }
+                    return ExitCode::from(2);
+                }
+                if json {
+                    print_json(false, &error.to_string(), Value::Null);
+                    return ExitCode::from(2);
+                }
             }
             let _ = error.print();
             return ExitCode::from(error.exit_code() as u8);

@@ -2,6 +2,7 @@
 <html lang="en" data-theme="light">
 <head>
   <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' nautical-handbook: file:; style-src 'self' 'unsafe-inline' nautical-handbook: file:; img-src 'self' nautical-handbook: file: data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Host, Services &amp; Local Development — Nautical OS Handbook</title>
   <link rel="icon" type="image/svg+xml" href="assets/nautical-star.svg">
@@ -35,6 +36,7 @@
       <div class="nav-group-label">Chapters</div>
       <ul class="nav-list">
         <li><a href="index.html">Overview &amp; First Hour</a></li>
+        <li><a href="recipes.html">Quick-Start &amp; Practical Recipes</a></li>
         <li><a href="install.html">Safe UEFI Installation &amp; Encryption</a></li>
         <li><a href="desktop.html">Desktop, Control Center &amp; Openbox</a></li>
         <li><a href="development.html" aria-current="page">Host, Services &amp; Local Development</a></li>
@@ -99,15 +101,21 @@ cd ~/Projects/hello-rs
 cargo test --offline
 cargo run --offline</code></pre>
 
-      <h2 id="tutorial-compose">Minimal Tutorial: Container Template (<code>compose</code>)</h2>
-      <p>Also available: <code>--template web</code> for static local web apps.</p>
+      <h2 id="tutorial-compose">Minimal Tutorials: Loopback Demo, Containers &amp; Rootless Docker</h2>
+      <p>Available templates: <code>rust</code>, <code>python</code>, <code>web</code>, <code>compose</code>, and <code>host-demo</code>. For a 100% offline loopback service (<code>127.0.0.1:8088</code>) with <code>start</code>/<code>status</code>/<code>test</code>/<code>stop</code>, use <code>host-demo</code> (see <a href="recipes.html#recipe-loopback-demo">Recipe 1</a>):</p>
+      <pre><code>nautical-workbench create --template host-demo ~/Projects/my-demo
+cd ~/Projects/my-demo
+./hostctl.sh start &amp;&amp; ./hostctl.sh test &amp;&amp; ./hostctl.sh stop</code></pre>
+      <p>For containers, scaffold <code>compose</code> and optionally use <code>nautical-workbench docker</code> to manage <strong>user-session rootless Docker</strong> (<code>systemctl --user docker.service</code> on <code>/run/user/&lt;uid&gt;/docker.sock</code>, disabled by default; never touches the system daemon, <code>docker</code> group, or firewall):</p>
       <pre><code>nautical-workbench create --template compose ~/Projects/hello-compose
 cd ~/Projects/hello-compose
 cat compose.yaml
 
-# Run with Docker (service is off by default)
-sudo systemctl start docker
-sudo docker compose -f compose.yaml up --build
+# Opt-in user-session rootless Docker lifecycle
+nautical-workbench docker preflight
+nautical-workbench docker start
+nautical-workbench docker verify
+nautical-workbench docker stop
 
 # Or rootless Podman Compose (after optional: sudo pacman -S podman podman-compose)
 # podman compose -f compose.yaml up --build</code></pre>

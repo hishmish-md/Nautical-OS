@@ -46,7 +46,7 @@ pub(super) fn installed(path: &'static str) -> bool {
     })
 }
 
-fn desktop_session() -> bool {
+pub(super) fn desktop_session() -> bool {
     // SAFETY: both calls take no arguments and return the current process IDs.
     unsafe { libc::getuid() != 0 && libc::geteuid() != 0 }
 }
@@ -200,6 +200,8 @@ pub(super) fn build(ui: &Rc<Ui>) -> gtk::ScrolledWindow {
         apps.append(&app.button(ui));
     }
     body.append(&apps);
+    let (hardware, _) = super::check::build(ui, crate::checks::Kind::Hardware);
+    body.append(&hardware);
     body.append(&workbench(ui));
     scroll
 }

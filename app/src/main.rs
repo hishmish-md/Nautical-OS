@@ -1,6 +1,7 @@
 //! Nautical's local desktop. All backend work uses structured, non-shell operations.
 mod bridge;
 mod chat;
+mod checks;
 mod model_status;
 mod pages;
 mod state;
@@ -113,6 +114,7 @@ struct Ui {
     theme: gtk::Button,
     banner: gtk::Label,
     chat: chat::Chat,
+    chat_only: glib::WeakRef<gtk::Switch>,
     watches: RefCell<Vec<gio::FileMonitor>>,
 }
 
@@ -282,6 +284,7 @@ impl Ui {
             theme,
             banner,
             chat,
+            chat_only: glib::WeakRef::new(),
             watches: RefCell::new(Vec::new()),
         });
         ui.apply_theme();

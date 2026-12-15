@@ -2,6 +2,7 @@
 <html lang="en" data-theme="light">
 <head>
   <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' nautical-handbook: file:; style-src 'self' 'unsafe-inline' nautical-handbook: file:; img-src 'self' nautical-handbook: file: data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Troubleshooting, NVIDIA, LTS &amp; VMs — Nautical OS Handbook</title>
   <link rel="icon" type="image/svg+xml" href="assets/nautical-star.svg">
@@ -35,6 +36,7 @@
       <div class="nav-group-label">Chapters</div>
       <ul class="nav-list">
         <li><a href="index.html">Overview &amp; First Hour</a></li>
+        <li><a href="recipes.html">Quick-Start &amp; Practical Recipes</a></li>
         <li><a href="install.html">Safe UEFI Installation &amp; Encryption</a></li>
         <li><a href="desktop.html">Desktop, Control Center &amp; Openbox</a></li>
         <li><a href="development.html">Host, Services &amp; Local Development</a></li>
@@ -77,6 +79,11 @@ nautical diagnose --last --explain
 
 # Desktop session, /dev/dri GPU nodes, portals, and PipeWire summary
 nautical-fallback-diagnostics --print
+
+# Hardware &amp; session readiness evidence (public metadata only; see Recipe 5)
+nautical-hardware-check
+nautical-hardware-check --json
+nautical-hardware-check --no-gpu-query
 
 # Host overview, storage, Btrfs, ESP, Snapper, and maintenance readiness
 nautical-host --text

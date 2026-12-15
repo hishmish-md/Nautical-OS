@@ -1,5 +1,5 @@
 use crate::{
-    Page, Ui,
+    Ui,
     bridge::{Job, Reply},
     model_status::{Choice, Install, Inventory, Server, Target, field, valid_alias},
     widgets::*,
@@ -238,7 +238,7 @@ pub(super) fn build(ui: &Rc<Ui>) -> gtk::ScrolledWindow {
     let settings = button("Open assistant settings", "");
     settings.set_halign(Align::Start);
     settings.set_visible(false);
-    ui.click(&settings, |u| u.goto(Page::Settings));
+    ui.click(&settings, super::check::review_chat);
     service.append(&settings);
     let server = row(8);
     let detail = label("Checking the local server…", "");
@@ -428,6 +428,19 @@ pub(super) fn build(ui: &Rc<Ui>) -> gtk::ScrolledWindow {
         }
     });
     body.append(&service);
+    let (samples, test) = super::check::build(ui, crate::checks::Kind::Model);
+    let reset = test.clone();
+    refresh.connect_clicked(move |_| reset.clear());
+    service.connect_sensitive_notify(move |controls| {
+        if !controls.is_sensitive() {
+            test.clear();
+        }
+    });
+    service
+        .bind_property("sensitive", &samples, "sensitive")
+        .sync_create()
+        .build();
+    body.append(&samples);
     body.append(&import_panel(ui, &refresh, preferred));
     let on_map = refresh.downgrade();
     scroll.connect_map(move |_| {

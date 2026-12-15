@@ -245,13 +245,16 @@ pub enum Choice {
     Export,
     Overview,
     Snapshot,
+    /// Preview project markers in a chosen directory. Add --save to remember them.
+    Scan,
 }
 #[derive(Args)]
 pub struct Memory {
     #[arg(value_enum)]
     pub action: Choice,
-    #[command(flatten)]
-    pub project: Project,
+    /// Project for these notes. Defaults to default, required explicitly for scan.
+    #[arg(long,value_parser=slug)]
+    pub project: Option<String>,
     /// Use personal notes accessible across projects.
     #[arg(long, conflicts_with = "project")]
     pub global: bool,
@@ -267,6 +270,18 @@ pub struct Memory {
     /// Read new text from standard input.
     #[arg(long)]
     pub stdin: bool,
+    /// Chosen project directory for scan. No file contents are read.
+    #[arg(long,value_name="DIRECTORY",value_hint=clap::ValueHint::DirPath,conflicts_with="path_stdin")]
+    pub path: Option<std::path::PathBuf>,
+    /// Read one directory path from standard input for scan.
+    #[arg(long, conflicts_with = "stdin")]
+    pub path_stdin: bool,
+    /// Save a scan to this project's notes. Default expiry is seven days.
+    #[arg(long)]
+    pub save: bool,
+    /// Only save if the directory and marker summary still match this preview.
+    #[arg(long, value_name = "SHA256", requires = "save")]
+    pub expect: Option<String>,
     #[arg(value_name = "TEXT")]
     pub text: Vec<String>,
 }

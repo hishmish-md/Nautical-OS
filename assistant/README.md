@@ -22,7 +22,7 @@ Short requests for current RAM, swap, CPU usage, GPU readings or free space can 
 | Model | A local model selects a decision using a small set of relevant operations. Change the endpoint or model alias without recompiling. |
 | Documentation | SQLite FTS5 searches local manuals, package documentation, explicit imports and individually requested official downloads. |
 | Current observations | Typed adapters collect bounded Linux evidence. Most use system files or known binaries with fixed arguments, a clean environment and a timeout. |
-| Memory | The current project, user-confirmed global notes and explicitly captured machine inventory are kept in private per-user SQLite storage. Session history is separate. |
+| Memory | Private per-user SQLite stores project notes, user-confirmed global notes and explicitly captured machine and project inventories. Session history is separate. |
 
 Use `nautical operations` to see the active schemas and permissions. The 19 operation names correspond to the Nautical training interface. The harness checks the decision, scope, argument names, types, sizes, allowed targets and operation budget. Unknown operations, duplicate calls and improvised shell commands are rejected. A plain response cannot grant permission.
 
@@ -97,6 +97,36 @@ Use the IDs returned on your machine. `--stdin` accepts note text for add and ed
 Matching words take priority over recency. A general question can include one recent default per scope. Ask “What do you remember about this project?” or “What do you remember about global editor preferences?” to review matching facts directly without inference. This view shows up to 12 active records. Use `memory list` or `memory search` for a full review. Each entry includes `scope_type` so a project named `global` remains distinct from personal notes. The API's `memory_references` field identifies historical records without repeating the note bodies in the tool trace.
 
 `memory snapshot` captures selected OS, RAM, GPU and package metadata on request. It excludes logs, serial numbers, mount paths, file contents and user names. An untouched snapshot is replaced on refresh. An edited inventory becomes a user note. Default expiry is seven days. Notes record provenance, confidence, dates and optional expiration. Expired entries are excluded and removed when storage is opened. Historical notes and tool output never count as approval.
+
+### Preview a project
+
+From the project directory, choose a short project ID and check the preview. This works offline without a model. Running the first command alone leaves the memory database untouched.
+
+```sh
+nautical memory scan --project workshop --path .
+nautical memory scan --project workshop --path . --save --ttl-days 7
+nautical memory list --project workshop
+nautical ask --project workshop -- "What do you remember about this project?"
+```
+
+The inventory recognizes toolchains, package manifests, locks, deployment, documentation, tests, CI and workspace markers. A directory named for tests shows that a test directory exists. It says nothing about coverage or passing tests. Package versions, contents, current deployments and service health require separate evidence.
+
+Only `--save` writes an observed note. This requires enabled memory, explicit `--project NAME` and at least one recognized marker. The default lifetime is seven days, configurable from 1 to 3650. A refresh replaces only that project's previous unedited inventory. An edited inventory keeps its expiration and becomes a user note. Use a distinct project ID for each independent inventory. No scan is scheduled, shared globally or exposed as a model operation.
+
+To keep a full folder path out of the CLI argument list, pipe its raw bytes to `--path-stdin`. Use `--json` and review `data.text`, `data.inventory` and `data.can_save`. Save with the returned `data.preview_sha256` to require the same project, directory identity and normalized marker labels. A changed preview requires a fresh review. This check does not hash source files.
+
+```sh
+printf '%s' "$PWD" | nautical --json memory scan --project workshop --path-stdin
+# After reviewing, copy data.preview_sha256 into the shell variable reviewed.
+printf '%s' "$PWD" | nautical --json memory scan --project workshop --path-stdin \
+  --save --ttl-days 7 --expect "$reviewed"
+```
+
+Linux `openat2` must be available. Select one readable project. Home roots and ancestors, common personal collections, sensitive directories, system trees, symlink components and parent traversal are refused. The scan skips links, nested mounts and special files. It matches ASCII directory entries in the chosen directory, selected conventional children and immediate members of workspace groups such as `packages` and `crates`. It reads no project file contents and launches no external program. The CLI displays and stores controlled labels only. Folder paths, raw filenames and preview hashes are excluded from saved notes.
+
+The limits are 512 entries at the root, 128 per child, 2048 total and 32 directories across two levels below the root. `data.inventory.truncated` warns of a reached limit, an unknown entry type or an inaccessible selected child. A complete traversal of these selected locations can still miss unfamiliar layouts, deeper projects and non-ASCII markers. Long label groups are abbreviated in the saved text. The structured preview retains all detected labels.
+
+### Local storage
 
 Data lives in `~/.local/share/nautical/assistant/`. The private directory has mode 0700 and the SQLite database has mode 0600. XDG configuration and data overrides are respected. Storage is local and is not independently encrypted. Use disk encryption and normal account controls. Basic redaction rejects common credential and key patterns, but cannot identify every secret. Avoid entering sensitive values or indexing private logs.
 

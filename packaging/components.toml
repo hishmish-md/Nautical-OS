@@ -62,13 +62,13 @@ description = "Local service and container status for development and hosting"
 depends = ["glibc", "gcc-libs", "systemd", "gtk4", "adwaita-icon-theme"]
 
 [recovery]
-programs = ["nautical-recovery", "nautical-recovery-check", "nautical-hardware-check"]
+programs = ["nautical-recovery", "nautical-recovery-check", "nautical-hardware-check", "nautical-update"]
 name = "nautical-recovery"
 description = "Snapshot checks, local file backup and restore"
-depends = ["python", "python-gobject", "gtk4", "rsync", "snapper", "btrfs-progs", "polkit"]
+depends = ["python", "python-gobject", "gtk4", "rsync", "snapper", "btrfs-progs", "polkit", "glibc", "gnupg", "pacman", "nautical-keyring"]
 
 [handbook]
 programs = ["nautical-handbook"]
 name = "nautical-handbook"
 description = "Offline searchable documentation and shortcut guide"
-depends = ["xdg-utils"]
+depends = ["xdg-utils", "webkitgtk-6.0", "python-gobject", "gtk4", "python"]

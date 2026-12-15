@@ -11,10 +11,10 @@ The GTK4 app combines a local chat window, desktop settings, onboarding, diagnos
 | `nautical-ui --float` | Floating panel, app ID `org.nautical.Float` |
 | `nautical-ui --voice` | Floating panel and an eight-second local recording |
 | `nautical-ui --diagnostics` | On-demand checks and optional user timer |
-| `nautical-ui --tools` | Companion apps and read-only Workbench examples |
-| `nautical-ui --models` | Local model server, importer and Complete media guide |
+| `nautical-ui --tools` | Hardware readiness, companion apps and Workbench examples |
+| `nautical-ui --models` | Local model server, sample checks, importer and Complete media guide |
 | `nautical-ui --docs` | Manuals, local imports and optional online references |
-| `nautical-ui --memory` | Project notes, shared notes and project overview |
+| `nautical-ui --memory` | Project notes, folder inventories, shared notes and project overview |
 | `nautical-ui --settings` | Prompt, style, privacy, permissions and appearance |
 | `nautical-ui --welcome` | Setup guide |
 | `nautical-ui --welcome-once` | Setup guide only before the first visit |
@@ -48,6 +48,29 @@ Hugging Face model folders need the optional vLLM runtime from the Nautical USB.
 After a Desktop or no-model installation, expand **Models → Complete media guide** to see optional terminal commands for the original, already mounted read-only Complete ISO. The example path is `/mnt/complete`. Replace it with the actual mount root. `nautical-media list` checks signed manifests and reports sizes. An administrator can run `nautical-media add` for one component at a time and review the destination, size and confirmation prompt in an interactive terminal. Select Light, Full or GPU runtime in the guide to change the example. The app never runs these commands. After adding components, use **Refresh**, select a model and choose **Check launch**.
 
 Use **Settings → Assistant** to edit the master prompt, **Settings → Privacy** to control memory and history, and **Permissions** to inspect allowed operations and project activity. Open **Memory** in the main navigation to inspect or remove saved facts.
+
+## Project inventory
+
+Choose **Memory → This project → Choose folder** and open the project directory. You can enter an absolute local path and press **Go**. Choose **Preview this folder** to inspect a bounded set of directory entries for development tools, manifests, lockfiles, deployment, documentation, tests, CI and workspaces. File contents and symbolic links are skipped. The labels are clues about the project. They do not verify installed versions, test results or a running service.
+
+The preview is local and unsaved. Choose **Discard preview** to forget it, or **Save for 7 days** to keep a note in the selected project. Saving refreshes the previous unedited inventory and preserves manual notes. If the directory identity or detected markers change between preview and save, review a fresh preview. Empty inventories and disabled memory cannot be saved. Leaving the page discards an open preview.
+
+The picker avoids desktop recent-file history. The app sends the selected path to the local assistant through standard input and keeps it out of command arguments, chat history and saved notes. No background scanner runs.
+
+## On-demand checks
+
+**Models → Test running model** sends a few fixed sample requests to the local model server through `nautical-model check --json`. It never starts a model, uses chat history, executes a model-requested operation or changes a preference. Choose **Check launch** separately to validate files and launch options.
+
+| Sample result | What to do |
+| --- | --- |
+| Server offline | Start the desired model when ready and wait for **Running**. |
+| Incompatible endpoint or unsuccessful chat | Check that the local provider serves the `nautical` alias and can answer a basic chat request. |
+| Chat only recommended | Select **Review Chat only**, enable the switch in Assistant settings, then choose **Save settings**. |
+| All three samples passed | The model answered a short chat prompt and demonstrated structured decisions on two examples. Continue reviewing proposals. These samples cannot establish general reliability or safety. |
+
+**Tools → Check hardware** runs `nautical-hardware-check --json` on demand. It may query an already active NVIDIA GPU. The report shows the local boot environment, available memory, kernel files, desktop indicators and findings needing review. The Light and Full estimates use currently free VRAM after reserving 1 GiB for the desktop. They depend on available drivers, the runtime and model files. Repeat on the installed system and verify actual performance separately.
+
+Both checks have a 105-second limit. Choose **Cancel check** to discard the result. Leaving the page also cancels a running check. The app keeps no check history and never displays raw model output from a test. Missing helpers and unsupported reports leave readiness unconfirmed.
 
 ## Offline voice
 

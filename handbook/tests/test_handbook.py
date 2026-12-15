@@ -85,6 +85,7 @@ class TestHandbookStructureAndLinks(unittest.TestCase):
     def test_expected_pages_exist(self) -> None:
         expected = {
             "index.html",
+            "recipes.html",
             "install.html",
             "desktop.html",
             "development.html",
@@ -233,6 +234,15 @@ class TestSearchIndex(unittest.TestCase):
         corpus = " ".join(all_text).lower()
         for required_term in (
             "first hour",
+            "host-demo",
+            "hostctl.sh",
+            "nautical-workbench docker preflight",
+            "nautical-hardware-check",
+            "nautical-model check --json",
+            "nautical-model forget",
+            "nautical-media remove",
+            "nautical-ui --tools",
+            "empty directories",
             "uefi",
             "bootx64.efi",
             "--no-nvram",

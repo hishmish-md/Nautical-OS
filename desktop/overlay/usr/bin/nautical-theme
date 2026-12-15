@@ -405,6 +405,8 @@ background_color = {c['bg_alt']} {btn_alpha}
 border_color = {c['border_subtle']} 75
 
 # Panel geometry: Apps Button | Quick Launchers | Multi-Desktop Taskbar | Tray | Battery | Clock | Session Button
+# Avoid a blank 32-bit panel after X11 theme reloads under xcompmgr.
+disable_transparency = 1
 panel_items = PLTSBCP
 panel_size = 98% 36
 panel_margin = 10 6
