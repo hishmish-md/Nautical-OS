@@ -22,7 +22,13 @@ COMPRESSION_OPTIONS=(-3 -T3)
 EOF
 mapfile -t requested < <(catalog requested)
 (( ${#requested[@]} > 0 ))
-pacstrap -G -M -c "$TARGET" "${requested[@]}"
+# Early package install hooks may consult vercmp. Request pacman first so
+# those hooks can run on an empty root as well as during a full upgrade.
+ordered=(pacman)
+for package in "${requested[@]}"; do
+    [[ "$package" == pacman ]] || ordered+=("$package")
+done
+pacstrap -G -M -c "$TARGET" "${ordered[@]}"
 rm -f -- "$TARGET/etc/mkinitcpio.conf.d/00-nautical-build.conf"
 # The installer generates both images after mounting the real target volumes.
 rm -f -- "$TARGET/boot/initramfs-linux.img" "$TARGET/boot/initramfs-linux-lts.img"
