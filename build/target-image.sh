@@ -17,7 +17,10 @@ trap 'umount "$root"' EXIT
 test "$(findmnt -nro FSTYPE --target "$root")" = overlay
 mapfile -t packages < <(catalog packages)
 (( ${#packages[@]} > 0 ))
-pacstrap -G -M -c -C "$WORK/pacman.conf" "$root" "${packages[@]}"
+# Equal version numbers in independent workspaces can refer to distinct
+# signed packages. Resolve project packages in this fresh overlay's cache.
+# The base template can still use the shared cache for upstream Arch packages.
+pacstrap -G -M -C "$WORK/pacman.conf" "$root" "${packages[@]}"
 if [[ -e "$root/etc/pacman.d/nautical.conf" ]]; then
     printf '\nInclude = /etc/pacman.d/nautical.conf\n' >> "$root/etc/pacman.conf"
 fi
