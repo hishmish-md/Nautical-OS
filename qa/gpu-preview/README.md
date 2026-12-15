@@ -2,7 +2,7 @@
 
 Close any open Nautical VM on the prepared Windows computer. Open **Details → Workspace → GPU Console.cmd** from File Explorer. Press **L** for the 3B Light model, **F** for 7B Full or **X** to cancel. The launcher uses the physical NVIDIA GPU through the private Arch WSL environment. It can take several minutes to check the weights and start vLLM.
 
-Ask a normal question. For example, try “What is a Linux process group? Give a short example.” and “What is a useful naming convention for a small Rust workspace?”. The first has an offline reference answer. Review model-generated advice against the installed manual before acting on it.
+Try “What is a Linux process group? Give a short example.” for an offline reference. Type `/clear` before changing topics. Then try “Suggest two short names for a Rust workspace for weather data.” for a generated response. The console keeps recent turns for follow-up questions. Light carried part of a previous answer into one unrelated question during testing. Review generated advice against the installed manual before acting on it.
 
 | Command | Purpose |
 | --- | --- |

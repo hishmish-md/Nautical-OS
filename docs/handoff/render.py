@@ -74,9 +74,21 @@ COMPANION_PAGES = (
         "compass",
     ),
     (
+        "Details/Desk%20card.html",
+        "Desktop shortcuts",
+        "Find panel controls and key combinations or print the one-page guide.",
+        "monitor",
+    ),
+    (
         "Build%20Results.html",
         "Light vs Full",
         "Measured task scores, safety flags, GPU memory use and speed.",
+        "layers",
+    ),
+    (
+        "Details/Packages.html",
+        "Installed packages",
+        "Browse the base system by name, version, dependency or license label.",
         "layers",
     ),
     (
@@ -366,8 +378,8 @@ def _render_companion_strip() -> str:
     return (
         '<nav class="companion-strip" aria-label="Release companion pages">'
         '<div class="companion-strip-head">'
-        '<h2 class="companion-strip-title">Release companions</h2>'
-        '<span class="muted">These guides open offline from the release folder.</span>'
+        '<h2 class="companion-strip-title">Explore Nautical</h2>'
+        '<a href="Details/Handbook/index.html">Search the offline handbook &#8599;</a>'
         "</div>"
         f'<div class="companion-grid">{"".join(cards)}</div>'
         "</nav>"
@@ -1003,7 +1015,7 @@ p:last-child {{ margin-bottom: 0; }}
 
 .companion-grid {{
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 215px), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(247px, 30%)), 1fr));
   gap: 0.75rem;
 }}
 
@@ -2420,7 +2432,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--companions",
         action="store_true",
-        help="Include links to the four sibling offline companion pages and prepared Windows host launch choices.",
+        help="Include the offline handbook, six companion pages and prepared Windows host launch choices.",
     )
     return parser
 

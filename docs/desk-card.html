@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+  <title>Nautical · Desktop quick reference</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #102b49;
+      --copy: #314f6b;
+      --blue: #155da3;
+      --rule: #c9dce9;
+      --frost: #f0f7fb;
+      font: 16px/1.46 "Segoe UI", system-ui, sans-serif;
+      color: var(--ink);
+      background: #e9f2f9;
+    }
+    * { box-sizing: border-box }
+    body {
+      margin: 0;
+      padding: clamp(.65rem, 4vw, 3rem);
+      background: linear-gradient(150deg, #d7e9f7, #f4f9fc 48%, #dce7f6);
+    }
+    main {
+      max-width: 56rem;
+      margin: auto;
+      padding: 0 clamp(1rem, 4vw, 2.5rem) 2rem;
+      border: 1px solid white;
+      border-radius: 1.5rem;
+      background: linear-gradient(165deg, #ffffffed 4%, white 33%, #fafdff);
+      box-shadow: 0 1rem 3.5rem #193e6310;
+    }
+    header, .section-heading, .keys div {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: .65rem;
+    }
+    header { padding: 1.35rem 0 1rem }
+    header svg { width: 46%; height: auto; display: block }
+    p, h1, h2, h3, dl, dd, ol { margin: 0 }
+    p { color: var(--copy) }
+    strong, dt { color: var(--ink); font-weight: 625 }
+    .eyebrow {
+      font-size: .74rem;
+      font-weight: 700;
+      letter-spacing: .17em;
+      text-transform: uppercase;
+      color: var(--blue);
+    }
+    h1 {
+      font-size: clamp(2.5rem, 6vw, 3.75rem);
+      font-weight: 710;
+      letter-spacing: -.055em;
+      line-height: 1.12;
+    }
+    h2 { font-size: 1.3rem; line-height: 1.24; letter-spacing: -.025em }
+    h3 { font-size: 1rem; color: var(--blue) }
+    h2 + p, h3 + p { margin-top: .32rem }
+    .pair, .steps { display: grid; gap: 1.75rem }
+    .pair { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+    .steps {
+      list-style: none;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 1.2rem;
+      padding: 1rem 1.1rem;
+      background: linear-gradient(112deg, #edf7fc, #f2f5ff);
+      border: 1px solid var(--rule);
+      border-radius: 1rem;
+    }
+    .steps h2 { font-size: 1rem; letter-spacing: -.01em }
+    .steps h2 span {
+      color: var(--blue);
+      font-size: .82em;
+      margin-right: .45em;
+      font-variant-numeric: tabular-nums;
+    }
+    .steps p, .model, .extra, .pair p, .section-heading p { font-size: .92rem }
+    .model { margin-top: .8rem; padding-left: .88rem; border-left: 3px solid #74adcf }
+    .model strong:first-child { color: var(--blue) }
+    section + section, footer { margin-top: 1.45rem }
+    .section-heading { flex-wrap: wrap; margin-bottom: .58rem }
+    .section-heading p { margin: 0 }
+    .keys dl { border-top: 1px solid var(--rule) }
+    .keys div { padding: .34rem 0; border-bottom: 1px solid #dce8f0 }
+    dt { font-size: .92rem }
+    dd { white-space: nowrap; color: var(--copy); font-size: .79rem }
+    kbd {
+      display: inline-block;
+      min-width: 1.65em;
+      padding: .12em .4em .16em;
+      border: 1px solid #bed1df;
+      border-bottom-width: 2px;
+      border-radius: .38em;
+      background: var(--frost);
+      color: var(--ink);
+      font: 620 .84rem/1.25 "Segoe UI", system-ui, sans-serif;
+      text-align: center;
+    }
+    .extra { margin-top: .65rem }
+    .pointer h2 { margin-bottom: .58rem }
+    .star { color: var(--blue); font-family: "Segoe UI Symbol", sans-serif }
+    footer { border-top: 1.5px solid #9ebdd2; padding-top: 1rem }
+    footer h2 { font-size: 1.1rem }
+    @media screen and (max-width: 760px) {
+      .steps, .pair { grid-template-columns: 1fr; gap: 1rem }
+      .keys { gap: 0 }
+      .keys dl + dl { border-top: 0 }
+      .section-heading { display: block }
+      .section-heading p { margin-top: .4rem }
+      header svg { width: 40% }
+    }
+    @media screen and (max-width: 420px) {
+      .eyebrow { font-size: .62rem; letter-spacing: .09em }
+      .keys div { gap: .25rem }
+      dt { font-size: .85rem }
+      kbd { font-size: .78rem }
+      header svg { width: 34% }
+    }
+    @page { size: A4 portrait; margin: 11mm 13mm }
+    @media print {
+      :root { font-size: 10.5pt; line-height: 1.36; background: white }
+      body, main {
+        background: white;
+        border: 0;
+        box-shadow: none;
+        padding: 0;
+        margin: 0;
+        max-width: none;
+      }
+      header { padding: 0 0 3mm }
+      header svg { width: 42% }
+      h1 { font-size: 34pt }
+      .steps { padding: 3.4mm; gap: 4mm }
+      .model { margin-top: 3mm }
+      section + section, footer { margin-top: 4.5mm }
+      .pair { gap: 6mm }
+      .keys div { padding: 1.08mm 0 }
+      footer { padding-top: 3.8mm }
+      .steps, kbd, header svg { print-color-adjust: exact }
+      header, li, .keys div, footer { break-inside: avoid }
+    }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <p class="eyebrow">Desktop reference</p>
+      <h1>Nautical</h1>
+    </div>
+    <svg viewBox="0 0 342 100" fill="none" aria-hidden="true" focusable="false">
+      <g stroke-linecap="round" stroke-linejoin="round">
+        <path d="M162 65a52 52 0 0 1 104 0" fill="#eff5ff" stroke="#d9e7f3"/>
+        <path d="M184 65a30 30 0 0 1 60 0" fill="#e2f1fb" stroke="#5796c5" stroke-width="1.4"/>
+        <path d="M9 65h63m54 0h205M27 71h45m69 0h43m63 0h51M52 82h77m140-2h46"
+              stroke="#79a8ca" stroke-width="1.4"/>
+        <path d="M95 17v43m-3-37L72 57l20-3zm7 8 19 25-19-2zM66 61h59l-8 7H75Z"
+              stroke="#185d99" stroke-width="1.7" fill="#f6fbff"/>
+        <path d="M96 17l13 4-13 3z" fill="#185d99"/>
+        <path d="M193 70h42m-51 5h61m-49 5h36m-43 5h24m7 0h17m-36 5h26m-20 5h14"
+              stroke="#387eb5" stroke-width="1.45"/>
+        <path d="M142 30q6-3 11 3 5-8 13-8M123 40q4-2 8 2 3-5 8-5"
+              stroke="#467da5" stroke-width="1.4"/>
+        <path d="M292 7q0 12 10 12-10 0-10 12 0-12-10-12 10 0 10-12Z" fill="#185d99"/>
+        <circle cx="312" cy="39" r="1.8" fill="#5796c5"/>
+        <circle cx="269" cy="11" r="1.3" fill="#5796c5"/>
+      </g>
+    </svg>
+  </header>
+
+  <section aria-label="First session">
+    <ol class="steps">
+      <li>
+        <h2><span aria-hidden="true">01</span>Open a guest</h2>
+        <p><strong>Try Nautical.cmd</strong> opens a temporary desktop. <strong>Practice Nautical.cmd</strong> keeps your work in a separate copy.</p>
+      </li>
+      <li>
+        <h2><span aria-hidden="true">02</span>Sign in</h2>
+        <p>Choose <strong>Hyprland</strong> under <strong>Session</strong>. Use <strong>F1</strong> to cycle sessions and <strong>F2</strong> to switch accounts. Press <strong>Enter</strong> to sign in.</p>
+      </li>
+      <li>
+        <h2><span aria-hidden="true">03</span>Check the system</h2>
+        <p>In the full assistant, choose <strong>Welcome → Check this computer</strong>. Select <strong>Quick overview</strong> and click <strong>Run check</strong>.</p>
+      </li>
+    </ol>
+    <p class="model"><strong>Optional local AI</strong> &nbsp; In <strong>Models</strong>, select <strong>Light</strong> and open <strong>Launch options</strong>. Choose <strong>GGUF · CPU</strong> for the VM, click <strong>Start model</strong> and wait for <strong>Model ready</strong>. Open <strong>Assistant</strong> to ask a question.</p>
+  </section>
+
+  <section aria-labelledby="keyboard">
+    <div class="section-heading">
+      <h2 id="keyboard">Everyday shortcuts</h2>
+      <p><kbd>Super</kbd> is the Windows logo key.</p>
+    </div>
+    <div class="pair keys">
+      <dl>
+        <div><dt>App launcher</dt><dd><kbd>Super</kbd> + <kbd>Space</kbd></dd></div>
+        <div><dt>Terminal</dt><dd><kbd>Super</kbd> + <kbd>Enter</kbd></dd></div>
+        <div><dt>File manager</dt><dd><kbd>Super</kbd> + <kbd>E</kbd></dd></div>
+        <div><dt>Control Center</dt><dd><kbd>Super</kbd> + <kbd>,</kbd></dd></div>
+        <div><dt>Light or Twilight</dt><dd><kbd>Super</kbd> + <kbd>T</kbd></dd></div>
+        <div><dt>Find shortcuts</dt><dd><kbd>Super</kbd> + <kbd>/</kbd></dd></div>
+        <div><dt>Lock screen</dt><dd><kbd>Super</kbd> + <kbd>L</kbd></dd></div>
+        <div><dt>Power menu</dt><dd><kbd>Super</kbd> + <kbd>Esc</kbd></dd></div>
+      </dl>
+      <dl>
+        <div><dt>Full assistant</dt><dd><kbd>Super</kbd> + <kbd>A</kbd></dd></div>
+        <div><dt>Sidebar</dt><dd><kbd>Super</kbd> + <kbd>S</kbd></dd></div>
+        <div><dt>Floating chat</dt><dd><kbd>Super</kbd> + <kbd>Shift</kbd> + <kbd>Space</kbd></dd></div>
+        <div><dt>Toggle fullscreen</dt><dd><kbd>Super</kbd> + <kbd>F</kbd></dd></div>
+        <div><dt>Close window</dt><dd><kbd>Super</kbd> + <kbd>Q</kbd></dd></div>
+        <div><dt>Next workspace</dt><dd><kbd>Super</kbd> + <kbd>Tab</kbd></dd></div>
+        <div><dt>Switch workspace</dt><dd><kbd>Super</kbd> + <kbd>1–4</kbd></dd></div>
+        <div><dt>Send window there</dt><dd><kbd>Super</kbd> + <kbd>Shift</kbd> + <kbd>1–4</kbd></dd></div>
+      </dl>
+    </div>
+    <p class="extra"><strong>Hyprland</strong> also supports workspaces 5–9. Press <strong>Super + an arrow key</strong> to focus a nearby window. Add <strong>Shift</strong> to move the window.</p>
+  </section>
+
+  <section class="pointer" aria-labelledby="pointer">
+    <h2 id="pointer">If Windows captures Super</h2>
+    <div class="pair">
+      <div>
+        <h3>Hyprland top panel</h3>
+        <p>Click the <strong><span class="star" aria-hidden="true">✦</span> star</strong> for the sidebar, right-click it for the full assistant or middle-click it for shortcuts. The terminal, folder and gear buttons open the terminal, file manager and Control Center.</p>
+      </div>
+      <div>
+        <h3>Openbox fallback</h3>
+        <p>At sign-in, press <strong>F1</strong> until you see <strong>Nautical Fallback (Openbox X11)</strong>. Click <strong>Apps</strong> on its panel for the launcher. Right-click the desktop and choose <strong>Nautical Suite</strong> for the assistant and tools.</p>
+      </div>
+    </div>
+  </section>
+
+  <footer class="pair">
+    <div>
+      <h2>Offline help and recovery</h2>
+      <p>In the full assistant, open <strong>Tools</strong> for the <strong>Nautical handbook</strong> and <strong>Recovery</strong>. Use <strong>Maintenance</strong> for read-only checks. In <strong>Backup</strong>, choose <strong>Preview Backup (Dry Run)</strong>. Root snapshots exclude home files.</p>
+    </div>
+    <div>
+      <h2>Leave the guest</h2>
+      <p>Save your work. Click the <strong>power button</strong> in Hyprland or <strong>Session</strong> in Openbox. Choose <strong>Power Off</strong> and wait for the VM window to close. <strong>Log Out</strong> returns to sign-in. The temporary guest discards changes on exit.</p>
+    </div>
+  </footer>
+</main>
+</body>
+</html>

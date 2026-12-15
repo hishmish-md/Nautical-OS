@@ -2,7 +2,7 @@
 
 An Arch-based desktop for daily work, software development and running local services. A white daytime theme and a darker nautical twilight theme carry through login, the desktop and the assistant. Use Hyprland on supported graphics or choose Openbox at login.
 
-[Install in a VM](docs/try.md) · [Build the images](docs/build.md) · [Installer](installer/README.md) · [Model management](runtime/docs/CLI.md) · [Recovery](installer/rescue/README.md)
+[Preview 10 and results](docs/release.md) · [Install in a VM](docs/try.md) · [Build the images](docs/build.md) · [Installer](installer/README.md) · [Model management](runtime/docs/CLI.md) · [Recovery](installer/rescue/README.md)
 
 ![The Nautical welcome page on Hyprland in an installed UEFI guest](docs/images/welcome.png)
 
@@ -37,6 +37,8 @@ Both carry an independent live system, the installed desktop image, a signed loc
 
 Screenshots show working development builds in QEMU. Open **Nautical Handbook** for instructions that stay available offline.
 
+For the prepared Windows folder, open **Start Here.html**. Use **Try Nautical.cmd** to visit the disposable desktop. Open **Details/Desk card.pdf** for keyboard and panel controls. The [owner guide](docs/assistant-use.md) explains local checks and the exact actions that need a human decision.
+
 ## Start without inference
 
 ```sh
@@ -62,8 +64,10 @@ Use **Diagnostics → Local security** to check selected packages, the pacman da
 ## Customize and evaluate locally
 
 - [Plan a build](tools/profiles/README.md) to compare package requests and optional components before changing the catalog.
+- [Explore the package inventory](tools/inventory/README.md) generated from the target image. Browse installed versions, direct dependencies and license labels.
+- [Export a portable handbook](handbook/portable/README.md) to read or print the installed guides on a different computer.
 - [Draft a custom master prompt](tools/prompt/README.md) with a personality and user preferences. Configuration stays under your control.
-- [Compare evaluations](docs/results/README.md) and [plan new examples](training/review/README.md) without copying held-out prompts.
+- [Check for split overlap](training/audit/README.md), [compare evaluations](docs/results/README.md) and [plan new examples](training/review/README.md) without copying held-out prompts.
 - On the project builder, [use a persistent practice desktop](qa/practice/README.md) or [run a GPU console](qa/gpu-preview/README.md). These optional launchers rely on the prepared WSL environment and are separate from installed Nautical.
 
 ## Change a component

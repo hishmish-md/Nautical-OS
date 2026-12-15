@@ -33,7 +33,7 @@ python .\docs\handoff\render.py --input .\verified.json --output ".\Start Here.h
 Optional flags:
 
 - `--images-dir <path>` overrides the default `../images` screenshot directory.
-- `--companions` opts in to local prepared-host handoff links for the four sibling offline HTML guides (`Nautical Tour.html`, `Build Results.html`, `Details/Profiles.html`, `Details/Assistant Preferences.html`) and adds prepared Windows host guidance for `Details/Workspace/Practice Nautical.cmd`, `Details/Workspace/GPU Console.cmd`, and `Verify Release.cmd`. Default output remains strictly standalone with `#anchor` links only.
+- `--companions` adds six offline guides and the [portable handbook](../../handbook/portable/README.md) to the navigation. Export the handbook into `Details/Handbook`. Include `Nautical Tour.html`, `Build Results.html`, `Details/Desk card.html`, `Details/Packages.html`, `Details/Profiles.html` and `Details/Assistant Preferences.html`. The prepared Windows instructions also cover `Details/Workspace/Practice Nautical.cmd`, `Details/Workspace/GPU Console.cmd` and `Verify Release.cmd`. Default output uses only `#anchor` links.
 
 ## Input Schema (`verified.json`)
 
