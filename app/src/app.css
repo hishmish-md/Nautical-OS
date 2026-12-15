@@ -133,3 +133,20 @@ window.nautical headerbar windowcontrols button:hover {
 .nautical .compact-card {padding: 11px 12px; border-radius: 12px;}
 .nautical .pill {padding: 4px 9px; border-radius: 8px; color: @accent; background: @selected; font-size: 12px; font-weight: 600;}
 .nautical .mono {font-family: "JetBrains Mono", monospace; font-size: 13px;}
+.nautical .snippet {
+    padding: 9px 13px 14px;
+    border: 1px solid @edge;
+    border-radius: 12px;
+    background: @hover;
+    margin: 3px 0;
+}
+.nautical button.copy-text {
+    color: @accent;
+    font-size: 12px;
+    border-radius: 8px;
+    min-height: 19px;
+    padding: 5px 9px;
+}
+.nautical .snippet button.copy-text:hover {background: @selected;}
+.nautical textview.long-answer, .nautical textview.long-answer text {background: transparent;}
+.nautical textview.long-answer.error text {color: @warn;}

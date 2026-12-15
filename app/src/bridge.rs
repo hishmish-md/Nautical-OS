@@ -91,6 +91,12 @@ impl Scope {
 }
 
 #[derive(Clone, Copy)]
+pub enum Diagnostic {
+    Run { save: bool, explain: bool },
+    Compare,
+}
+
+#[derive(Clone, Copy)]
 pub enum Memory<'a> {
     List,
     Add(&'a str),
@@ -200,15 +206,67 @@ impl Job {
         j
     }
 
-    pub fn diagnose(flag: &str, save: bool, explain: bool) -> Self {
+    pub fn diagnose(
+        flag: &str,
+        action: Diagnostic,
+        project: &str,
+        service: &str,
+    ) -> Result<Self, &'static str> {
+        if !matches!(
+            flag,
+            "--quick"
+                | "--full"
+                | "--gpu"
+                | "--storage"
+                | "--docker"
+                | "--desktop"
+                | "--boot"
+                | "--last"
+        ) {
+            return Err("Select a diagnostic mode.");
+        }
         let mut j = Self::service(&["diagnose", flag]);
-        if save && flag != "--last" {
-            j.args.push("--save".into());
+        if !project.is_empty() || !service.is_empty() {
+            if !matches!(flag, "--full" | "--docker") {
+                return Err("Compose filters only apply to Docker and Full reports.");
+            }
+            if project.is_empty() {
+                return Err("Enter a Compose project to filter by service.");
+            }
+            if !crate::state::is_project(project)
+                || project.starts_with('-')
+                || project.contains('.')
+                || project.bytes().any(|b| b.is_ascii_uppercase())
+            {
+                return Err(
+                    "Use up to 64 lowercase letters, digits, underscores or dashes for the Compose project. A leading dash is invalid.",
+                );
+            }
+            j.args.extend(["--project".into(), project.into()]);
+            if !service.is_empty() {
+                if !crate::state::is_project(service) || service.starts_with('-') {
+                    return Err(
+                        "Use up to 64 letters, digits, dots, underscores or dashes for the service. A leading dash is invalid.",
+                    );
+                }
+                j.args.extend(["--service".into(), service.into()]);
+            }
         }
-        if explain {
-            j.args.push("--explain".into());
+        match action {
+            Diagnostic::Compare if flag == "--last" => {
+                return Err("Select a live check to compare with the saved report.");
+            }
+            Diagnostic::Compare => j.args.push("--compare".into()),
+            Diagnostic::Run { save, explain } => {
+                if save && flag != "--last" {
+                    j.args.push("--save".into());
+                }
+                if explain {
+                    j.args.push("--explain".into());
+                }
+            }
         }
-        j
+        Ok(j)
     }
     pub fn status() -> Self {
         Self::service(&["status"])
@@ -489,6 +547,73 @@ fn reader(mut source: impl Read + Send + 'static) -> std::sync::mpsc::Receiver<S
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn diagnostic_comparison_is_an_independent_read_only_operation() {
+        for mode in [
+            "--quick",
+            "--full",
+            "--gpu",
+            "--storage",
+            "--docker",
+            "--desktop",
+            "--boot",
+        ] {
+            let job = Job::diagnose(mode, Diagnostic::Compare, "", "").unwrap();
+            assert_eq!(job.args, ["--json", "diagnose", mode, "--compare"]);
+            assert!(job.input.is_none());
+        }
+        assert!(Job::diagnose("--last", Diagnostic::Compare, "", "").is_err());
+        assert!(Job::diagnose("--save", Diagnostic::Compare, "", "").is_err());
+        let last = Job::diagnose(
+            "--last",
+            Diagnostic::Run {
+                save: true,
+                explain: true,
+            },
+            "",
+            "",
+        )
+        .unwrap();
+        assert_eq!(last.args, ["--json", "diagnose", "--last", "--explain"]);
+    }
+
+    #[test]
+    fn compose_filters_must_match_between_diagnostic_runs() {
+        let run = Diagnostic::Run {
+            save: true,
+            explain: true,
+        };
+        for mode in ["--full", "--docker"] {
+            let saved = Job::diagnose(mode, run, "harbor_2", "web.1").unwrap();
+            let compared = Job::diagnose(mode, Diagnostic::Compare, "harbor_2", "web.1").unwrap();
+            assert_eq!(
+                compared.args,
+                [
+                    "--json",
+                    "diagnose",
+                    mode,
+                    "--project",
+                    "harbor_2",
+                    "--service",
+                    "web.1",
+                    "--compare"
+                ]
+            );
+            assert_eq!(compared.args[..7], saved.args[..7]);
+            assert_eq!(saved.args[7..], ["--save", "--explain"]);
+        }
+        for (project, service) in [
+            ("", "db"),
+            ("Harbor", ""),
+            ("project.name", ""),
+            ("--save", ""),
+            ("ok", "--explain"),
+            ("ok", "two words"),
+        ] {
+            assert!(Job::diagnose("--docker", Diagnostic::Compare, project, service).is_err());
+        }
+        assert!(Job::diagnose("--boot", run, "web", "db").is_err());
+    }
     #[test]
     fn privacy() {
         let job = Job::ask("demo", "test private query", &[]);

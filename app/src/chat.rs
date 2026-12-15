@@ -1,3 +1,5 @@
+mod message;
+
 use crate::{
     Mode, Page, Ui,
     bridge::{Job, Preview, Reply, Stop},
@@ -35,6 +37,10 @@ pub struct Chat {
 
 impl Chat {
     pub fn new(mode: Mode) -> Self {
+        // Keyboard traversal must not select entire replies into PRIMARY.
+        if let Some(settings) = gtk::Settings::default() {
+            settings.set_gtk_label_select_on_focus(false);
+        }
         let compact = mode != Mode::Main;
         let root = column(0);
         let empty = column(if compact { 12 } else { 22 });
@@ -328,18 +334,39 @@ impl Chat {
             stop.cancel();
         }
     }
-    fn scroll(&self) {
+    fn reveal(&self, block: &impl IsA<gtk::Widget>, follow: bool) {
         let adj = self.area.vadjustment();
-        glib::timeout_add_local_once(Duration::from_millis(45), move || {
-            adj.set_value(adj.upper() - adj.page_size())
+        // Leave the reader in place if they scrolled up while waiting.
+        if follow && adj.upper() - adj.page_size() - adj.value() > 48. {
+            return;
+        }
+        let area = self.area.downgrade();
+        block.add_tick_callback(move |block, _| {
+            let target = block.as_ref().downgrade();
+            let area = area.clone();
+            glib::idle_add_local_once(move || {
+                if let (Some(block), Some(area)) = (target.upgrade(), area.upgrade())
+                    && block.is_mapped()
+                    && let Some(bounds) = block.compute_bounds(&area)
+                {
+                    let adj = area.vadjustment();
+                    let start = adj.value() + f64::from(bounds.y()) - 10.;
+                    // Short answers show the end of the conversation. Longer
+                    // answers start at the author and the copy controls.
+                    adj.set_value(start.min(adj.upper() - adj.page_size()));
+                }
+            });
+            glib::ControlFlow::Break
         });
     }
-    fn bubble(&self, q: &str) {
+    fn bubble(&self, ui: &Ui, q: &str) {
         self.empty.set_visible(false);
-        let msg = label(q, "question");
-        msg.set_max_width_chars(64);
-        msg.set_halign(Align::End);
-        msg.set_selectable(true);
+        let msg = message::text_view(ui, q, false, false);
+        msg.add_css_class("question");
+        if let Some(label) = msg.downcast_ref::<gtk::Label>() {
+            label.set_max_width_chars(64);
+            label.set_halign(Align::End);
+        }
         msg.set_margin_start(32);
         self.messages.append(&msg);
     }
@@ -354,7 +381,7 @@ impl Chat {
         self.send.set_tooltip_text(Some("Stop this request"));
         self.mic.set_sensitive(false);
         self.wake.set_sensitive(false);
-        self.scroll();
+        self.reveal(&pending, false);
         pending
     }
     fn finish(&self, pending: &gtk::Box) {
@@ -398,11 +425,13 @@ impl Ui {
         self.chat.reset();
         self.goto(Page::Chat);
         for item in &rows {
-            self.chat.bubble(&item.question);
+            self.chat.bubble(self, &item.question);
             self.answer(&item.answer, true);
         }
         self.chat.rows.replace(rows);
-        self.chat.scroll();
+        if let Some(last) = self.chat.messages.last_child() {
+            self.chat.reveal(&last, false);
+        }
     }
     fn ask(self: &Rc<Self>) {
         if self.chat.busy() {
@@ -424,7 +453,7 @@ impl Ui {
         let project = self.project();
         let job = Job::ask(&project, &text, &self.chat.rows.borrow());
         buffer.set_text("");
-        self.chat.bubble(&text);
+        self.chat.bubble(self, &text);
         let pending = self.chat.pending();
         let weak = Rc::downgrade(self);
         let signal = start(job, move |reply| {
@@ -432,12 +461,13 @@ impl Ui {
                 return;
             };
             u.chat.finish(&pending);
-            if let Some(preview) = reply.preview() {
-                u.review(&preview);
+            let block = if let Some(preview) = reply.preview() {
+                u.review(&preview)
             } else {
-                u.answer(&reply.message, reply.ok);
+                let block = u.answer(&reply.message, reply.ok);
                 u.references(&reply);
-            }
+                block
+            };
             if reply.retainable() {
                 let row = Exchange {
                     question: text,
@@ -457,11 +487,11 @@ impl Ui {
                     }
                 }
             }
-            u.chat.scroll();
+            u.chat.reveal(&block, true);
         });
         self.chat.request.replace(Some(signal));
     }
-    fn answer(self: &Rc<Self>, text: &str, ok: bool) {
+    fn answer(self: &Rc<Self>, text: &str, ok: bool) -> gtk::Box {
         let block = column(8);
         block.add_css_class("reply");
         let top = row(7);
@@ -469,16 +499,11 @@ impl Ui {
         let name = one_line(&self.settings.borrow().assistant_name, "author");
         name.set_hexpand(true);
         top.append(&name);
-        let copy = icon_button("edit-copy-symbolic", "Copy reply");
-        let message = text.to_string();
-        self.click(&copy, move |u| {
-            u.window.clipboard().set_text(&message);
-            u.toast("Reply copied.");
-        });
-        top.append(&copy);
-        if ok {
+        let source = Rc::<str>::from(text);
+        top.append(&message::answer_copy(self, &source));
+        if ok && !message::has_controls(&source) {
             let speak = icon_button("audio-volume-high-symbolic", "Read this reply aloud");
-            let message = text.to_string();
+            let message = source.clone();
             let weak = speak.downgrade();
             self.click(&speak, move |u| {
                 if let Some(button) = weak.upgrade() {
@@ -488,10 +513,9 @@ impl Ui {
             top.append(&speak);
         }
         block.append(&top);
-        let body = label(text, if ok { "" } else { "error" });
-        body.set_selectable(true);
-        block.append(&body);
+        message::render(self, &block, &source, ok);
         self.chat.messages.append(&block);
+        block
     }
     fn references(self: &Rc<Self>, reply: &Reply) {
         if reply.data["mode"] == "offline" {
@@ -543,7 +567,7 @@ impl Ui {
             self.chat.messages.append(&section);
         }
     }
-    fn review(self: &Rc<Self>, preview: &Preview) {
+    fn review(self: &Rc<Self>, preview: &Preview) -> gtk::Box {
         let panel = card();
         panel.append(&title("Review proposed action", &preview.description));
         let detail = label(
@@ -606,6 +630,7 @@ impl Ui {
             ));
         }
         self.chat.messages.append(&panel);
+        panel
     }
     fn decide(self: &Rc<Self>, preview: &Preview, approve: bool, controls: &gtk::Box) {
         if self.chat.busy() {
@@ -623,8 +648,8 @@ impl Ui {
         let signal = start(job, move |r| {
             if let Some(u) = weak.upgrade() {
                 u.chat.finish(&pending);
-                u.answer(&r.message, r.ok);
-                u.chat.scroll();
+                let block = u.answer(&r.message, r.ok);
+                u.chat.reveal(&block, true);
             }
         });
         self.chat.request.replace(Some(signal));

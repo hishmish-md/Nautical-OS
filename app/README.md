@@ -33,6 +33,14 @@ The main application ID is `org.nautical.Assistant`. Hyprland places the sidebar
 - Under **Models**, start Light, Full or a previously imported custom model. Stop inference to free resources. For a plain chat model, enable **Chat only** under **Settings → Assistant**. Import a model folder or GGUF file, name it and optionally make it the default custom model. Launch options include the inference provider, context length and GPU memory fraction. **Check launch** validates without starting a service.
 - Approvals require a structured executable proposal, a valid unexpired identifier and a separate on-screen confirmation. The assistant validates the approval again. An answer, transcript or stored conversation cannot act as an approval.
 
+## Reading and copying answers
+
+**Copy answer** copies the complete plain-text reply, including its original code fences. **Copy code** copies one snippet with indentation, internal line endings and blank lines intact. It omits the opening and closing fence lines and the single line break that separates code from the closing fence. Review everything before pasting into a terminal, especially multi-line commands. Clipboard history and other apps may retain copied text.
+
+Use **Tab** or **Shift+Tab** to reach a copy button, then **Enter** or **Space** to activate it. Press **Ctrl+L** to return to the composer. The same controls work in saved project history, the floating window and the sidebar. Neither opening an answer nor moving through the controls copies or runs it.
+
+Fenced blocks start with at least three backticks or tildes and end with a matching fence. Links, inline markup and unmatched fences stay literal. After 16 snippets in a reply, the remaining text stays plain. Long lines wrap on screen. Exceptionally long text is split into parts with navigation arrows. Copy includes all parts. Hidden terminal controls and directional overrides appear as visible character codes. Copy is disabled for affected text, while clean snippets can still be copied.
+
 ## Local model setup
 
 Starting a model is always an explicit action. The setup guide reads the installer choice from /etc/nautical/model-profile. The Models page separately checks registered files and the health of the local service.
@@ -71,6 +79,14 @@ The picker avoids desktop recent-file history. The app sends the selected path t
 **Tools → Check hardware** runs `nautical-hardware-check --json` on demand. It may query an already active NVIDIA GPU. The report shows the local boot environment, available memory, kernel files, desktop indicators and findings needing review. The Light and Full estimates use currently free VRAM after reserving 1 GiB for the desktop. They depend on available drivers, the runtime and model files. Repeat on the installed system and verify actual performance separately.
 
 Both checks have a 105-second limit. Choose **Cancel check** to discard the result. Leaving the page also cancels a running check. The app keeps no check history and never displays raw model output from a test. Missing helpers and unsupported reports leave readiness unconfirmed.
+
+## Comparing diagnostic reports
+
+1. In **Diagnostics**, select a check. For Docker or Full, optionally enter a Compose project and service. These labels are independent of the current chat project. A service requires a project.
+2. To create a reference, select **Save report locally** and choose **Run check**. Saving replaces the single report for your account. An enabled daily Quick check can also replace it.
+3. Later, choose the same mode and filters and select **Compare with saved report**. This separate action runs a fresh comparison once. It ignores the save and explanation checkboxes, leaves the file unchanged and never invokes the model. **Copy comparison** copies the displayed summary only.
+
+A cleared attention flag alone cannot prove a repair. Choose **Last saved report** to review the reference separately. If a compatible report is missing, the app shows the reason and leaves the earlier result in place. You decide whether to save a new one.
 
 ## Offline package updates
 

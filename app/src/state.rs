@@ -287,7 +287,13 @@ impl Paths {
         if s.is_empty() {
             return Ok(Vec::new());
         }
-        serde_json::from_str(&s).map_err(|_| invalid("Cannot open this project's chat history."))
+        let mut rows: Vec<Exchange> = serde_json::from_str(&s)
+            .map_err(|_| invalid("Cannot open this project's chat history."))?;
+        // Apply the same display limit to imported and older history files.
+        if rows.len() > MAX_PAIRS {
+            rows.drain(..rows.len() - MAX_PAIRS);
+        }
+        Ok(rows)
     }
     fn locked<T>(&self, action: impl FnOnce() -> io::Result<T>) -> io::Result<T> {
         private_dir(&self.state)?;
@@ -395,6 +401,17 @@ mod tests {
             when: now(),
         }
     }
+    #[test]
+    fn imported_history_displays_the_latest_forty_without_rewriting_it() {
+        let (_dir, paths) = setup();
+        let rows: Vec<_> = (0..55).map(|n| exchange(&n.to_string())).collect();
+        let file = paths.history_path("marina").unwrap();
+        let raw = serde_json::to_vec(&rows).unwrap();
+        write_private(&file, &raw).unwrap();
+        assert_eq!(paths.history("marina").unwrap(), &rows[15..]);
+        assert_eq!(fs::read(file).unwrap(), raw);
+    }
+
     #[test]
     fn names() {
         assert!(is_project("Editor-1.0"));
