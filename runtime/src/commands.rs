@@ -1,0 +1,926 @@
+use std::collections::BTreeMap;
+use std::io::Write;
+use std::path::Path;
+use std::process::Command as ProcessCommand;
+
+use crate::checksum::{
+    compute_model_checksums, verify_checksum_map, verify_directory_manifest, verify_gguf_sidecar,
+};
+use crate::cli::{Command, ConfigAction, ImportOptions, StartOptions, StartTarget};
+use crate::config::{
+    now_epoch_secs, CustomModelEntry, ModelFormat, Preferences, ProviderPreference, RuntimeState,
+    UserConfig,
+};
+use crate::error::{NauticalError, Result};
+use crate::http_probe::{
+    check_health, check_port_open, fetch_metrics, parse_activity_metrics, HealthStatus,
+};
+use crate::paths::{RuntimePaths, LOOPBACK_HOST, SERVED_MODEL_ALIAS, SYSTEMD_SERVICE_NAME};
+use crate::provider::{
+    build_launch_spec, select_provider, LaunchOverrides, LaunchSpec, ModelPayloads, ProfileKind,
+    RuntimeCapabilities, SelectedLaunch,
+};
+use crate::systemd::{
+    is_systemd_user_available, query_unit_state, start_model_service, stop_model_service,
+    stop_pid_reliably, SystemdUnitState,
+};
+use crate::validate::{
+    inspect_gguf_file, inspect_hf_directory, inspect_model_path, load_origin_metadata,
+    validate_custom_name, ModelInspection,
+};
+
+pub fn dispatch<W: Write>(cmd: Command, paths: &RuntimePaths, out: &mut W) -> Result<()> {
+    match cmd {
+        Command::Help => {
+            let _ = write!(out, "{}", crate::cli::help_text());
+            Ok(())
+        }
+        Command::Version => {
+            let _ = writeln!(out, "nautical-model {}", env!("CARGO_PKG_VERSION"));
+            Ok(())
+        }
+        Command::List => cmd_list(paths, out),
+        Command::Status => cmd_status(paths, out),
+        Command::Start(opts) => cmd_start(opts, paths, out),
+        Command::Stop => cmd_stop(paths, out),
+        Command::Import(opts) => cmd_import(opts, paths, out),
+        Command::Config(action) => cmd_config(action, paths, out),
+        Command::Serve => cmd_serve(paths),
+        Command::IdleCheck => cmd_idle_check(paths, out),
+    }
+}
+
+fn target_profile_kind(target: &StartTarget) -> ProfileKind {
+    match target {
+        StartTarget::Light => ProfileKind::Light,
+        StartTarget::Full => ProfileKind::Full,
+        StartTarget::Custom(_) => ProfileKind::Custom,
+    }
+}
+
+fn cmd_list<W: Write>(paths: &RuntimePaths, out: &mut W) -> Result<()> {
+    let cfg = UserConfig::load(paths)?;
+    let state = RuntimeState::load(paths)?;
+    let caps = RuntimeCapabilities::detect(paths);
+    let unit_state = query_unit_state(SYSTEMD_SERVICE_NAME);
+    let is_running = unit_state == SystemdUnitState::Active || check_port_open(paths.port);
+
+    let active_label = if is_running {
+        state.desired_target.as_deref()
+    } else {
+        None
+    };
+
+    let _ = writeln!(out, "MODELS");
+    for profile in ["light", "full"] {
+        let hf_path = paths.builtin_hf_dir(profile);
+        let gguf_path = paths.builtin_gguf_path(profile);
+
+        let mut origin_line: Option<String> = None;
+
+        let hf_status = if hf_path.exists() {
+            match inspect_hf_directory(&hf_path) {
+                Ok(info) => {
+                    origin_line = Some(info.origin_summary());
+                    format!(
+                        "present (hf, {}, {})",
+                        info.quantization.as_deref().unwrap_or("unquantized"),
+                        format_bytes(info.total_bytes)
+                    )
+                }
+                Err(e) => format!("invalid ({e})"),
+            }
+        } else {
+            "absent".into()
+        };
+
+        let gguf_status = if gguf_path.exists() {
+            match inspect_gguf_file(&gguf_path) {
+                Ok(info) => {
+                    if origin_line.is_none() {
+                        origin_line = Some(info.origin_summary());
+                    }
+                    format!("present ({})", format_bytes(info.total_bytes))
+                }
+                Err(e) => format!("invalid ({e})"),
+            }
+        } else {
+            "absent".into()
+        };
+
+        let marker = if active_label == Some(profile) {
+            " [active]"
+        } else {
+            ""
+        };
+        let _ = writeln!(out, "  {profile}{marker}");
+        let _ = writeln!(out, "    hf:     {} -> {hf_status}", hf_path.display());
+        let _ = writeln!(out, "    gguf:   {} -> {gguf_status}", gguf_path.display());
+        if let Some(origin) = origin_line {
+            let _ = writeln!(out, "    origin: {origin}");
+        }
+    }
+
+    let _ = writeln!(out, "CUSTOM MODELS");
+    if cfg.custom_models.is_empty() {
+        let _ = writeln!(out, "  (none imported; use 'nautical-model import <PATH>')");
+    } else {
+        for (name, entry) in &cfg.custom_models {
+            let is_default = cfg.active_custom.as_deref() == Some(name.as_str());
+            let expected_label = format!("custom:{name}");
+            let is_active = active_label == Some(expected_label.as_str())
+                || (is_default && active_label == Some("custom"));
+            let exists = entry.path.exists();
+            let mut tags = Vec::new();
+            if is_default {
+                tags.push("default");
+            }
+            if is_active {
+                tags.push("active");
+            }
+            if !exists {
+                tags.push("missing");
+            }
+            let tag_str = if tags.is_empty() {
+                String::new()
+            } else {
+                format!(" [{}]", tags.join(", "))
+            };
+            let _ = writeln!(
+                out,
+                "  {name}{tag_str} ({}, {}, checksums={})",
+                entry.format.as_str(),
+                format_bytes(entry.total_bytes),
+                entry.checksums.len()
+            );
+            let _ = writeln!(out, "    path:   {}", entry.path.display());
+            if let Some(meta) = load_origin_metadata(&entry.path) {
+                let _ = writeln!(
+                    out,
+                    "    origin: {} (fine_tuned={})",
+                    meta.origin_label(),
+                    meta.fine_tuned
+                        .map(|b| b.to_string())
+                        .unwrap_or_else(|| "unknown".into())
+                );
+            }
+        }
+    }
+
+    let _ = writeln!(out, "PROVIDERS");
+    let gpu_line = match (caps.has_nvidia_gpu, caps.nvidia_vram) {
+        (true, Some(vram)) => format!(
+            "detected (cuda, total={} MiB, free={} MiB, spendable={} MiB)",
+            vram.total_mib,
+            vram.free_mib,
+            vram.spendable_mib()
+        ),
+        (true, None) => "detected (cuda, vram=unknown)".into(),
+        (false, _) => "none (cuda only)".into(),
+    };
+    let _ = writeln!(out, "  nvidia_gpu:   {gpu_line}");
+    let _ = writeln!(
+        out,
+        "  vllm-gpu:     {} ({})",
+        if caps.has_gpu_vllm { "available" } else { "missing" },
+        paths.gpu_vllm_bin.display()
+    );
+    let _ = writeln!(
+        out,
+        "  vllm-cpu:     {} ({})",
+        if caps.has_cpu_vllm { "available" } else { "missing" },
+        paths.cpu_vllm_bin.display()
+    );
+    let _ = writeln!(
+        out,
+        "  llama-server: {} ({})",
+        if caps.has_llama_server { "available" } else { "missing" },
+        paths.llama_server_bin.display()
+    );
+    let _ = writeln!(out, "  no-ai:        supported (use 'nautical-model stop')");
+
+    Ok(())
+}
+
+fn cmd_status<W: Write>(paths: &RuntimePaths, out: &mut W) -> Result<()> {
+    let cfg = UserConfig::load(paths)?;
+    let state = RuntimeState::load(paths)?;
+    let caps = RuntimeCapabilities::detect(paths);
+    let unit_state = query_unit_state(SYSTEMD_SERVICE_NAME);
+    let health = check_health(paths.port);
+
+    let overall_state = match (&unit_state, &health) {
+        (SystemdUnitState::Active, HealthStatus::Ready) => "running",
+        (SystemdUnitState::Active, _) | (SystemdUnitState::Activating, _) => "starting",
+        (SystemdUnitState::Failed, _) => "failed",
+        (_, HealthStatus::Ready) => "running",
+        _ => "stopped (no-ai)",
+    };
+
+    let is_live = overall_state == "running" || overall_state == "starting";
+
+    let active_mode = if is_live {
+        state.desired_target.as_deref().unwrap_or("unknown")
+    } else {
+        "no-ai"
+    };
+
+    let provider_str = if is_live {
+        state
+            .active_provider
+            .or(state.desired_provider)
+            .map(|p| p.as_str())
+            .unwrap_or("unknown")
+    } else {
+        "none"
+    };
+
+    let health_str = match health {
+        HealthStatus::Ready => "ready".to_string(),
+        HealthStatus::Unreachable => "unreachable".to_string(),
+        HealthStatus::Unhealthy(code) => format!("unhealthy (http {code})"),
+    };
+
+    let mut installed_profiles = Vec::new();
+    for profile in ["light", "full"] {
+        if paths.builtin_hf_dir(profile).exists() || paths.builtin_gguf_path(profile).exists() {
+            installed_profiles.push(profile);
+        }
+    }
+    let installed_str = if installed_profiles.is_empty() {
+        "none".to_string()
+    } else {
+        installed_profiles.join(", ")
+    };
+
+    let _ = writeln!(out, "state: {overall_state}");
+    let _ = writeln!(out, "mode: {active_mode}");
+    let _ = writeln!(out, "installed_profiles: {installed_str}");
+    let _ = writeln!(out, "provider: {provider_str}");
+    let _ = writeln!(out, "endpoint: {}", paths.endpoint_url());
+    let _ = writeln!(out, "bind: {}:{}", LOOPBACK_HOST, paths.port);
+    let _ = writeln!(out, "model_alias: {SERVED_MODEL_ALIAS}");
+    let _ = writeln!(out, "health: {health_str}");
+    let _ = writeln!(
+        out,
+        "systemd_unit: {} ({})",
+        SYSTEMD_SERVICE_NAME,
+        unit_state.as_str()
+    );
+
+    if let Some(p) = &state.desired_model_path {
+        if is_live {
+            let _ = writeln!(out, "model_path: {}", p.display());
+            if let Some(meta) = load_origin_metadata(p) {
+                let _ = writeln!(out, "model_origin: {}", meta.origin_label());
+                if let Some(ft) = meta.fine_tuned {
+                    let _ = writeln!(out, "fine_tuned: {ft}");
+                }
+                if let Some(base) = &meta.base_model {
+                    let _ = writeln!(out, "base_model: {base}");
+                }
+            } else {
+                let _ = writeln!(out, "model_origin: upstream (unmarked)");
+                let _ = writeln!(out, "fine_tuned: false");
+            }
+        }
+    }
+
+    if let Some(pid) = state.active_pid {
+        if is_live {
+            let _ = writeln!(out, "pid: {pid}");
+        }
+    }
+
+    if let Some(reason) = &state.last_stop_reason {
+        if overall_state.starts_with("stopped") {
+            let _ = writeln!(out, "last_stop_reason: {reason}");
+        }
+    }
+
+    if let Some(vram) = caps.nvidia_vram {
+        let _ = writeln!(
+            out,
+            "nvidia_vram_mib: total={}, free={}, spendable={}",
+            vram.total_mib,
+            vram.free_mib,
+            vram.spendable_mib()
+        );
+    }
+
+    let _ = writeln!(
+        out,
+        "idle_unload_minutes: {}",
+        if cfg.preferences.idle_unload_minutes == 0 {
+            "disabled".to_string()
+        } else {
+            cfg.preferences.idle_unload_minutes.to_string()
+        }
+    );
+
+    if is_live && cfg.preferences.idle_unload_minutes > 0 {
+        let now = now_epoch_secs();
+        let last = state
+            .last_activity_epoch
+            .or(state.started_at_epoch)
+            .unwrap_or(now);
+        let idle_secs = now.saturating_sub(last);
+        let threshold_secs = u64::from(cfg.preferences.idle_unload_minutes) * 60;
+        let remaining_secs = threshold_secs.saturating_sub(idle_secs);
+        let _ = writeln!(out, "idle_seconds: {idle_secs}");
+        let _ = writeln!(out, "idle_remaining_seconds: {remaining_secs}");
+    }
+
+    let _ = writeln!(
+        out,
+        "context_length: {}",
+        state
+            .desired_context_length
+            .unwrap_or(cfg.preferences.context_length)
+    );
+    let _ = writeln!(
+        out,
+        "gpu_memory_utilization: {:.2}",
+        state
+            .desired_gpu_memory_utilization
+            .unwrap_or(cfg.preferences.gpu_memory_utilization)
+    );
+    let _ = writeln!(
+        out,
+        "cpu_threads: {}",
+        state
+            .desired_cpu_threads
+            .unwrap_or_else(|| cfg.preferences.effective_cpu_threads())
+    );
+
+    Ok(())
+}
+
+fn resolve_target_payloads(
+    target: &StartTarget,
+    cfg: &UserConfig,
+    paths: &RuntimePaths,
+) -> Result<(String, Option<String>, ModelPayloads, Option<CustomModelEntry>)> {
+    match target {
+        StartTarget::Light | StartTarget::Full => {
+            let name = match target {
+                StartTarget::Light => "light",
+                StartTarget::Full => "full",
+                _ => unreachable!(),
+            };
+            let hf_path = paths.builtin_hf_dir(name);
+            let gguf_path = paths.builtin_gguf_path(name);
+
+            let mut payloads = ModelPayloads::default();
+            let mut last_err: Option<NauticalError> = None;
+
+            if hf_path.exists() {
+                match inspect_hf_directory(&hf_path) {
+                    Ok(info) => payloads.hf = Some(info),
+                    Err(e) => last_err = Some(e),
+                }
+            }
+            if gguf_path.exists() {
+                match inspect_gguf_file(&gguf_path) {
+                    Ok(info) => payloads.gguf = Some(info),
+                    Err(e) => {
+                        if last_err.is_none() {
+                            last_err = Some(e);
+                        }
+                    }
+                }
+            }
+
+            if payloads.hf.is_none() && payloads.gguf.is_none() {
+                if let Some(err) = last_err {
+                    return Err(err);
+                }
+                return Err(NauticalError::NotFound(format!(
+                    "model '{name}' is not installed (expected {} or {})",
+                    hf_path.display(),
+                    gguf_path.display()
+                )));
+            }
+
+            Ok((name.to_string(), None, payloads, None))
+        }
+        StartTarget::Custom(explicit_name) => {
+            let chosen_name = explicit_name
+                .clone()
+                .or_else(|| cfg.active_custom.clone())
+                .ok_or_else(|| {
+                    NauticalError::NotFound(
+                        "no custom model imported; run 'nautical-model import <PATH>' first".into(),
+                    )
+                })?;
+
+            let entry = cfg.custom_models.get(&chosen_name).ok_or_else(|| {
+                NauticalError::NotFound(format!(
+                    "custom model '{chosen_name}' is not registered; run 'nautical-model list'"
+                ))
+            })?;
+
+            let inspection = inspect_model_path(&entry.path)?;
+            let mut payloads = ModelPayloads::default();
+            match inspection.format {
+                ModelFormat::HuggingFace => payloads.hf = Some(inspection),
+                ModelFormat::Gguf => payloads.gguf = Some(inspection),
+            }
+
+            Ok((
+                format!("custom:{chosen_name}"),
+                Some(chosen_name),
+                payloads,
+                Some(entry.clone()),
+            ))
+        }
+    }
+}
+
+fn verify_selected_checksums(
+    selected: &SelectedLaunch,
+    custom_entry: Option<&CustomModelEntry>,
+) -> Result<String> {
+    if let Some(entry) = custom_entry {
+        if entry.checksums.is_empty() {
+            return Ok("skipped (no checksums recorded at import)".into());
+        }
+        let base_dir = match entry.format {
+            ModelFormat::HuggingFace => entry.path.as_path(),
+            ModelFormat::Gguf => entry.path.parent().unwrap_or_else(|| Path::new(".")),
+        };
+        verify_checksum_map(base_dir, &entry.checksums)?;
+        return Ok(format!("verified ({} files)", entry.checksums.len()));
+    }
+
+    match selected.inspection.format {
+        ModelFormat::HuggingFace => {
+            match verify_directory_manifest(&selected.inspection.canonical_path)? {
+                Some(n) => Ok(format!("verified ({n} files from manifest)")),
+                None => Ok("no manifest present".into()),
+            }
+        }
+        ModelFormat::Gguf => match verify_gguf_sidecar(&selected.inspection.canonical_path)? {
+            Some(n) => Ok(format!("verified ({n} files from sidecar)")),
+            None => Ok("no sidecar checksum present".into()),
+        },
+    }
+}
+
+fn cmd_start<W: Write>(opts: StartOptions, paths: &RuntimePaths, out: &mut W) -> Result<()> {
+    let cfg = UserConfig::load(paths)?;
+    let caps = RuntimeCapabilities::detect(paths);
+
+    let (target_label, custom_name, payloads, custom_entry) =
+        resolve_target_payloads(&opts.target, &cfg, paths)?;
+
+    let profile_kind = target_profile_kind(&opts.target);
+    let preference = opts.provider.unwrap_or(cfg.preferences.prefer_provider);
+    let user_gpu_limit = opts
+        .gpu_memory_utilization
+        .unwrap_or(cfg.preferences.gpu_memory_utilization);
+    let explicit_gpu_memory = opts.gpu_memory_utilization.is_some();
+
+    let selected = select_provider(
+        &payloads,
+        &caps,
+        profile_kind,
+        opts.cpu_only,
+        preference,
+        cfg.preferences.allow_gguf_fallback,
+        user_gpu_limit,
+        explicit_gpu_memory,
+    )?;
+
+    let verify = cfg.preferences.verify_checksums && !opts.no_verify;
+    let checksum_note = if verify {
+        verify_selected_checksums(&selected, custom_entry.as_ref())?
+    } else {
+        "skipped (--no-verify or disabled in config)".into()
+    };
+
+    let overrides = LaunchOverrides {
+        context_length: opts.context_length,
+        gpu_memory_utilization: opts.gpu_memory_utilization,
+        cpu_threads: opts.cpu_threads,
+    };
+    let spec = build_launch_spec(&selected, paths, &cfg.preferences, &overrides)?;
+
+    if opts.dry_run {
+        print_launch_plan(out, &target_label, &selected.inspection, &spec, &checksum_note);
+        return Ok(());
+    }
+
+    // Persist desired state BEFORE starting/restarting systemd service.
+    let mut state = RuntimeState::load(paths).unwrap_or_default();
+    let switching = state.desired_target.as_deref().is_some()
+        && state.desired_target.as_deref() != Some(target_label.as_str());
+    state.desired_target = Some(target_label.clone());
+    state.desired_custom_name = custom_name;
+    state.desired_cpu_only = opts.cpu_only;
+    state.desired_provider = Some(selected.provider);
+    state.desired_model_path = Some(selected.inspection.canonical_path.clone());
+    state.desired_context_length = Some(spec.effective_context_length);
+    state.desired_gpu_memory_utilization = spec
+        .effective_gpu_memory_utilization
+        .or(opts.gpu_memory_utilization);
+    state.desired_cpu_threads = opts.cpu_threads;
+    state.verify_checksums = verify;
+    if switching {
+        state.last_stop_reason = Some("switch".into());
+    }
+    state.save(paths)?;
+
+    if !is_systemd_user_available() {
+        return Err(NauticalError::Service(
+            "systemd --user session is unavailable; state saved. Start manually with 'nautical-model serve' or run inside a systemd user session".into(),
+        ));
+    }
+
+    let enable_idle = cfg.preferences.idle_unload_minutes > 0;
+    start_model_service(enable_idle)?;
+
+    let _ = writeln!(out, "action: started");
+    let _ = writeln!(out, "target: {target_label}");
+    let _ = writeln!(out, "provider: {}", spec.provider.as_str());
+    let _ = writeln!(
+        out,
+        "model_path: {}",
+        selected.inspection.canonical_path.display()
+    );
+    let _ = writeln!(out, "origin: {}", selected.inspection.origin_summary());
+    let _ = writeln!(out, "endpoint: {}", paths.endpoint_url());
+    let _ = writeln!(out, "model_alias: {SERVED_MODEL_ALIAS}");
+    let _ = writeln!(out, "context_length: {}", spec.effective_context_length);
+    if let Some(gpu_util) = spec.effective_gpu_memory_utilization {
+        let _ = writeln!(out, "gpu_memory_utilization: {gpu_util:.2}");
+    }
+    let _ = writeln!(out, "checksums: {checksum_note}");
+    for w in &spec.warnings {
+        let _ = writeln!(out, "warning: {w}");
+    }
+    Ok(())
+}
+
+fn print_launch_plan<W: Write>(
+    out: &mut W,
+    target_label: &str,
+    inspection: &ModelInspection,
+    spec: &LaunchSpec,
+    checksum_note: &str,
+) {
+    let _ = writeln!(out, "mode: dry-run");
+    let _ = writeln!(out, "target: {target_label}");
+    let _ = writeln!(out, "provider: {}", spec.provider.as_str());
+    let _ = writeln!(out, "format: {}", inspection.format.as_str());
+    let _ = writeln!(out, "origin: {}", inspection.origin_summary());
+    let _ = writeln!(out, "model_path: {}", inspection.canonical_path.display());
+    let _ = writeln!(out, "checksums: {checksum_note}");
+    let _ = writeln!(out, "executable: {}", spec.executable.display());
+    let _ = writeln!(out, "args: {}", spec.args.join(" "));
+    let _ = writeln!(out, "context_length: {}", spec.effective_context_length);
+    if let Some(gpu_util) = spec.effective_gpu_memory_utilization {
+        let _ = writeln!(out, "gpu_memory_utilization: {gpu_util:.2}");
+    }
+    for w in &spec.warnings {
+        let _ = writeln!(out, "warning: {w}");
+    }
+    let _ = writeln!(out, "offline_env:");
+    for (k, v) in &spec.env {
+        let _ = writeln!(out, "  {k}={v}");
+    }
+}
+
+fn cmd_stop<W: Write>(paths: &RuntimePaths, out: &mut W) -> Result<()> {
+    stop_internal(paths, "user")?;
+    let _ = writeln!(out, "action: stopped");
+    let _ = writeln!(out, "mode: no-ai");
+    let _ = writeln!(out, "endpoint: {}", paths.endpoint_url());
+    Ok(())
+}
+
+fn stop_internal(paths: &RuntimePaths, reason: &str) -> Result<()> {
+    let mut state = RuntimeState::load(paths).unwrap_or_default();
+
+    if is_systemd_user_available() {
+        stop_model_service(paths.port)?;
+    } else if let Some(pid) = state.active_pid {
+        stop_pid_reliably(pid, paths.port)?;
+    }
+
+    state.active_provider = None;
+    state.active_pid = None;
+    state.started_at_epoch = None;
+    state.last_activity_epoch = None;
+    state.last_request_counter = None;
+    state.last_stop_reason = Some(reason.to_string());
+    state.save(paths)?;
+    Ok(())
+}
+
+fn cmd_import<W: Write>(opts: ImportOptions, paths: &RuntimePaths, out: &mut W) -> Result<()> {
+    let inspection = inspect_model_path(&opts.path)?;
+
+    let raw_name = match opts.name {
+        Some(n) => n,
+        None => inspection
+            .canonical_path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("custom-model")
+            .to_string(),
+    };
+    let name = validate_custom_name(&raw_name)?;
+
+    let (checksums, total_bytes) = if opts.no_checksum {
+        (BTreeMap::new(), inspection.total_bytes)
+    } else {
+        compute_model_checksums(&inspection.canonical_path)?
+    };
+
+    let entry = CustomModelEntry {
+        name: name.clone(),
+        path: inspection.canonical_path.clone(),
+        format: inspection.format,
+        architecture: inspection.architecture.clone(),
+        quantization: inspection.quantization.clone(),
+        gpu_only: inspection.gpu_only,
+        max_position_embeddings: inspection.max_position_embeddings,
+        imported_at_epoch: now_epoch_secs(),
+        total_bytes,
+        checksums: checksums.clone(),
+    };
+
+    let mut cfg = UserConfig::load(paths)?;
+    let set_as_default = opts.set_default || cfg.active_custom.is_none();
+    cfg.custom_models.insert(name.clone(), entry);
+    if set_as_default {
+        cfg.active_custom = Some(name.clone());
+    }
+    cfg.save(paths)?;
+
+    let _ = writeln!(out, "action: imported");
+    let _ = writeln!(out, "name: {name}");
+    let _ = writeln!(out, "default_custom: {set_as_default}");
+    let _ = writeln!(out, "format: {}", inspection.format.as_str());
+    let _ = writeln!(out, "origin: {}", inspection.origin_summary());
+    let _ = writeln!(out, "path: {}", inspection.canonical_path.display());
+    if let Some(arch) = &inspection.architecture {
+        let _ = writeln!(out, "architecture: {arch}");
+    }
+    if let Some(q) = &inspection.quantization {
+        let _ = writeln!(out, "quantization: {q}");
+    }
+    let _ = writeln!(out, "gpu_only: {}", inspection.gpu_only);
+    let _ = writeln!(out, "size: {}", format_bytes(total_bytes));
+    let _ = writeln!(out, "checksums_recorded: {}", checksums.len());
+    let _ = writeln!(out, "config: {}", paths.user_config_path.display());
+    Ok(())
+}
+
+fn cmd_config<W: Write>(action: ConfigAction, paths: &RuntimePaths, out: &mut W) -> Result<()> {
+    let mut cfg = UserConfig::load(paths)?;
+    match action {
+        ConfigAction::Show => {
+            print_preferences(out, &cfg.preferences, paths);
+            Ok(())
+        }
+        ConfigAction::Set { key, value } => {
+            cfg.preferences.set_key(&key, &value)?;
+            cfg.save(paths)?;
+            let _ = writeln!(out, "updated: {key}={value}");
+            let _ = writeln!(out, "config: {}", paths.user_config_path.display());
+            Ok(())
+        }
+        ConfigAction::Reset => {
+            cfg.preferences = Preferences::default();
+            cfg.save(paths)?;
+            let _ = writeln!(out, "action: reset preferences to defaults");
+            print_preferences(out, &cfg.preferences, paths);
+            Ok(())
+        }
+    }
+}
+
+fn print_preferences<W: Write>(out: &mut W, prefs: &Preferences, paths: &RuntimePaths) {
+    let _ = writeln!(out, "config_path: {}", paths.user_config_path.display());
+    let _ = writeln!(
+        out,
+        "gpu_memory_utilization: {:.2}",
+        prefs.gpu_memory_utilization
+    );
+    let _ = writeln!(out, "context_length: {}", prefs.context_length);
+    let _ = writeln!(
+        out,
+        "cpu_threads: {}",
+        prefs
+            .cpu_threads
+            .map(|t| t.to_string())
+            .unwrap_or_else(|| format!("auto ({})", prefs.effective_cpu_threads()))
+    );
+    let _ = writeln!(
+        out,
+        "cpu_kv_cache_space_gib: {}",
+        prefs.cpu_kv_cache_space_gib
+    );
+    let _ = writeln!(out, "max_num_seqs_gpu: {}", prefs.max_num_seqs_gpu);
+    let _ = writeln!(out, "max_num_seqs_cpu: {}", prefs.max_num_seqs_cpu);
+    let _ = writeln!(out, "idle_unload_minutes: {}", prefs.idle_unload_minutes);
+    let _ = writeln!(out, "verify_checksums: {}", prefs.verify_checksums);
+    let _ = writeln!(out, "allow_gguf_fallback: {}", prefs.allow_gguf_fallback);
+    let _ = writeln!(out, "prefer_provider: {}", prefs.prefer_provider.as_str());
+}
+
+fn cmd_serve(paths: &RuntimePaths) -> Result<()> {
+    let cfg = UserConfig::load(paths)?;
+    let mut state = RuntimeState::load(paths)?;
+    let caps = RuntimeCapabilities::detect(paths);
+
+    let target_str = state.desired_target.clone().ok_or_else(|| {
+        NauticalError::NotFound(
+            "no target configured to serve; run 'nautical-model start <light|full|custom>'".into(),
+        )
+    })?;
+
+    let target = if target_str == "light" {
+        StartTarget::Light
+    } else if target_str == "full" {
+        StartTarget::Full
+    } else if let Some(name) = target_str.strip_prefix("custom:") {
+        StartTarget::Custom(Some(name.to_string()))
+    } else if target_str == "custom" {
+        StartTarget::Custom(state.desired_custom_name.clone())
+    } else {
+        return Err(NauticalError::Config(format!(
+            "invalid desired_target '{target_str}' in state file"
+        )));
+    };
+
+    let (_label, _cname, payloads, custom_entry) = resolve_target_payloads(&target, &cfg, paths)?;
+    let profile_kind = target_profile_kind(&target);
+
+    let preference = state
+        .desired_provider
+        .map(|p| match p {
+            crate::config::ProviderKind::VllmGpu => ProviderPreference::VllmGpu,
+            crate::config::ProviderKind::VllmCpu => ProviderPreference::VllmCpu,
+            crate::config::ProviderKind::LlamaServer => ProviderPreference::LlamaServer,
+        })
+        .unwrap_or(cfg.preferences.prefer_provider);
+
+    let user_gpu_limit = state
+        .desired_gpu_memory_utilization
+        .unwrap_or(cfg.preferences.gpu_memory_utilization);
+    let explicit_gpu_memory = state.desired_gpu_memory_utilization.is_some();
+
+    let selected = select_provider(
+        &payloads,
+        &caps,
+        profile_kind,
+        state.desired_cpu_only,
+        preference,
+        cfg.preferences.allow_gguf_fallback,
+        user_gpu_limit,
+        explicit_gpu_memory,
+    )?;
+
+    if state.verify_checksums && cfg.preferences.verify_checksums {
+        let _ = verify_selected_checksums(&selected, custom_entry.as_ref())?;
+    }
+
+    let overrides = LaunchOverrides {
+        context_length: state.desired_context_length,
+        gpu_memory_utilization: state.desired_gpu_memory_utilization,
+        cpu_threads: state.desired_cpu_threads,
+    };
+    let spec = build_launch_spec(&selected, paths, &cfg.preferences, &overrides)?;
+
+    for w in &spec.warnings {
+        eprintln!("warning: {w}");
+    }
+
+    let now = now_epoch_secs();
+    state.active_provider = Some(spec.provider);
+    state.active_pid = Some(std::process::id());
+    state.started_at_epoch = Some(now);
+    state.last_activity_epoch = Some(now);
+    state.last_request_counter = None;
+    if let Some(gpu_util) = spec.effective_gpu_memory_utilization {
+        state.desired_gpu_memory_utilization = Some(gpu_util);
+    }
+    state.save(paths)?;
+
+    let mut command = ProcessCommand::new(&spec.executable);
+    command.args(&spec.args);
+    for key in &spec.env_remove {
+        command.env_remove(key);
+    }
+    for (k, v) in &spec.env {
+        command.env(k, v);
+    }
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        let err = command.exec();
+        Err(NauticalError::io(
+            format!("failed to exec provider '{}'", spec.executable.display()),
+            err,
+        ))
+    }
+
+    #[cfg(not(unix))]
+    {
+        let status = command.status().map_err(|e| {
+            NauticalError::io(
+                format!("failed to spawn provider '{}'", spec.executable.display()),
+                e,
+            )
+        })?;
+        if status.success() {
+            Ok(())
+        } else {
+            Err(NauticalError::Service(format!(
+                "provider exited with status {status}"
+            )))
+        }
+    }
+}
+
+fn cmd_idle_check<W: Write>(paths: &RuntimePaths, out: &mut W) -> Result<()> {
+    let cfg = UserConfig::load(paths)?;
+    let timeout_mins = cfg.preferences.idle_unload_minutes;
+    if timeout_mins == 0 {
+        let _ = writeln!(out, "idle_check: disabled");
+        return Ok(());
+    }
+
+    let unit_state = query_unit_state(SYSTEMD_SERVICE_NAME);
+    let port_open = check_port_open(paths.port);
+    if unit_state != SystemdUnitState::Active && !port_open {
+        let _ = writeln!(out, "idle_check: inactive");
+        return Ok(());
+    }
+
+    let mut state = RuntimeState::load(paths)?;
+    let now = now_epoch_secs();
+    let timeout_secs = u64::from(timeout_mins) * 60;
+
+    if let Some(metrics_body) = fetch_metrics(paths.port) {
+        let metrics = parse_activity_metrics(&metrics_body);
+        let prev_counter = state.last_request_counter.unwrap_or(0);
+        let had_new_activity = metrics.active_requests > 0
+            || (state.last_request_counter.is_some()
+                && metrics.total_requests_or_tokens > prev_counter);
+
+        state.last_request_counter = Some(metrics.total_requests_or_tokens);
+        if had_new_activity || state.last_activity_epoch.is_none() {
+            state.last_activity_epoch = Some(now);
+            state.save(paths)?;
+            let _ = writeln!(
+                out,
+                "idle_check: active (in_flight={}, counter={})",
+                metrics.active_requests, metrics.total_requests_or_tokens
+            );
+            return Ok(());
+        }
+    }
+
+    let last = state
+        .last_activity_epoch
+        .or(state.started_at_epoch)
+        .unwrap_or(now);
+    let idle_secs = now.saturating_sub(last);
+    if idle_secs >= timeout_secs {
+        stop_internal(paths, "idle_unload")?;
+        let _ = writeln!(
+            out,
+            "idle_check: unloaded (idle_seconds={idle_secs}, threshold_seconds={timeout_secs})"
+        );
+    } else {
+        state.save(paths)?;
+        let _ = writeln!(
+            out,
+            "idle_check: idle (idle_seconds={idle_secs}, remaining_seconds={})",
+            timeout_secs - idle_secs
+        );
+    }
+
+    Ok(())
+}
+
+pub fn format_bytes(bytes: u64) -> String {
+    const KIB: f64 = 1024.0;
+    const MIB: f64 = KIB * 1024.0;
+    const GIB: f64 = MIB * 1024.0;
+    let b = bytes as f64;
+    if b >= GIB {
+        format!("{:.2} GiB", b / GIB)
+    } else if b >= MIB {
+        format!("{:.2} MiB", b / MIB)
+    } else if b >= KIB {
+        format!("{:.1} KiB", b / KIB)
+    } else {
+        format!("{bytes} B")
+    }
+}

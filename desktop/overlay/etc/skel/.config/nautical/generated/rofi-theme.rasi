@@ -1,0 +1,52 @@
+/* nautical-managed: true */
+/* Default pre-seeded Light Rofi palette for Openbox X11 fallback */
+
+* {
+    font: "Inter 11";
+    bg: #F8FBFF;
+    bg-alt: #E6F0FA;
+    fg: #0F172A;
+    fg-muted: #475569;
+    accent: #2563EB;
+    accent-soft: #DBEAFE;
+    border-col: #93C5FD;
+    background-color: transparent;
+    text-color: @fg;
+}
+
+window {
+    background-color: @bg;
+    border: 2px;
+    border-color: @border-col;
+    border-radius: 12px;
+    padding: 16px;
+    width: 540px;
+}
+
+inputbar {
+    background-color: @bg-alt;
+    border-radius: 8px;
+    padding: 8px 12px;
+    margin: 0 0 10px 0;
+    children: [ prompt, entry ];
+}
+
+prompt {
+    text-color: @accent;
+    margin: 0 8px 0 0;
+}
+
+listview {
+    lines: 9;
+    spacing: 4px;
+}
+
+element {
+    padding: 8px 10px;
+    border-radius: 8px;
+}
+
+element selected {
+    background-color: @accent-soft;
+    text-color: @fg;
+}

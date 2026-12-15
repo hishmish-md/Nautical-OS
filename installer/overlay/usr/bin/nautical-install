@@ -1,0 +1,11 @@
+#!/bin/sh
+# No arguments or environment overrides are accepted by the privileged helper.
+set -eu
+if [ "$#" -ne 0 ]; then
+    echo 'Launch nautical-install without arguments.' >&2
+    exit 2
+fi
+if [ "$(id -u)" = 0 ]; then
+    exec /usr/lib/nautical-installer/start
+fi
+exec /usr/bin/sudo -n -- /usr/lib/nautical-installer/start

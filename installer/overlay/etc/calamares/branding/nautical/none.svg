@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 440 160" width="440" height="160">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#E9F0F7"/>
+      <stop offset=".70" stop-color="#F5F8FC"/>
+      <stop offset=".71" stop-color="#DCEBFA"/>
+      <stop offset="1" stop-color="#A6BCD8"/>
+    </linearGradient>
+  </defs>
+  <rect width="440" height="160" rx="12" fill="url(#sky)"/>
+  <path d="M118 113a102 94 0 0 1 204 0" fill="none" stroke="#446EA8" stroke-opacity=".45" stroke-dasharray="2 5"/>
+  <g fill="#FFFFFF">
+
+  </g>
+  <g fill="#FFFFFF" stroke="#446EA8" stroke-width="1.4">
+    <circle cx="220" cy="74" r="18" fill="none" stroke-dasharray="3 4"/>
+  </g>
+  <g fill="none" stroke="#FFFFFF" stroke-width="1.5">
+    <path d="M0 113H440"/>
+    <path d="M0 116Q62 126 119 116T227 115T336 116T440 116" opacity="0.85"/>
+    <path d="M0 119Q62 130 119 119T227 118T336 119T440 119" opacity="0.42"/>
+    <path d="M0 122Q62 134 119 122T227 121T336 122T440 122" opacity="0.28"/>
+    <path d="M0 125Q62 138 119 125T227 124T336 125T440 125" opacity="0.21"/>
+    <path d="M0 128Q62 142 119 128T227 127T336 128T440 128" opacity="0.17"/>
+  </g>
+</svg>

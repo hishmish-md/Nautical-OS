@@ -1,0 +1,50 @@
+/* The native sidebar delegate takes its palette from branding.desc. */
+#mainApp { background-color: #F5F8FC; }
+QPushButton {
+    background-color: #FFFFFF;
+    color: #192D48;
+    border: 1px solid #A6BCD8;
+    border-radius: 7px;
+    padding: 5px 10px;
+}
+QPushButton:hover { background-color: #E9F0F7; }
+QPushButton:pressed { background-color: #DCEBFA; }
+QPushButton:focus { border-color: #446EA8; }
+QPushButton#view-button-next {
+    font-weight: 600;
+    color: #FFFFFF;
+    background-color: #335F99;
+    border-color: #335F99;
+    padding: 6px 18px;
+}
+QPushButton#view-button-next:hover { background-color: #243E62; }
+QPushButton:disabled, QPushButton#view-button-next:disabled {
+    background-color: #E9F0F7;
+    color: #62728A;
+    border-color: #CCD9EA;
+}
+QLineEdit {
+    background-color: #FFFFFF;
+    color: #101C2E;
+    border: 1px solid #A6BCD8;
+    border-radius: 6px;
+    padding: 4px;
+    selection-background-color: #335F99;
+    selection-color: #FFFFFF;
+}
+QLineEdit:focus { border-color: #335F99; }
+QAbstractItemView {
+    selection-background-color: #DCEBFA;
+    selection-color: #101C2E;
+}
+QProgressBar {
+    background-color: #E9F0F7;
+    color: #101C2E;
+    border: 1px solid #A6BCD8;
+    border-radius: 6px;
+    text-align: center;
+}
+QProgressBar::chunk {
+    border-radius: 5px;
+    background-color: #91B8EA;
+}

@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Nautical
+GenericName=Nautical Workspace
+Comment=Launch Nautical OS interface
+TryExec=/usr/bin/nautical-ui
+Exec=/usr/bin/nautical-launch-ui
+Icon=nautical-os
+Terminal=false
+Categories=System;Utility;
+Keywords=nautical;assistant;workspace;

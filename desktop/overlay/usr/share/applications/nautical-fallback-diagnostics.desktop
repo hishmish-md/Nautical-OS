@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Nautical Fallback Diagnostics
+GenericName=Desktop & GPU Diagnostics
+Comment=Inspect Wayland, X11, GPU, and PipeWire health in a terminal
+Exec=/usr/bin/nautical-fallback-diagnostics
+Icon=nautical-star
+Terminal=false
+Categories=System;Monitor;Utility;
+Keywords=diagnostics;gpu;wayland;x11;fallback;nautical;

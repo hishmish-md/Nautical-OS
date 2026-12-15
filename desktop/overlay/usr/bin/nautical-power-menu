@@ -1,0 +1,58 @@
+#!/usr/bin/env sh
+# Nautical OS — Keyboard-driven session & power menu (Fuzzel on Wayland, Rofi on X11 fallback)
+
+set -eu
+
+OPTIONS=$(cat <<'EOF'
+󰌾  Lock Screen
+󰖔  Toggle Light / Twilight Theme
+󰒲  Suspend
+󰍃  Log Out
+󰜉  Restart
+⏻  Power Off
+EOF
+)
+
+if [ -n "${WAYLAND_DISPLAY:-}" ] && command -v fuzzel >/dev/null 2>&1; then
+    CHOICE="$(printf '%s\n' "$OPTIONS" | fuzzel --dmenu --prompt='✦ Power: ' --width=34 --lines=6)" || exit 0
+elif [ -n "${DISPLAY:-}" ] && command -v rofi >/dev/null 2>&1; then
+    RASI="${XDG_CONFIG_HOME:-$HOME/.config}/nautical/generated/rofi-theme.rasi"
+    if [ -f "$RASI" ]; then
+        CHOICE="$(printf '%s\n' "$OPTIONS" | rofi -dmenu -i -p 'Power' -theme "$RASI")" || exit 0
+    else
+        CHOICE="$(printf '%s\n' "$OPTIONS" | rofi -dmenu -i -p 'Power')" || exit 0
+    fi
+else
+    exit 0
+fi
+
+case "$CHOICE" in
+    *"Lock Screen"*)
+        if [ -n "${WAYLAND_DISPLAY:-}" ] && command -v hyprlock >/dev/null 2>&1; then
+            exec hyprlock
+        elif [ -n "${DISPLAY:-}" ] && command -v i3lock >/dev/null 2>&1; then
+            exec i3lock -c 0E1F3A
+        else
+            exec loginctl lock-session
+        fi
+        ;;
+    *"Toggle Light / Twilight"*)
+        exec nautical-theme toggle
+        ;;
+    *"Suspend"*)
+        exec systemctl suspend
+        ;;
+    *"Log Out"*)
+        if [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ] && command -v hyprctl >/dev/null 2>&1; then
+            exec hyprctl dispatch exit
+        elif command -v openbox >/dev/null 2>&1; then
+            exec openbox --exit
+        fi
+        ;;
+    *"Restart"*)
+        exec systemctl reboot
+        ;;
+    *"Power Off"*)
+        exec systemctl poweroff
+        ;;
+esac

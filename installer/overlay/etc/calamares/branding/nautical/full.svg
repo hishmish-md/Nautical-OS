@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 440 160" width="440" height="160">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#091422"/>
+      <stop offset=".70" stop-color="#627FA8"/>
+      <stop offset=".71" stop-color="#243E62"/>
+      <stop offset="1" stop-color="#0E1C30"/>
+    </linearGradient>
+  </defs>
+  <rect width="440" height="160" rx="12" fill="url(#sky)"/>
+  <path d="M118 113a102 94 0 0 1 204 0" fill="none" stroke="#FFFFFF" stroke-opacity=".45" stroke-dasharray="2 5"/>
+  <g fill="#FFFFFF">
+    <circle cx="330.0" cy="104.0" r="2.2"/>
+    <circle cx="325.5" cy="83.7" r="1.3"/>
+    <circle cx="312.5" cy="65.1" r="2.2"/>
+    <circle cx="292.0" cy="49.6" r="1.3"/>
+    <circle cx="265.7" cy="38.5" r="2.2"/>
+    <circle cx="235.7" cy="32.7" r="1.3"/>
+    <circle cx="204.3" cy="32.7" r="2.2"/>
+    <circle cx="174.3" cy="38.5" r="1.3"/>
+    <circle cx="148.0" cy="49.6" r="2.2"/>
+    <circle cx="127.5" cy="65.1" r="1.3"/>
+    <circle cx="114.5" cy="83.7" r="2.2"/>
+    <circle cx="110.0" cy="104.0" r="1.3"/>
+  </g>
+  <g fill="#F1F6FF" stroke="#DCEBFA" stroke-width="1.4">
+    <path d="M220 28l7 33 24-13-15 20 32 6-32 6 15 20-24-13-7 23-7-23-24 13 15-20-32-6 32-6-15-20 24 13Z"/>
+  </g>
+  <g fill="none" stroke="#FFFFFF" stroke-width="1.5">
+    <path d="M0 113H440"/>
+    <path d="M0 116Q62 126 119 116T227 115T336 116T440 116" opacity="0.85"/>
+    <path d="M0 119Q62 130 119 119T227 118T336 119T440 119" opacity="0.42"/>
+    <path d="M0 122Q62 134 119 122T227 121T336 122T440 122" opacity="0.28"/>
+    <path d="M0 125Q62 138 119 125T227 124T336 125T440 125" opacity="0.21"/>
+    <path d="M0 128Q62 142 119 128T227 127T336 128T440 128" opacity="0.17"/>
+    <path d="M0 131Q62 146 119 131T227 130T336 131T440 131" opacity="0.14"/>
+    <path d="M0 134Q62 150 119 134T227 133T336 134T440 134" opacity="0.12"/>
+    <path d="M0 137Q62 154 119 137T227 136T336 137T440 137" opacity="0.11"/>
+    <path d="M0 140Q62 158 119 140T227 139T336 140T440 140" opacity="0.09"/>
+    <path d="M0 143Q62 162 119 143T227 142T336 143T440 143" opacity="0.08"/>
+    <path d="M0 146Q62 166 119 146T227 145T336 146T440 146" opacity="0.08"/>
+  </g>
+</svg>

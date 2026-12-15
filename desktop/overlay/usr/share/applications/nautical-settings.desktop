@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Nautical Settings
+GenericName=Control Center
+Comment=Configure Nautical OS appearance, motion, displays, audio, devices, and shortcuts
+Exec=/usr/bin/nautical-settings
+Icon=nautical-settings
+Terminal=false
+Categories=Settings;System;DesktopSettings;
+Keywords=settings;control center;theme;animations;transparency;reduced motion;display;audio;bluetooth;printers;nautical;
+StartupWMClass=org.nautical.Settings

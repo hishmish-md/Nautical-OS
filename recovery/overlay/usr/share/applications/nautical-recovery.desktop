@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Nautical Recovery
+GenericName=Backup and Snapshot Recovery
+Comment=Offline Snapper snapshot, safe rsync backup, and non-destructive restore toolkit for Arch Linux
+Exec=nautical-recovery --gui
+Icon=nautical-recovery
+Terminal=false
+Categories=System;Utility;Archiving;
+Keywords=backup;recovery;snapper;btrfs;rsync;snapshot;arch;lts;
+StartupNotify=true
+StartupWMClass=org.nautical.recovery

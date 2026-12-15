@@ -1,0 +1,3 @@
+Nautical keeps distribution defaults under /usr/share/nautical and system policy
+under /etc/nautical. Session preferences belong under ~/.config/nautical.
+Use nautical-handbook for offline guidance.

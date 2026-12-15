@@ -1,0 +1,7 @@
+---
+type: job
+name: nauticalconfigure
+interface: python
+script: main.py
+noconfig: true
+weight: 8

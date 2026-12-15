@@ -1,0 +1,97 @@
+#!/usr/bin/env sh
+# Nautical OS — Offline User Handbook launcher
+# Opens the local HTML handbook via xdg-open without network access.
+
+set -eu
+
+HANDBOOK_DIR="${NAUTICAL_HANDBOOK_DIR:-/usr/share/nautical/handbook}"
+PAGE="index.html"
+ANCHOR=""
+PRINT_ONLY=0
+
+usage() {
+    cat <<'EOF'
+Usage: nautical-handbook [OPTIONS]
+
+Open the offline Nautical OS User Handbook in your default browser via xdg-open.
+
+Options:
+  --hotkeys         Open the printable one-page hotkey reference
+  --page <name>     Open a specific chapter (install, desktop, packages-containers,
+                    recovery, assistant, troubleshooting, hotkeys, index)
+  --section <id>    Jump to a section anchor on the selected page
+  --print-path      Print the resolved local file path and exit
+  -h, --help        Show this help message
+EOF
+}
+
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --hotkeys)
+            PAGE="hotkeys.html"
+            shift
+            ;;
+        --page)
+            if [ "$#" -lt 2 ]; then
+                printf 'nautical-handbook: --page requires an argument.\n' >&2
+                exit 2
+            fi
+            case "$2" in
+                *.html) PAGE="$2" ;;
+                *) PAGE="$2.html" ;;
+            esac
+            shift 2
+            ;;
+        --section)
+            if [ "$#" -lt 2 ]; then
+                printf 'nautical-handbook: --section requires an argument.\n' >&2
+                exit 2
+            fi
+            ANCHOR="$2"
+            shift 2
+            ;;
+        --print-path)
+            PRINT_ONLY=1
+            shift
+            ;;
+        -h|--help)
+            usage
+            exit 0
+            ;;
+        *)
+            printf 'nautical-handbook: unknown option: %s\n' "$1" >&2
+            usage >&2
+            exit 2
+            ;;
+    esac
+done
+
+case "$PAGE" in
+    */*|*..*)
+        printf 'nautical-handbook: invalid page name: %s\n' "$PAGE" >&2
+        exit 2
+        ;;
+esac
+
+TARGET_FILE="$HANDBOOK_DIR/$PAGE"
+
+if [ ! -f "$TARGET_FILE" ]; then
+    printf 'nautical-handbook: handbook file not found: %s\n' "$TARGET_FILE" >&2
+    exit 1
+fi
+
+if [ "$PRINT_ONLY" -eq 1 ]; then
+    printf '%s\n' "$TARGET_FILE"
+    exit 0
+fi
+
+if ! command -v xdg-open >/dev/null 2>&1; then
+    printf 'nautical-handbook: xdg-open not found. Open locally: file://%s\n' "$TARGET_FILE" >&2
+    exit 1
+fi
+
+if [ -n "$ANCHOR" ]; then
+    exec xdg-open "file://$TARGET_FILE#$ANCHOR"
+fi
+
+exec xdg-open "$TARGET_FILE"

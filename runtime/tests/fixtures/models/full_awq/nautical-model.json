@@ -1,0 +1,7 @@
+{
+  "profile": "full",
+  "display_name": "Qwen2.5-7B-Instruct-AWQ",
+  "base_model": "Qwen/Qwen2.5-7B-Instruct-AWQ",
+  "fine_tuned": false,
+  "source": "upstream"
+}

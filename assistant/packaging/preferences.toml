@@ -1,0 +1,13 @@
+# User preferences at ~/.config/nautical/assistant/preferences.toml
+# URL must be a loopback HTTP endpoint. The alias is independent of model size.
+endpoint = "http://127.0.0.1:8787/v1"
+model = "nautical"
+personality = "professional"
+memory = true
+retrieval = true
+timeout_seconds = 60
+max_tools = 5
+
+# For a general chat model that has not learned the Nautical decision schema.
+# Enables plain text responses; no agent operations are available in this mode.
+chat_only = false

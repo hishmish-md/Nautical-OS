@@ -1,0 +1,496 @@
+#!/usr/bin/env python3
+"""Nautical OS Control Center (GTK4 via python-gobject).
+
+User-space, offline, accessible settings center for Nautical visual preferences,
+themes, animations, transparency, reduced motion, devices, Nautical services,
+and searchable hotkeys cheatsheet. Never requires root privileges.
+"""
+
+from __future__ import annotations
+
+import shutil
+import sys
+from pathlib import Path
+
+LIB_DIR = Path("/usr/share/nautical/lib")
+if str(LIB_DIR) not in sys.path:
+    sys.path.insert(0, str(LIB_DIR))
+
+import settings_backend as backend  # noqa: E402
+
+try:
+    import gi
+
+    gi.require_version("Gtk", "4.0")
+    from gi.repository import Gdk, Gio, Gtk
+except ImportError as exc:  # pragma: no cover - runtime on Arch Linux with gtk4 + python-gobject
+    print(
+        f"nautical-settings: GTK4 / python-gobject is required ({exc}).",
+        file=sys.stderr,
+    )
+    raise SystemExit(1)
+
+
+LIGHT_CSS = """
+window {
+    background-color: #F2F7FD;
+    color: #0F172A;
+}
+.nautical-sidebar {
+    background-color: #E6F0FA;
+    border-right: 1px solid #CBD5E1;
+}
+.nautical-card {
+    background-color: #F8FBFF;
+    border: 1px solid #BFDBFE;
+    border-radius: 12px;
+    padding: 14px 16px;
+}
+.nautical-title {
+    font-size: 20px;
+    font-weight: 700;
+}
+.nautical-section {
+    font-size: 13px;
+    font-weight: 700;
+    color: #1D4ED8;
+}
+.nautical-muted {
+    color: #475569;
+    font-size: 12px;
+}
+.nautical-keycap {
+    background-color: #DBEAFE;
+    color: #1E3A8A;
+    border-radius: 6px;
+    padding: 3px 8px;
+    font-family: "JetBrainsMono Nerd Font", monospace;
+    font-size: 12px;
+    font-weight: 600;
+}
+"""
+
+TWILIGHT_CSS = """
+window {
+    background-color: #071120;
+    color: #E6F1FC;
+}
+.nautical-sidebar {
+    background-color: #0C1B33;
+    border-right: 1px solid #1E3352;
+}
+.nautical-card {
+    background-color: #0E1F3A;
+    border: 1px solid #254E80;
+    border-radius: 12px;
+    padding: 14px 16px;
+}
+.nautical-title {
+    font-size: 20px;
+    font-weight: 700;
+}
+.nautical-section {
+    font-size: 13px;
+    font-weight: 700;
+    color: #38BDF8;
+}
+.nautical-muted {
+    color: #94AFCB;
+    font-size: 12px;
+}
+.nautical-keycap {
+    background-color: #16355B;
+    color: #BAE6FD;
+    border-radius: 6px;
+    padding: 3px 8px;
+    font-family: "JetBrainsMono Nerd Font", monospace;
+    font-size: 12px;
+    font-weight: 600;
+}
+"""
+
+
+class NauticalSettingsWindow(Gtk.ApplicationWindow):
+    def __init__(self, app: Gtk.Application) -> None:
+        super().__init__(application=app, title="Nautical Control Center")
+        self.set_default_size(920, 640)
+        self.set_size_request(760, 520)
+
+        self._css_provider = Gtk.CssProvider()
+        Gtk.StyleContext.add_provider_for_display(
+            Gdk.Display.get_default(),
+            self._css_provider,
+            Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION,
+        )
+
+        self._visual = backend.load_visual_settings()
+        self._active_theme = backend.read_active_theme()
+        self._updating_controls = False
+
+        # Keyboard shortcut: Escape closes window
+        key_ctrl = Gtk.EventControllerKey()
+        key_ctrl.connect("key-pressed", self._on_key_pressed)
+        self.add_controller(key_ctrl)
+
+        self._apply_window_css()
+        self._build_ui()
+
+    def _on_key_pressed(self, _ctrl, keyval: int, _keycode: int, _state) -> bool:
+        if keyval == Gdk.KEY_Escape:
+            self.close()
+            return True
+        return False
+
+    def _apply_window_css(self) -> None:
+        css = TWILIGHT_CSS if self._active_theme == "twilight" else LIGHT_CSS
+        self._css_provider.load_from_data(css.encode("utf-8"))
+
+    def _build_ui(self) -> None:
+        header = Gtk.HeaderBar()
+        title_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        icon = Gtk.Image.new_from_icon_name("nautical-settings")
+        icon.set_pixel_size(20)
+        title_lbl = Gtk.Label(label="Nautical Control Center")
+        title_lbl.add_css_class("heading")
+        title_box.append(icon)
+        title_box.append(title_lbl)
+        header.set_title_widget(title_box)
+        self.set_titlebar(header)
+
+        root = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
+        self.set_child(root)
+
+        stack = Gtk.Stack()
+        stack.set_transition_type(
+            Gtk.StackTransitionType.NONE
+            if self._visual.reduced_motion
+            else Gtk.StackTransitionType.CROSSFADE
+        )
+        stack.set_hexpand(True)
+        stack.set_vexpand(True)
+        self._stack = stack
+
+        sidebar = Gtk.StackSidebar()
+        sidebar.set_stack(stack)
+        sidebar.set_size_request(220, -1)
+        sidebar.add_css_class("nautical-sidebar")
+        root.append(sidebar)
+        root.append(stack)
+
+        stack.add_titled(self._build_appearance_page(), "appearance", "Appearance & Motion")
+        stack.add_titled(self._build_devices_page(), "devices", "Displays, Audio & Devices")
+        stack.add_titled(self._build_nautical_page(), "nautical", "Nautical & Support")
+        stack.add_titled(self._build_hotkeys_page(), "hotkeys", "Hotkeys Cheatsheet")
+
+    def _make_scrolled_page(self, heading: str, subtitle: str) -> tuple[Gtk.ScrolledWindow, Gtk.Box]:
+        scrolled = Gtk.ScrolledWindow()
+        scrolled.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        scrolled.set_hexpand(True)
+        scrolled.set_vexpand(True)
+
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+        box.set_margin_top(20)
+        box.set_margin_bottom(24)
+        box.set_margin_start(24)
+        box.set_margin_end(24)
+
+        title = Gtk.Label(label=heading, xalign=0)
+        title.add_css_class("nautical-title")
+        desc = Gtk.Label(label=subtitle, xalign=0)
+        desc.set_wrap(True)
+        desc.add_css_class("nautical-muted")
+
+        box.append(title)
+        box.append(desc)
+        scrolled.set_child(box)
+        return scrolled, box
+
+    def _make_card(self, section_label: str) -> Gtk.Box:
+        card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        card.add_css_class("nautical-card")
+        lbl = Gtk.Label(label=section_label, xalign=0)
+        lbl.add_css_class("nautical-section")
+        card.append(lbl)
+        return card
+
+    def _make_switch_row(
+        self,
+        title: str,
+        subtitle: str,
+        initial: bool,
+        on_changed,
+    ) -> tuple[Gtk.Box, Gtk.Switch]:
+        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        text_col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        text_col.set_hexpand(True)
+
+        t_lbl = Gtk.Label(label=title, xalign=0)
+        t_lbl.set_markup(f"<b>{title}</b>")
+        s_lbl = Gtk.Label(label=subtitle, xalign=0)
+        s_lbl.set_wrap(True)
+        s_lbl.add_css_class("nautical-muted")
+        text_col.append(t_lbl)
+        text_col.append(s_lbl)
+
+        switch = Gtk.Switch()
+        switch.set_valign(Gtk.Align.CENTER)
+        switch.set_active(initial)
+        switch.update_property(
+            [Gtk.AccessibleProperty.LABEL],
+            [title],
+        )
+        switch.connect("notify::active", on_changed)
+
+        row.append(text_col)
+        row.append(switch)
+        return row, switch
+
+    def _make_action_row(self, tool: backend.ToolAction) -> Gtk.Box:
+        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        text_col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        text_col.set_hexpand(True)
+
+        t_lbl = Gtk.Label(xalign=0)
+        t_lbl.set_markup(f"<b>{tool.title}</b>")
+        s_lbl = Gtk.Label(label=tool.subtitle, xalign=0)
+        s_lbl.set_wrap(True)
+        s_lbl.add_css_class("nautical-muted")
+        text_col.append(t_lbl)
+        text_col.append(s_lbl)
+
+        btn = Gtk.Button(label="Open" if tool.available else "Unavailable")
+        btn.set_valign(Gtk.Align.CENTER)
+        btn.set_sensitive(tool.available)
+        if tool.available:
+            btn.add_css_class("suggested-action")
+            btn.connect("clicked", lambda _b, cmd=tool.command: backend.launch_detached(cmd))
+
+        row.append(text_col)
+        row.append(btn)
+        return row
+
+    def _build_appearance_page(self) -> Gtk.Widget:
+        scrolled, page = self._make_scrolled_page(
+            "Appearance & Motion",
+            "Personalize Nautical themes, frosted glass transparency, and accessibility motion preferences. Changes apply live without overwriting your custom configs.",
+        )
+
+        # Theme card
+        theme_card = self._make_card("Theme")
+        btn_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+
+        self._light_btn = Gtk.ToggleButton(label="Nautical Light (Frosted Glass)")
+        self._twilight_btn = Gtk.ToggleButton(label="Nautical Twilight (Dark)")
+        self._twilight_btn.set_group(self._light_btn)
+        self._light_btn.set_hexpand(True)
+        self._twilight_btn.set_hexpand(True)
+
+        self._updating_controls = True
+        self._light_btn.set_active(self._active_theme == "light")
+        self._twilight_btn.set_active(self._active_theme == "twilight")
+        self._updating_controls = False
+
+        self._light_btn.connect("toggled", self._on_theme_toggled, "light")
+        self._twilight_btn.connect("toggled", self._on_theme_toggled, "twilight")
+
+        btn_row.append(self._light_btn)
+        btn_row.append(self._twilight_btn)
+        theme_card.append(btn_row)
+        page.append(theme_card)
+
+        # Visual & Motion card
+        visual_card = self._make_card("Visual Effects & Accessibility")
+
+        anim_row, self._anim_switch = self._make_switch_row(
+            "Window & Workspace Animations",
+            "Smooth maritime bezier animations in Hyprland and Waybar transitions.",
+            self._visual.animations,
+            self._on_visual_toggled,
+        )
+        trans_row, self._trans_switch = self._make_switch_row(
+            "Transparency & Frosted Glass",
+            "Enable translucent surfaces and background blur in Hyprland, Waybar, SwayNC, Kitty, and Fuzzel.",
+            self._visual.transparency,
+            self._on_visual_toggled,
+        )
+        motion_row, self._motion_switch = self._make_switch_row(
+            "Reduced Motion",
+            "Accessibility mode: disables compositor animations and UI transitions immediately.",
+            self._visual.reduced_motion,
+            self._on_visual_toggled,
+        )
+
+        visual_card.append(anim_row)
+        visual_card.append(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL))
+        visual_card.append(trans_row)
+        visual_card.append(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL))
+        visual_card.append(motion_row)
+        page.append(visual_card)
+
+        self._status_label = Gtk.Label(
+            label=f"Active theme: {self._active_theme.capitalize()} — Settings stored in ~/.config/nautical/desktop-settings.toml",
+            xalign=0,
+        )
+        self._status_label.add_css_class("nautical-muted")
+        page.append(self._status_label)
+
+        return scrolled
+
+    def _on_theme_toggled(self, button: Gtk.ToggleButton, theme_name: str) -> None:
+        if self._updating_controls or not button.get_active():
+            return
+        self._active_theme = theme_name
+        backend.apply_theme_command(theme_name)
+        self._apply_window_css()
+        self._status_label.set_text(f"Switched theme to Nautical {theme_name.capitalize()}.")
+
+    def _on_visual_toggled(self, _switch: Gtk.Switch, _param) -> None:
+        if self._updating_controls:
+            return
+        self._visual = backend.VisualSettings(
+            animations=self._anim_switch.get_active(),
+            transparency=self._trans_switch.get_active(),
+            reduced_motion=self._motion_switch.get_active(),
+        )
+        backend.save_visual_settings(self._visual)
+        backend.apply_theme_command("apply")
+        self._stack.set_transition_type(
+            Gtk.StackTransitionType.NONE
+            if self._visual.reduced_motion
+            else Gtk.StackTransitionType.CROSSFADE
+        )
+        self._status_label.set_text("Applied visual preferences to Hyprland and Waybar.")
+
+    def _build_devices_page(self) -> Gtk.Widget:
+        scrolled, page = self._make_scrolled_page(
+            "Displays, Audio & Connectivity",
+            "Launch installed system configuration tools for displays, PipeWire audio, networks, Bluetooth, and printers.",
+        )
+
+        tools = backend.discover_tools()
+        dev_card = self._make_card("Displays & Audio")
+        for idx, tool in enumerate([t for t in tools if t.category == "devices"]):
+            if idx > 0:
+                dev_card.append(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL))
+            dev_card.append(self._make_action_row(tool))
+        page.append(dev_card)
+
+        conn_card = self._make_card("Network, Bluetooth & Printers")
+        for idx, tool in enumerate([t for t in tools if t.category == "connectivity"]):
+            if idx > 0:
+                conn_card.append(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL))
+            conn_card.append(self._make_action_row(tool))
+        page.append(conn_card)
+
+        # Session & default apps summary
+        summary = backend.get_session_summary()
+        session_card = self._make_card("Session & Default Apps")
+        info_text = (
+            f"Session: {summary['desktop']} ({summary['session_type']})\n"
+            f"File Manager: {summary['file_manager']}   •   Browser: {summary['browser']}\n"
+            f"Lock Screen: {summary['lock_screen']}   •   Notifications: {summary['notifications']}"
+        )
+        info_lbl = Gtk.Label(label=info_text, xalign=0)
+        info_lbl.set_wrap(True)
+        info_lbl.add_css_class("nautical-muted")
+        session_card.append(info_lbl)
+        page.append(session_card)
+
+        return scrolled
+
+    def _build_nautical_page(self) -> Gtk.Widget:
+        scrolled, page = self._make_scrolled_page(
+            "Nautical Services & Support",
+            "Quick access to Nautical Assistant settings, offline documentation, system recovery, and diagnostics when installed.",
+        )
+
+        tools = [t for t in backend.discover_tools() if t.category == "nautical"]
+        card = self._make_card("Nautical Tools")
+        for idx, tool in enumerate(tools):
+            if idx > 0:
+                card.append(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL))
+            card.append(self._make_action_row(tool))
+        page.append(card)
+
+        return scrolled
+
+    def _build_hotkeys_page(self) -> Gtk.Widget:
+        scrolled, page = self._make_scrolled_page(
+            "Hotkeys Cheatsheet",
+            "Search keyboard shortcuts or open the quick overlay anytime with SUPER + / or SUPER + F1.",
+        )
+
+        top_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        search = Gtk.SearchEntry()
+        search.set_placeholder_text("Filter shortcuts by key, category, or action...")
+        search.set_hexpand(True)
+        top_bar.append(search)
+
+        overlay_btn = Gtk.Button(label="Open Quick Overlay")
+        overlay_exe = shutil.which("nautical-shortcuts")
+        overlay_btn.set_sensitive(bool(overlay_exe))
+        if overlay_exe:
+            overlay_btn.connect("clicked", lambda _b: backend.launch_detached((overlay_exe,)))
+        top_bar.append(overlay_btn)
+        page.append(top_bar)
+
+        list_card = self._make_card("Keyboard Shortcuts")
+        self._shortcut_rows: list[tuple[str, Gtk.Box]] = []
+        shortcuts = backend.load_shortcuts()
+
+        for item in shortcuts:
+            cat = str(item.get("category", "General"))
+            keys = str(item.get("keys", ""))
+            desc = str(item.get("description", ""))
+
+            row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+            key_lbl = Gtk.Label(label=keys, xalign=0)
+            key_lbl.add_css_class("nautical-keycap")
+            key_lbl.set_size_request(190, -1)
+
+            desc_col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
+            desc_col.set_hexpand(True)
+            d_lbl = Gtk.Label(label=desc, xalign=0)
+            d_lbl.set_wrap(True)
+            c_lbl = Gtk.Label(label=cat, xalign=0)
+            c_lbl.add_css_class("nautical-muted")
+            desc_col.append(d_lbl)
+            desc_col.append(c_lbl)
+
+            row.append(key_lbl)
+            row.append(desc_col)
+            list_card.append(row)
+            self._shortcut_rows.append((f"{cat} {keys} {desc}".lower(), row))
+
+        def on_search_changed(entry: Gtk.SearchEntry) -> None:
+            needle = entry.get_text().strip().lower()
+            for hay, widget in self._shortcut_rows:
+                widget.set_visible(not needle or needle in hay)
+
+        search.connect("search-changed", on_search_changed)
+        page.append(list_card)
+
+        return scrolled
+
+
+class NauticalSettingsApp(Gtk.Application):
+    def __init__(self) -> None:
+        super().__init__(
+            application_id="org.nautical.Settings",
+            flags=Gio.ApplicationFlags.FLAGS_NONE,
+        )
+
+    def do_activate(self) -> None:
+        win = self.props.active_window
+        if not win:
+            win = NauticalSettingsWindow(self)
+        win.present()
+
+
+def main(argv: list[str] | None = None) -> int:
+    app = NauticalSettingsApp()
+    return app.run(sys.argv if argv is None else argv)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

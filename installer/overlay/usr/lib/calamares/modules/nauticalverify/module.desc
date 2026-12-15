@@ -1,0 +1,7 @@
+---
+type: job
+name: nauticalverify
+interface: python
+script: main.py
+noconfig: true
+weight: 6

@@ -1,0 +1,21 @@
+# Maintainer: Example Maintainer <maintainer@example.org>
+pkgname=nautical-example
+pkgver=1.2.3
+pkgrel=1
+pkgdesc="Example offline-safe package fixture for unit tests"
+arch=('x86_64')
+url="https://example.org/nautical-example"
+license=('MIT')
+depends=('glibc')
+source=("$pkgname-$pkgver.tar.gz::https://example.org/releases/$pkgname-$pkgver.tar.gz")
+sha256sums=('e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855')
+
+build() {
+  cd "$srcdir/$pkgname-$pkgver"
+  make
+}
+
+package() {
+  cd "$srcdir/$pkgname-$pkgver"
+  make DESTDIR="$pkgdir" install
+}

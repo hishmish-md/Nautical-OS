@@ -1,0 +1,19 @@
+/* nautical-managed: true */
+/* Default pre-seeded Light Waybar palette */
+
+@define-color nautical_bg #F2F7FD;
+@define-color nautical_surface rgba(248, 251, 255, 0.78);
+@define-color nautical_surface_solid #F8FBFF;
+@define-color nautical_surface_hover rgba(234, 243, 252, 0.90);
+@define-color nautical_surface_active rgba(216, 234, 252, 0.94);
+@define-color nautical_fg #0F172A;
+@define-color nautical_fg_muted #475569;
+@define-color nautical_accent #2563EB;
+@define-color nautical_accent_hover #1D4ED8;
+@define-color nautical_accent_soft rgba(219, 234, 254, 0.82);
+@define-color nautical_accent_fg #FFFFFF;
+@define-color nautical_border rgba(147, 197, 253, 0.42);
+@define-color nautical_shadow rgba(15, 23, 42, 0.16);
+@define-color nautical_success #0D9488;
+@define-color nautical_warning #D97706;
+@define-color nautical_danger #DC2626;

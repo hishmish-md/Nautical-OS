@@ -1,0 +1,137 @@
+#!/usr/bin/python -I
+"""The single privileged, argument-free launcher on the live desktop."""
+import fcntl
+import html
+import json
+import os
+import pwd
+import re
+import shlex
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+import yaml
+
+sys.path.insert(0, "/usr/lib/nautical-installer")
+from disk_guard import (GIB, MINIMUM_GIB, SESSION_BASE, InstallError, candidates,
+                        check, check_firmware, output)
+from media import MEDIA, SYSTEM, describe, profile_item
+
+
+def clean_environment():
+    display = os.environ.get("DISPLAY", ":0")
+    check(re.fullmatch(r":[0-9]{1,3}(?:\.[0-9]+)?", display), "A local X11 display is required.")
+    authority = Path(os.environ.get("XAUTHORITY") or "/home/live/.Xauthority")
+    os.environ.clear()
+    os.environ.update(PATH="/usr/bin", HOME="/root", USER="root", LOGNAME="root",
+                      DISPLAY=display, LANG="C.UTF-8", QT_QPA_PLATFORM="xcb",
+                      XDG_SESSION_TYPE="x11", QT_X11_NO_MITSHM="1",
+                      GDK_BACKEND="x11", GSK_RENDERER="cairo",
+                      QT_STYLE_OVERRIDE="Fusion", QT_QUICK_BACKEND="software")
+    if authority.exists():
+        live_uid = pwd.getpwnam("live").pw_uid
+        path = authority.resolve()
+        check(path.is_file() and path.stat().st_uid == live_uid and
+              (path.is_relative_to("/home/live") or path.is_relative_to(f"/run/user/{live_uid}")),
+              "Unexpected X11 authentication file. Start again from the live desktop.")
+        os.environ["XAUTHORITY"] = str(path)
+    os.chdir("/")
+    os.umask(0o022)
+
+
+def hardware():
+    memory = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / GIB
+    gpus = []
+    try:
+        for line in output("lspci", "-mm").splitlines():
+            fields = shlex.split(line)
+            if len(fields) > 3 and fields[1] in ("VGA compatible controller", "3D controller", "Display controller"):
+                gpus.append(fields[3][:85])
+    except (ValueError, OSError, subprocess.SubprocessError):
+        pass
+    gpu = html.escape(", ".join(gpus) or "Graphics adapter unknown")
+    return f"{memory:.1f} GiB RAM · {gpu}"
+
+
+def configure_choices(disks):
+    chooser = yaml.safe_load(Path("/usr/share/nautical-installer/models.conf").read_text())
+    available = []
+    detected = hardware()
+    for item in chooser["items"]:
+        profile = item["id"]
+        if not any(disk["size"] >= MINIMUM_GIB[profile] * GIB for disk in disks):
+            continue
+        try:
+            describe(MEDIA, profile)
+            item = profile_item(MEDIA, item)
+        except (OSError, ValueError, InstallError) as error:
+            if profile == "none":
+                raise
+            print(f"Skipping unavailable {profile} profile: {error}", file=sys.stderr)
+            continue
+        item["description"] += "<br/><br/>" + detected
+        available.append(item)
+    check(available and available[0]["id"] == "none", "The model chooser is unavailable.")
+    if len(available) == 1:
+        available[0]["description"] += "<br/>No bundled model fits this disk and installation medium."
+    chooser["items"] = available
+    path = Path("/etc/calamares/modules/packagechooser.conf")
+    path.write_text(yaml.safe_dump(chooser, allow_unicode=True, sort_keys=False))
+
+
+def launch():
+    check(os.geteuid() == 0 and len(sys.argv) == 1, "Run nautical-install from the live desktop.")
+    clean_environment()
+    check(Path("/usr/lib/calamares/nautical-disk-guard").read_text().strip() == "dedicated-disk-v2",
+          "This live image is missing Nautical's guarded Calamares package.")
+    check_firmware()
+    check((MEDIA / SYSTEM).is_file(),
+          "This image contains only the live desktop. Use the Desktop or Complete image to install Nautical.")
+    options = output("findmnt", "-n", "-o", "OPTIONS", "--target", str(MEDIA)).split(",")
+    check("ro" in options, "Boot from a read-only Nautical installation image.")
+    SESSION_BASE.mkdir(mode=0o700, exist_ok=True)
+    with (SESSION_BASE / "lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise InstallError("Another installer is already running.") from None
+        with tempfile.TemporaryDirectory(dir=SESSION_BASE) as folder:
+            os.environ["NAUTICAL_INSTALL_SESSION"] = folder
+            os.environ["XDG_RUNTIME_DIR"] = folder
+            disks = list(candidates())
+            check(disks, "No suitable empty disk was found.\n\n"
+                  "Use a separate internal disk with no partition table, filesystem signatures "
+                  "or data at either end. Minimum size is 35 GiB, or 80 GiB with AI.\n\n"
+                  "Disks containing Windows or another system are excluded. No disk was changed.")
+            (Path(folder) / "disks.json").write_text(json.dumps(disks))
+            configure_choices(disks)
+            return subprocess.call(["/usr/bin/calamares"])
+
+
+def show_error(error):
+    print(f"Could not launch Nautical: {error}", file=sys.stderr)
+    if not os.environ.get("DISPLAY"):
+        return
+    # The temporary session directory may already have been released.
+    os.environ.pop("XDG_RUNTIME_DIR", None)
+    if Path("/usr/bin/zenity").is_file():
+        result = subprocess.run(["/usr/bin/zenity", "--error", "--no-markup",
+                                 "--title=Install Nautical", "--width=460",
+                                 "--ok-label=Close", "--text=" + str(error)],
+                                stderr=subprocess.PIPE, text=True)
+        if result.returncode == 0 or (result.returncode == 1 and not result.stderr):
+            return
+    if Path("/usr/bin/xmessage").is_file():
+        subprocess.call(["/usr/bin/xmessage", "-center", "-title", "Install Nautical",
+                         "-buttons", "Close:0", "-default", "Close", "-geometry", "560x200",
+                         str(error)])
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(launch())
+    except Exception as error:
+        show_error(error)
+        sys.exit(1)

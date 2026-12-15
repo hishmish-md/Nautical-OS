@@ -1,0 +1,36 @@
+[package]
+name = "nautical-assistant"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+description = "Nautical local assistant, evidence collection and permission checks"
+publish = false
+
+[[bin]]
+name = "nautical"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1.0"
+clap = { version = "4.5", features = ["derive"] }
+clap_complete = "4.5"
+flate2 = "1"
+getrandom = "0.3"
+libc = "0.2"
+regex = "1.11"
+rusqlite = { version = "0.37", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+toml = "0.8"
+ureq = { version = "2.12", default-features = false, features = ["json"] }
+url = "2.5"
+
+tempfile = "3"
+
+[profile.release]
+strip = true
+lto = "thin"
+codegen-units = 8
+
+[workspace]

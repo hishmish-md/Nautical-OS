@@ -1,0 +1,13 @@
+# Nautical Live Welcome — Arch Linux package requirements
+python
+python-gobject
+python-cairo
+gtk4
+gdk-pixbuf2
+librsvg
+xterm
+thunar
+networkmanager
+nm-connection-editor
+noto-fonts
+ttf-dejavu

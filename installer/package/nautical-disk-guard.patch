@@ -1,0 +1,133 @@
+--- a/src/modules/partition/core/DeviceList.cpp
++++ b/src/modules/partition/core/DeviceList.cpp
+@@ -129,7 +129,24 @@
+         cWarning() << "No KPM backend found.";
+         return {};
+     }
+-    DeviceList devices = backend->scanDevices( /* not includeReadOnly, not includeLoopback */ ScanFlag( 0 ) );
++    // Only hand verified empty disks to KPMcore. It must never enumerate
++    // other disks, their filesystems or the host's volume groups.
++    QProcess guard;
++    guard.start( QStringLiteral( "/usr/lib/nautical-installer/eligible" ), { QStringLiteral( "list" ) } );
++    if ( !guard.waitForFinished( 120000 ) || guard.exitStatus() != QProcess::NormalExit || guard.exitCode() != 0 )
++    {
++        cWarning() << "Nautical disk inspection failed";
++        return {};
++    }
++    DeviceList devices;
++    const auto nodes = guard.readAllStandardOutput().split( '\n' );
++    for ( const auto& node : nodes )
++    {
++        if ( !node.isEmpty() )
++        {
++            devices.append( backend->scanDevice( QString::fromUtf8( node ) ) );
++        }
++    }
+ 
+     /* The list of devices is cleaned up for use:
+      *  - some devices can **never** be used (e.g. floppies, nullptr)
+@@ -175,6 +192,13 @@
+             cDebug() << Logger::SubEntry << "Removing floppy disk" << it;
+             it = removeInAllModes( devices, it );
+         }
++        else if ( writableOnly
++                  && QProcess::execute( QStringLiteral( "/usr/lib/nautical-installer/eligible" ),
++                                        { QStringLiteral( "scan" ), ( *it )->deviceNode() } ) != 0 )
++        {
++            cDebug() << Logger::SubEntry << "Skipping ineligible Nautical target" << it;
++            it = removeInAllModes( devices, it );
++        }
+         else if ( writableOnly && hasRootPartition( *it ) )
+         {
+             cDebug() << Logger::SubEntry << "Removing device with root filesystem (/) on it" << it;
+--- a/src/modules/partition/core/PartitionCoreModule.cpp
++++ b/src/modules/partition/core/PartitionCoreModule.cpp
+@@ -291,9 +291,8 @@
+     cDebug() << Logger::SubEntry << devices.count() << "devices detected.";
+     m_deviceModel->init( devices );
+ 
+-    // The following PartUtils::runOsprober call in turn calls PartUtils::canBeResized,
+-    // which relies on a working DeviceModel.
+-    m_osproberLines = PartUtils::runOsprober( this->deviceModel() );
++    // The other disks may contain Windows or another OS. Never probe them.
++    m_osproberLines.clear();
+ 
+     // We perform a best effort of filling out filesystem UUIDs in m_osproberLines
+     // because we will need them later on in PartitionModel if partition paths
+@@ -346,7 +345,7 @@
+ 
+     m_bootLoaderModel->init( bootLoaderDevices );
+ 
+-    scanForLVMPVs();
++    m_lvmPVs.clear();  // LVM is disabled in Nautical.
+ 
+     //FIXME: this should be removed in favor of
+     //       proper KPM support for EFI
+@@ -665,7 +664,7 @@
+     //   for automount; the second time it restores that old setting.
+     Calamares::job_ptr automountControl( new AutoMountManagementJob( true /* disable automount */ ) );
+     lst << automountControl;
+-    lst << Calamares::job_ptr( new ClearTempMountsJob() );
++    // Do not unmount anything left over from another session.
+ 
+ #ifdef DEBUG_PARTITION_SKIP
+     cWarning() << "Partitioning actions are skipped.";
+@@ -776,7 +775,7 @@
+     updateIsDirty();
+     m_bootLoaderModel->update();
+ 
+-    scanForLVMPVs();
++    m_lvmPVs.clear();  // LVM is disabled in Nautical.
+ 
+     //FIXME: this should be removed in favor of
+     //       proper KPM support for EFI
+--- a/src/modules/partition/jobs/ClearMountsJob.cpp
++++ b/src/modules/partition/jobs/ClearMountsJob.cpp
+@@ -384,34 +384,26 @@
+ QString
+ ClearMountsJob::prettyName() const
+ {
+-    return tr( "Clear mounts for partitioning operations on %1", "@title" ).arg( m_deviceNode );
++    return tr( "Verify the identity and empty state of %1", "@title" ).arg( m_deviceNode );
+ }
+ 
+ QString
+ ClearMountsJob::prettyStatusMessage() const
+ {
+-    return tr( "Clearing mounts for partitioning operations on %1…", "@status" ).arg( m_deviceNode );
++    return tr( "Verifying the identity and empty state of %1…", "@status" ).arg( m_deviceNode );
+ }
+ 
+ Calamares::JobResult
+ ClearMountsJob::exec()
+ {
+-    const QString deviceName = m_deviceNode.split( '/' ).last();
+-    Calamares::Partition::Syncer s;
+-    QList< MessageAndPath > goodNews;
+-
+-    apply( getCryptoDevices( m_mapperExceptions ), tryCryptoClose, goodNews );
+-    apply( getLVMVolumes(), tryUmount, goodNews );
+-    apply( getPVGroups( deviceName ), tryVGDisable, goodNews );
+-
+-    apply( getCryptoDevices( m_mapperExceptions ), tryCryptoClose, goodNews );
+-    apply( getPartitionsForDevice( deviceName ), tryUmount, goodNews );
+-    apply( getSwapsForDevice( m_deviceNode ), tryClearSwap, goodNews );
+-
+-    Calamares::JobResult ok = Calamares::JobResult::ok();
+-    ok.setMessage( tr( "Cleared all mounts for %1" ).arg( m_deviceNode ) );
+-    ok.setDetails( stringify( goodNews ).join( "\n" ) );
+-    cDebug() << "ClearMountsJob finished. Here's what was done:" << Logger::DebugListT< MessageAndPath >( goodNews );
+-
+-    return ok;
+-}
++    // A Nautical target must still be the very same empty disk. Do not
++    // deactivate unrelated logical volumes, swaps, or encrypted mappings.
++    if ( QProcess::execute( QStringLiteral( "/usr/lib/nautical-installer/eligible" ),
++                            { QStringLiteral( "confirm" ), m_deviceNode } ) != 0 )
++    {
++        return Calamares::JobResult::error(
++            tr( "The installation disk is no longer safe to use." ),
++            tr( "No changes were made to %1. Restart the installer with a dedicated empty drive." ).arg( m_deviceNode ) );
++    }
++    return Calamares::JobResult::ok();
++}

@@ -1,0 +1,14 @@
+[SddmGreeterTheme]
+Name=Nautical
+Description=Nautical OS frosted glass SDDM greeter with full keyboard session and power controls
+Author=Nautical OS Desktop Engineering
+Copyright=(c) Nautical OS Contributors
+License=MIT
+Type=sddm-theme
+Version=1.0
+Website=
+Screenshot=
+MainScript=Main.qml
+ConfigFile=theme.conf
+TranslationsDirectory=
+QtVersion=6

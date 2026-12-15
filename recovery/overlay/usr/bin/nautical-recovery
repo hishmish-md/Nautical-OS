@@ -1,0 +1,74 @@
+#!/usr/bin/env python3
+"""Nautical Recovery unified launcher (GTK4 GUI + Console Helper).
+
+Usage:
+  nautical-recovery               Launch GTK4 interface (Wayland/Hyprland)
+  nautical-recovery --gui         Explicitly launch GTK4 interface
+  nautical-recovery status        Run read-only system probe in terminal
+  nautical-recovery snapshots ... Inspect or create Snapper root snapshots
+  nautical-recovery backup ...    Safe local rsync backup (dry-run by default)
+  nautical-recovery restore ...   Read-only browse & non-destructive restore
+  nautical-recovery checklist     Print Arch Btrfs/ESP/LTS recovery checklist
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+import os
+import sys
+
+
+def _bootstrap_import_path() -> None:
+    """Locate the nautical_recovery package in /usr/lib or relative to this script."""
+    script_dir = Path(__file__).resolve().parent
+    candidates = [
+        script_dir.parent / "lib" / "nautical-recovery",
+        Path("/usr/lib/nautical-recovery"),
+    ]
+    for candidate in candidates:
+        if (candidate / "nautical_recovery").is_dir():
+            c_str = str(candidate)
+            if c_str not in sys.path:
+                sys.path.insert(0, c_str)
+            break
+
+
+def main(argv: list[str] | None = None) -> int:
+    _bootstrap_import_path()
+    args = list(sys.argv[1:] if argv is None else argv)
+
+    # Explicit CLI flag or any subcommand / help / version -> console helper
+    if args and args[0] == "--cli":
+        from nautical_recovery.cli import run_cli
+
+        return run_cli(args[1:])
+
+    if args and args[0] != "--gui":
+        from nautical_recovery.cli import run_cli
+
+        return run_cli(args)
+
+    # Launch GTK4 GUI
+    has_display = bool(os.environ.get("WAYLAND_DISPLAY") or os.environ.get("DISPLAY"))
+    if not has_display and not (args and args[0] == "--gui"):
+        from nautical_recovery.cli import run_cli
+
+        print(
+            "No graphical display detected (WAYLAND_DISPLAY/DISPLAY unset); "
+            "showing Nautical Recovery CLI help.",
+            file=sys.stderr,
+        )
+        return run_cli(["--help"])
+
+    from nautical_recovery.gui import GtkUnavailableError, launch_gui
+
+    try:
+        return launch_gui([sys.argv[0]])
+    except GtkUnavailableError as exc:
+        print(f"Cannot start GTK4 interface: {exc}", file=sys.stderr)
+        print("Use the console helper instead: nautical-recovery --help", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

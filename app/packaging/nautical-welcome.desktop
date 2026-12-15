@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Nautical welcome
+Comment=Show the first-login guide once
+Icon=org.nautical.Assistant
+Exec=nautical-ui --session-welcome
+TryExec=nautical-ui
+Terminal=false
+NoDisplay=true
+StartupNotify=false

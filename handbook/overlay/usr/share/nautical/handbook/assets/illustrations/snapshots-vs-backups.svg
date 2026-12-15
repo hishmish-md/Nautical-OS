@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 310" width="820" height="310" role="img" aria-label="Comparison between on-disk Btrfs Snapper snapshots and off-drive rsync backups">
+  <rect x="2" y="2" width="816" height="306" rx="14" fill="#F8FBFF" stroke="#93C5FD" stroke-width="2"/>
+  <text x="28" y="34" font-family="Inter, system-ui, sans-serif" font-size="16" font-weight="700" fill="#0F172A">Snapshots vs. Backups — Why You Need Both</text>
+
+  <!-- Left Card: Snapshots -->
+  <rect x="28" y="54" width="372" height="232" rx="12" fill="#EFF6FF" stroke="#2563EB" stroke-width="2"/>
+  <rect x="44" y="70" width="154" height="24" rx="12" fill="#2563EB"/>
+  <text x="121" y="86" text-anchor="middle" font-family="Inter, sans-serif" font-size="11.5" font-weight="700" fill="#FFFFFF">BTRFS SNAPSHOTS</text>
+  <text x="44" y="114" font-family="Inter, sans-serif" font-size="13" font-weight="700" fill="#0F172A">Fast System Rollback (Same Drive)</text>
+  <text x="44" y="138" font-family="Inter, sans-serif" font-size="12" fill="#334155">• Managed by Snapper &amp; snap-pac</text>
+  <text x="44" y="158" font-family="Inter, sans-serif" font-size="12" fill="#334155">• Captures root (/) before/after upgrades</text>
+  <text x="44" y="178" font-family="Inter, sans-serif" font-size="12" fill="#334155">• Instant creation, minimal extra space</text>
+  <rect x="44" y="196" width="340" height="74" rx="8" fill="#FEF3C7" stroke="#D97706"/>
+  <text x="56" y="216" font-family="Inter, sans-serif" font-size="11.5" font-weight="700" fill="#92400E">Limits of Snapshots:</text>
+  <text x="56" y="235" font-family="Inter, sans-serif" font-size="11" fill="#78350F">• Lives on the SAME physical drive (lost if SSD fails)</text>
+  <text x="56" y="253" font-family="Inter, sans-serif" font-size="11" fill="#78350F">• Does NOT include /boot/efi (FAT32 ESP)</text>
+
+  <!-- Right Card: Backups -->
+  <rect x="420" y="54" width="372" height="232" rx="12" fill="#ECFEFF" stroke="#0D9488" stroke-width="2"/>
+  <rect x="436" y="70" width="164" height="24" rx="12" fill="#0D9488"/>
+  <text x="518" y="86" text-anchor="middle" font-family="Inter, sans-serif" font-size="11.5" font-weight="700" fill="#FFFFFF">EXTERNAL BACKUPS</text>
+  <text x="436" y="114" font-family="Inter, sans-serif" font-size="13" font-weight="700" fill="#0F172A">Independent Copy (Separate Media)</text>
+  <text x="436" y="138" font-family="Inter, sans-serif" font-size="12" fill="#334155">• Created with nautical-recovery backup</text>
+  <text x="436" y="158" font-family="Inter, sans-serif" font-size="12" fill="#334155">• Dry-run preview by default (--execute to run)</text>
+  <text x="436" y="178" font-family="Inter, sans-serif" font-size="12" fill="#334155">• Non-destructive: no delete, restores to NEW paths</text>
+  <rect x="436" y="196" width="340" height="74" rx="8" fill="#CCFBF1" stroke="#0D9488"/>
+  <text x="448" y="216" font-family="Inter, sans-serif" font-size="11.5" font-weight="700" fill="#115E59">Protects Against:</text>
+  <text x="448" y="235" font-family="Inter, sans-serif" font-size="11" fill="#134E4A">• Drive failure, theft, or forgotten LUKS passphrase</text>
+  <text x="448" y="253" font-family="Inter, sans-serif" font-size="11" fill="#134E4A">• Accidental deletion of ~/Projects or ~/Documents</text>
+</svg>

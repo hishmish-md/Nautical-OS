@@ -1,0 +1,387 @@
+#!/usr/bin/python -ISB
+"""Read-only integrity checks for a pre-mounted, offline Nautical installation."""
+import argparse
+from collections import Counter
+from contextlib import contextmanager
+import hashlib
+import json
+import os
+from pathlib import PurePosixPath
+import re
+import stat
+import struct
+import sys
+
+SUBVOLUMES = {"/": "@", "/home": "@home", "/var/cache": "@cache", "/var/log": "@log",
+             "/var/lib/docker": "@docker", "/var/lib/nautical/models": "@models"}
+KERNELS = ("linux", "linux-lts")
+MIB = 1024**2
+
+
+class Tree:
+    """Only fixed metadata paths are read. Never resolve a symlink or run target code."""
+
+    def __init__(self, root):
+        path = PurePosixPath(root)
+        if (path.anchor != "/" or len(path.parts) < 2 or ".." in path.parts
+                or path.parts[1] in ("proc", "dev", "sys")):
+            raise ValueError
+        self.flags = os.O_PATH | os.O_DIRECTORY | os.O_CLOEXEC | os.O_NOFOLLOW
+        parent = os.open("/", self.flags)
+        try:
+            self.fd = self.descend(parent, path.parts[1:])
+        finally:
+            os.close(parent)
+
+    def descend(self, root, parts):
+        fd = os.dup(root)
+        try:
+            for item in parts:
+                if item in (".", "..", "") or "/" in item:
+                    raise ValueError
+                child = os.open(item, self.flags, dir_fd=fd)
+                os.close(fd)
+                fd = child
+            return fd
+        except BaseException:
+            os.close(fd)
+            raise
+
+    @contextmanager
+    def parent(self, path):
+        *parts, name = path.split("/")
+        fd = self.descend(self.fd, parts)
+        try:
+            if name in ("", "..", "."):
+                raise ValueError
+            yield fd, name
+        finally:
+            os.close(fd)
+
+    def kind(self, path):
+        try:
+            with self.parent(path) as (parent, name):
+                mode = os.stat(name, dir_fd=parent, follow_symlinks=False).st_mode
+            if stat.S_ISDIR(mode):
+                return "dir"
+            if stat.S_ISREG(mode):
+                return "file"
+            if stat.S_ISLNK(mode):
+                return "link"
+            return "other"
+        except FileNotFoundError:
+            return "missing"
+        except OSError:
+            return "unavailable"
+
+    @contextmanager
+    def opened(self, path, *, directory=False):
+        with self.parent(path) as (parent, name):
+            # O_PATH pins the object for inspection, without opening a device or pipe.
+            probe = os.open(name, os.O_PATH | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=parent)
+            try:
+                before = os.fstat(probe)
+                if directory:
+                    if not stat.S_ISDIR(before.st_mode):
+                        raise OSError
+                elif not stat.S_ISREG(before.st_mode) or before.st_nlink != 1:
+                    raise OSError
+                flags = os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW | os.O_NONBLOCK
+                if directory:
+                    flags |= os.O_DIRECTORY
+                # Never update access timestamps on a writable filesystem.
+                if not os.fstatvfs(probe).f_flag & (os.ST_RDONLY | getattr(os, "ST_NOATIME", 0)):
+                    flags |= os.O_NOATIME
+                fd = os.open(name, flags, dir_fd=parent)
+                try:
+                    if not os.path.samestat(before, os.fstat(fd)):
+                        raise OSError
+                    yield fd, before.st_size
+                finally:
+                    os.close(fd)
+            finally:
+                os.close(probe)
+
+    def names(self, path):
+        try:
+            with self.opened(path, directory=True) as (fd, _), os.scandir(fd) as entries:
+                result = []
+                for entry in entries:
+                    if len(result) >= 128:
+                        break
+                    if entry.is_dir(follow_symlinks=False):
+                        result.append(entry.name)
+                return sorted(result)
+        except OSError:
+            return []
+
+    def text(self, path, limit=2 * MIB):
+        try:
+            with self.opened(path) as (fd, size):
+                if 0 < size <= limit:
+                    with os.fdopen(fd, "rb", closefd=False) as file:
+                        return file.read(limit).decode("utf-8")
+        except (OSError, UnicodeError):
+            pass
+        return ""
+
+    def image(self, path, *, digest=True):
+        """Read a format header and optionally hash a public boot binary."""
+        try:
+            with self.opened(path) as (fd, size):
+                if size < 512 or size > (256 if digest else 1024) * MIB:
+                    return b"", None
+                header = os.read(fd, 16384 if digest else 16)
+                if not digest:
+                    return header, None
+                checksum = hashlib.sha256(header)
+                remaining = size - len(header)
+                while remaining > 0:
+                    chunk = os.read(fd, min(remaining, MIB))
+                    if not chunk:
+                        return b"", None
+                    checksum.update(chunk)
+                    remaining -= len(chunk)
+                return header, checksum.digest()
+        except OSError:
+            return b"", None
+
+
+def values(text):
+    """Parse simple declarations without evaluating shell expressions."""
+    result = {}
+    for line in text.splitlines():
+        key, sep, value = line.strip().partition("=")
+        if sep and re.fullmatch(r"[A-Z_]+", key):
+            result[key] = value.strip().strip("'\"")
+    return result
+
+
+def mounts(text):
+    result = {}
+    for line in text.splitlines():
+        fields = line.partition("#")[0].split()
+        if len(fields) >= 4 and fields[1].startswith("/"):
+            source, mount, fs, options = fields[:4]
+            if mount in result:
+                result[mount] = ("", "duplicate", set())
+            else:
+                result[mount] = source, fs, set(options.split(","))
+    return result
+
+
+def menu(text):
+    entries = []
+    current = None
+    for line in text.splitlines():
+        words = line.split()
+        if len(words) < 2:
+            continue
+        if words[0] in ("linux", "linuxefi"):
+            image = words[1].rsplit("/", 1)[-1]
+            current = (image[8:], set(words[2:])) if image.startswith("vmlinuz-") else None
+        elif current and words[0] in ("initrd", "initrdefi"):
+            kernel, args = current
+            correct_image = any(p.rsplit("/", 1)[-1] == f"initramfs-{kernel}.img" for p in words[1:])
+            if kernel in KERNELS and correct_image:
+                entries.append((kernel, args))
+            current = None
+    return entries
+
+
+def efi_application(header):
+    if len(header) < 64 or header[:2] != b"MZ":
+        return False
+    start, = struct.unpack_from("<I", header, 60)
+    return (header[start:start+6] == b"PE\x00\x00\x64\x86"
+            and header[start+24:start+26] == b"\x0b\x02"
+            and header[start+92:start+94] == b"\x0a\x00")
+
+
+class Audit:
+    def __init__(self, tree):
+        self.fs = tree
+        self.checks = []
+
+    def check(self, name, ok, success, failure, *, optional=False, **evidence):
+        status = "pass" if ok else ("warning" if optional else "fail")
+        self.checks.append(dict(id=name, status=status, detail=success if ok else failure,
+                                evidence=evidence))
+
+    def system(self):
+        identity = values(self.fs.text("etc/os-release") or self.fs.text("usr/lib/os-release"))
+        ok = identity.get("ID") == "nautical" and "arch" in identity.get("ID_LIKE", "").split()
+        self.check("system.identity", ok, "Nautical with Arch base.",
+                   "Expected Nautical OS metadata. Check the selected root.")
+        live = ("usr/bin/nautical-install", "etc/sudoers.d/20-nautical-installer",
+                "etc/profile.d/nautical-live.sh", "etc/calamares/settings.conf",
+                "etc/systemd/system/getty@tty1.service.d/nautical.conf")
+        clean = all(self.fs.kind(path) == "missing" for path in live)
+        self.check("system.live", clean, "Live installer and autologin files are absent.",
+                   "Live installer files are present or could not be excluded.")
+
+    def storage(self):
+        table = mounts(self.fs.text("etc/fstab"))
+        missing = ("", "", set())
+        root, fs, options = table.get("/", missing)
+        valid = bool(root and fs == "btrfs" and {"subvol=@", "subvol=/@"} & options)
+        self.check("storage.root", valid, "The configured root is the Btrfs @ subvolume.",
+                   "Expected a single Btrfs @ root in fstab.")
+        isolated = {}
+        for path, name in SUBVOLUMES.items():
+            device, fmt, opts = table.get(path, missing)
+            isolated[path] = bool(root and device == root and fmt == "btrfs"
+                                  and {"subvol=" + name, "subvol=/" + name} & opts)
+        self.check("storage.isolation", all(isolated.values()),
+                   "Home, Docker, models, log and cache each have a separate subvolume.",
+                   "The configured Btrfs subvolumes differ from the installer layout.", mounts=isolated)
+        pacman = (self.fs.kind("var/lib/pacman/local") == "dir" and
+                  not any(p in table for p in ("/var", "/var/lib", "/var/lib/pacman", "/var/lib/pacman/local")))
+        self.check("storage.packages", pacman, "The package database stays with root snapshots.",
+                   "Check that the local package database belongs to the root snapshot.")
+        boot, boot_type, _ = table.get("/boot", missing)
+        esp, esp_type, opts = table.get("/boot/efi", missing)
+        ok = (boot_type == "ext4" and esp_type == "vfat" and "umask=0077" in opts
+              and all((root, boot, esp)) and len({root, boot, esp}) == 3)
+        self.check("storage.boot", ok, "Separate ext4 boot and restricted FAT EFI mounts are declared.",
+                   "Check the /boot and /boot/efi entries in fstab.")
+        return root
+
+    def kernels(self):
+        module_dir = "usr/lib/modules"
+        releases = {base: [] for base in KERNELS}
+        for version in self.fs.names(module_dir):
+            if not re.fullmatch(r"[0-9][a-zA-Z0-9_+.-]{1,99}", version):
+                continue
+            path = f"{module_dir}/{version}"
+            base = self.fs.text(path + "/pkgbase", 128).strip()
+            if base in releases and len(releases[base]) < 8:
+                releases[base].append(path)
+        for base in KERNELS:
+            kernel, digest = self.fs.image("boot/vmlinuz-" + base)
+            initrd, _ = self.fs.image(f"boot/initramfs-{base}.img", digest=False)
+            image = (kernel[514:518] == b"HdrS" and initrd.startswith(
+                (b"070701", b"070702", b"\x28\xb5\x2f\xfd", b"\x1f\x8b", b"\xfd7zXZ",
+                 b"\x04\x22\x4d\x18", b"\x02\x21\x4c\x18", b"BZh")))
+            self.check("kernel." + base, image, f"{base} kernel and initramfs headers recognized.",
+                       f"Check the {base} kernel and initramfs on the mounted /boot.")
+            matched = btrfs = nvidia = False
+            for path in releases[base]:
+                if not digest or digest != self.fs.image(path + "/vmlinuz")[1]:
+                    continue
+                matched = True
+                deps = self.fs.text(path + "/modules.dep", 16 * MIB)
+                builtin = self.fs.text(path + "/modules.builtin")
+                btrfs = bool(deps and "btrfs.ko" in (deps + builtin))
+                nvidia = "/nvidia.ko" in deps
+                break
+            self.check("modules." + base, matched and btrfs,
+                       f"{base} matches the packaged kernel and lists Btrfs support.",
+                       f"Check for {base} boot files and matching modules from the same update.",
+                       image_matches=matched, btrfs_listed=btrfs, nvidia_listed=nvidia)
+
+    def boot(self, root):
+        grub = self.fs.text("boot/grub/grub.cfg")
+        entries = menu(grub)
+        defaults = values(self.fs.text("etc/default/grub"))
+        normal = [(name, args) for name, args in entries if "systemd.unit=multi-user.target" not in args]
+        ordered = (normal and normal[0][0] == "linux" and any(k == "linux-lts" for k, _ in normal)
+                   and defaults.get("GRUB_DEFAULT") == "0"
+                   and defaults.get("GRUB_TOP_LEVEL") == "/boot/vmlinuz-linux")
+        subvol = all({"rootflags=subvol=@", "rootflags=subvol=/@"} & args
+                     and any(arg.startswith("root=") for arg in args) for _, args in entries)
+        self.check("boot.grub", bool(ordered and subvol),
+                   "GRUB lists the current kernel first and an LTS fallback.",
+                   "Check the GRUB kernel order, paired initramfs entries and Btrfs root flags.")
+        text_mode = any(name == "linux-lts" and {"systemd.unit=multi-user.target", "nomodeset"} <= args
+                        for name, args in entries)
+        self.check("boot.recovery", text_mode, "An LTS text recovery entry bypasses graphical login.",
+                   "The LTS text recovery menu entry is missing or incomplete.")
+        guarded = (defaults.get("GRUB_DISABLE_OS_PROBER") == "true"
+                   and defaults.get("GRUB_DISABLE_BOOTNEXT") == "true")
+        self.check("boot.coexistence", guarded, "Foreign OS discovery is disabled in GRUB defaults.",
+                   "Review OS probing and EFI BootNext settings before regenerating GRUB.", optional=True)
+        vendor, vhash = self.fs.image("boot/efi/EFI/Nautical/grubx64.efi")
+        fallback, fhash = self.fs.image("boot/efi/EFI/BOOT/BOOTX64.EFI")
+        ok = efi_application(vendor) and efi_application(fallback) and vhash == fhash
+        self.check("boot.uefi", ok, "Both x86-64 EFI applications match byte for byte.",
+                   "Mount the target ESP at /boot/efi and check both EFI loader files.",
+                   vendor=efi_application(vendor), fallback=efi_application(fallback))
+        hooks = self.fs.text("etc/mkinitcpio.conf.d/90-nautical.conf", 32768)
+        tokens = re.findall(r"(?m)^HOOKS=\(([^)]*)\)", hooks)
+        hooks = set(tokens[-1].split()) if tokens else set()
+        encrypted = root.startswith("/dev/mapper/")
+        unlocks = [[w for w in args if w.startswith("rd.luks.name=")] for _, args in entries]
+        if encrypted:
+            mapper = root.removeprefix("/dev/mapper/")
+            valid = (entries and {"systemd", "sd-encrypt"} <= hooks
+                     and self.fs.kind("etc/crypttab") == "file"
+                     and all(len(items) == 1 and items == unlocks[0]
+                             and re.fullmatch(r"rd\.luks\.name=[a-f0-9-]{36}=" + re.escape(mapper), items[0])
+                             for items in unlocks))
+        else:
+            valid = bool(entries and root.startswith("UUID=") and not any(unlocks)
+                         and all("root=" + root in args for _, args in entries)
+                         and "systemd" in hooks and "sd-encrypt" not in hooks)
+        state = "mapped" if encrypted else ("plain" if root.startswith("UUID=") else "unknown")
+        self.check("boot.encryption", valid,
+                   "GRUB and initramfs agree with the declared root mapping.",
+                   "Review the root mapping and unlock settings before attempting recovery.",
+                   configured_root=state)
+
+    def snapshots(self):
+        conf = values(self.fs.text("etc/snapper/configs/root", 32768))
+        ok = conf.get("SUBVOLUME") == "/" and conf.get("FSTYPE") == "btrfs"
+        self.check("recovery.snapper", ok, "Snapper has a Btrfs root configuration.",
+                   "No readable Snapper configuration for the root filesystem.", optional=True)
+        found = any(name.isdecimal() and self.fs.kind(f".snapshots/{name}/snapshot") == "dir"
+                    for name in self.fs.names(".snapshots"))
+        self.check("recovery.snapshot", found, "A root snapshot directory is present.",
+                   "No readable root snapshot was found. Check permissions and the snapshot mount.",
+                   optional=True)
+
+    def run(self):
+        self.system()
+        root = self.storage()
+        self.kernels()
+        self.boot(root)
+        self.snapshots()
+        counts = Counter(c["status"] for c in self.checks)
+        result = "fail" if counts["fail"] else ("warning" if counts["warning"] else "pass")
+        return dict(version=1, result=result, checks=self.checks,
+                    counts={key: counts[key] for key in ("pass", "warning", "fail")},
+                    limits="Offline files only. Firmware, unlock, actual mounts, boot and restore require separate tests.")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--root", required=True, help="Absolute offline root with boot and EFI filesystems mounted")
+    parser.add_argument("--json", action="store_true", help="Emit a structured result without raw system data")
+    options = parser.parse_args()
+    try:
+        tree = Tree(options.root)
+    except (ValueError, OSError):
+        message = "Supply a readable, absolute offline root without symlinks. The running system is excluded."
+        if options.json:
+            print(json.dumps(dict(version=1, result="error", detail=message)))
+        else:
+            print(message, file=sys.stderr)
+        return 2
+    try:
+        report = Audit(tree).run()
+    finally:
+        os.close(tree.fd)
+    if options.json:
+        print(json.dumps(report, indent=2))
+    else:
+        print("Nautical offline recovery check")
+        for item in report["checks"]:
+            print(f"[{item['status'].upper():7}] {item['id']:<22} {item['detail']}")
+        print()
+        print(report["limits"])
+        print("No changes were made.")
+    return int(report["result"] == "fail")
+
+
+if __name__ == "__main__":
+    sys.exit(main())

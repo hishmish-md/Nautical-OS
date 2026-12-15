@@ -1,0 +1,15 @@
+[package]
+name = "nautical-workbench"
+version = "0.1.0"
+edition = "2021"
+description = "Offline-first developer, hosting, defensive audit, and opt-in AUR review CLI for Nautical Arch Linux"
+publish = false
+readme = "README.md"
+
+[[bin]]
+name = "nautical-workbench"
+path = "src/main.rs"
+
+[dependencies]
+# Intentionally zero external dependencies so the CLI builds completely offline
+# with only the standard Rust toolchain shipped in Nautical Arch Linux.

@@ -1,0 +1,6 @@
+{
+  "architectures": ["LlamaForCausalLM"],
+  "model_type": "llama",
+  "max_position_embeddings": 8192,
+  "torch_dtype": "bfloat16"
+}

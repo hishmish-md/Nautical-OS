@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Install Nautical
+Comment=Install Nautical on a dedicated empty disk
+Exec=/usr/bin/nautical-install
+Icon=/etc/calamares/branding/nautical/mark.svg
+Terminal=false
+Categories=System;
+StartupNotify=true

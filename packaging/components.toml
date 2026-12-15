@@ -1,0 +1,55 @@
+# Names are stable package identifiers. Each source stages into an empty directory.
+[keyring]
+name = "nautical-keyring"
+description = "Nautical local repository public key"
+depends = ["pacman", "gnupg"]
+
+[identity]
+name = "nautical-identity"
+description = "Nautical identity and distribution defaults"
+depends = ["filesystem", "nautical-keyring"]
+
+[art]
+name = "nautical-art"
+description = "Nautical horizon GRUB theme and terminal artwork"
+depends = ["nautical-identity", "grub"]
+
+[desktop]
+name = "nautical-desktop"
+description = "Hyprland sessions, Openbox fallback, control center and themes"
+depends = ["nautical-art", "hyprland", "waybar", "sddm", "python-gobject", "gtk4", "python", "openbox", "librsvg", "tint2", "kitty", "fuzzel", "feh", "swaync", "hyprpaper", "network-manager-applet", "hyprlock", "hypridle", "hyprpolkitagent", "xdg-desktop-portal-hyprland", "thunar", "xorg-server", "ttf-jetbrains-mono-nerd", "inter-font"]
+
+[assistant]
+name = "nautical-assistant"
+description = "Local system diagnostics, typed administration and private knowledge"
+depends = ["glibc", "gcc-libs", "systemd", "man-db", "procps-ng", "pciutils", "pacman"]
+
+[runtime]
+name = "nautical-model"
+description = "Loopback inference and local model manager"
+depends = ["glibc", "gcc-libs", "systemd", "llama-cpp"]
+
+[app]
+name = "nautical-ui"
+description = "Nautical assistant, settings, floating chat, sidebar and voice"
+depends = ["nautical-assistant", "nautical-model", "gtk4", "adwaita-icon-theme", "libgcc", "pipewire", "espeak-ng", "whisper-cpp"]
+
+[voice]
+name = "nautical-voice-en"
+description = "Offline English Whisper recognition data"
+depends = ["whisper-cpp"]
+
+[workbench]
+name = "nautical-workbench"
+description = "Development tools, local project templates and optional AUR recipe review"
+depends = ["glibc", "gcc-libs", "curl"]
+
+[recovery]
+name = "nautical-recovery"
+description = "Snapshot checks, local file backup and restore"
+depends = ["python", "python-gobject", "gtk4", "rsync", "snapper", "btrfs-progs", "polkit"]
+
+[handbook]
+name = "nautical-handbook"
+description = "Offline searchable documentation and shortcut guide"
+depends = ["xdg-utils"]

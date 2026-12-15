@@ -1,0 +1,186 @@
+{
+  "layer": "top",
+  "position": "top",
+  "height": 38,
+  "margin-top": 8,
+  "margin-left": 12,
+  "margin-right": 12,
+  "spacing": 6,
+  "reload_style_on_change": true,
+
+  "modules-left": [
+    "custom/nautical",
+    "custom/install",
+    "hyprland/workspaces",
+    "hyprland/window"
+  ],
+  "modules-center": [
+    "clock"
+  ],
+  "modules-right": [
+    "tray",
+    "idle_inhibitor",
+    "custom/clipboard",
+    "wireplumber",
+    "network",
+    "backlight",
+    "battery",
+    "custom/theme",
+    "custom/nautical-float",
+    "custom/notifications",
+    "custom/power"
+  ],
+
+  "custom/nautical": {
+    "format": "✦",
+    "tooltip-format": "Nautical OS\nLeft-click: Sidebar (or Launcher)\nRight-click: Nautical UI\nMiddle-click: Keyboard Shortcuts",
+    "on-click": "nautical-launch-ui --sidebar || fuzzel",
+    "on-click-right": "nautical-launch-ui",
+    "on-click-middle": "nautical-shortcuts"
+  },
+
+  "custom/install": {
+    "exec-if": "test -x /usr/bin/nautical-install",
+    "exec": "printf '{\"text\":\"Install Nautical\",\"tooltip\":\"Install Nautical OS to disk\"}'",
+    "return-type": "json",
+    "interval": 60,
+    "on-click": "/usr/bin/nautical-install"
+  },
+
+  "hyprland/workspaces": {
+    "format": "{name}",
+    "on-click": "activate",
+    "sort-by-number": true,
+    "persistent-workspaces": {
+      "*": [1, 2, 3, 4]
+    }
+  },
+
+  "hyprland/window": {
+    "format": "{title}",
+    "max-length": 44,
+    "separate-outputs": true,
+    "rewrite": {
+      "": "Nautical Desktop"
+    }
+  },
+
+  "clock": {
+    "format": "{:%a %b %d   %H:%M}",
+    "format-alt": "{:%Y-%m-%d   %H:%M:%S}",
+    "tooltip-format": "<tt><small>{calendar}</small></tt>",
+    "calendar": {
+      "mode": "month",
+      "weeks-pos": "right",
+      "format": {
+        "months": "<span color='#2563EB'><b>{}</b></span>",
+        "today": "<span color='#0EA5E9'><b><u>{}</u></b></span>"
+      }
+    }
+  },
+
+  "tray": {
+    "icon-size": 16,
+    "spacing": 8
+  },
+
+  "idle_inhibitor": {
+    "format": "{icon}",
+    "format-icons": {
+      "activated": "󰅶",
+      "deactivated": "󰾪"
+    },
+    "tooltip-format-activated": "Idle lock inhibited (awake)",
+    "tooltip-format-deactivated": "Idle lock active"
+  },
+
+  "custom/clipboard": {
+    "format": "󰅌",
+    "tooltip-format": "Clipboard history (SUPER + V)",
+    "on-click": "nautical-clipboard"
+  },
+
+  "wireplumber": {
+    "format": "{icon} {volume}%",
+    "format-muted": "󰖁 Muted",
+    "format-icons": ["󰕿", "󰖀", "󰕾"],
+    "max-volume": 125,
+    "scroll-step": 5,
+    "on-click": "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle",
+    "on-click-right": "pavucontrol",
+    "tooltip-format": "{node_name} — {volume}%"
+  },
+
+  "network": {
+    "format-wifi": "󰤨 {essid}",
+    "format-ethernet": "󰈀 Wired",
+    "format-disconnected": "󰤭 Offline",
+    "max-length": 18,
+    "tooltip-format-wifi": "{essid} ({signalStrength}%)\n{ipaddr}/{cidr}",
+    "tooltip-format-ethernet": "{ifname}\n{ipaddr}/{cidr}",
+    "tooltip-format-disconnected": "No network connection",
+    "on-click": "nm-connection-editor"
+  },
+
+  "backlight": {
+    "format": "{icon} {percent}%",
+    "format-icons": ["󰃞", "󰃟", "󰃠"],
+    "on-scroll-up": "brightnessctl set 5%+",
+    "on-scroll-down": "brightnessctl set 5%-"
+  },
+
+  "battery": {
+    "states": {
+      "good": 80,
+      "warning": 30,
+      "critical": 15
+    },
+    "format": "{icon} {capacity}%",
+    "format-charging": "󰂄 {capacity}%",
+    "format-plugged": "󰚥 {capacity}%",
+    "format-icons": ["󰁺", "󰁼", "󰁾", "󰂀", "󰁹"],
+    "tooltip-format": "{timeTo} ({power}W)"
+  },
+
+  "custom/theme": {
+    "exec": "t=$(nautical-theme status 2>/dev/null || echo light); if [ \"$t\" = \"twilight\" ]; then printf '{\"text\":\"󰖔\",\"tooltip\":\"Theme: Nautical Twilight (click for Light)\",\"class\":\"twilight\"}'; else printf '{\"text\":\"󰖙\",\"tooltip\":\"Theme: Nautical Light (click for Twilight)\",\"class\":\"light\"}'; fi",
+    "return-type": "json",
+    "interval": 5,
+    "on-click": "nautical-theme toggle"
+  },
+
+  "custom/nautical-float": {
+    "format": "󰘳",
+    "tooltip-format": "Nautical Quick Panel\nLeft-click: Float\nRight-click: Voice\nMiddle-click: Control Center (SUPER + ,)",
+    "on-click": "nautical-launch-ui --float",
+    "on-click-right": "nautical-launch-ui --voice",
+    "on-click-middle": "nautical-settings"
+  },
+
+  "custom/notifications": {
+    "tooltip": false,
+    "format": "{icon}",
+    "format-icons": {
+      "notification": "󱅫",
+      "none": "󰂚",
+      "dnd-notification": "󰂛",
+      "dnd-none": "󰂛",
+      "inhibited-notification": "󱅫",
+      "inhibited-none": "󰂚",
+      "dnd-inhibited-notification": "󰂛",
+      "dnd-inhibited-none": "󰂛"
+    },
+    "return-type": "json",
+    "exec-if": "which swaync-client",
+    "exec": "swaync-client -swb",
+    "on-click": "swaync-client -t -sw",
+    "on-click-right": "swaync-client -d -sw",
+    "escape": true
+  },
+
+  "custom/power": {
+    "format": "⏻",
+    "tooltip-format": "Power & Session (SUPER + Esc)",
+    "on-click": "nautical-power-menu"
+  }
+}

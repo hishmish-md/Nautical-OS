@@ -1,0 +1,126 @@
+/* Colors are assigned by the active Nautical palette. */
+window.nautical {
+    color: @ink;
+    background: @base;
+    border-color: @edge;
+    box-shadow: 0 0 0 1px @edge;
+    font-family: "Inter", "Adwaita Sans", "Cantarell", sans-serif;
+    font-size: 14px;
+}
+window.nautical headerbar {
+    background: @bar;
+    border-bottom: 1px solid @edge;
+    box-shadow: none;
+    min-height: 47px;
+    color: @ink;
+    padding: 0 9px;
+}
+window.nautical headerbar windowcontrols button {
+    background: none;
+    border: none;
+    box-shadow: none;
+    padding: 0;
+}
+window.nautical headerbar windowcontrols button:hover {
+    background: @hover;
+}
+.nautical button {
+    background: @surface;
+    color: @ink;
+    box-shadow: none;
+    text-shadow: none;
+    border-radius: 10px;
+    border: 1px solid @edge;
+    font-weight: 550;
+    padding: 8px 13px;
+    min-height: 19px;
+    min-width: 18px;
+}
+.nautical button:hover {background: @hover; border-color: @strong;}
+.nautical button:active {background: @selected;}
+.nautical stackswitcher button {margin-right: 5px;}
+.nautical stackswitcher button:checked {background: @selected; border-color: @strong; color: @accent; font-weight: 630;}
+.nautical checkbutton {color: @ink;}
+.nautical checkbutton check {background: @surface; border-color: @strong;}
+.nautical checkbutton check:checked {background: @accent; border-color: @accent; color: @on_accent;}
+.nautical button:focus-visible, .nautical switch:focus-visible, .nautical dropdown:focus-visible {
+    outline: 2px solid @accent;
+    outline-offset: 1px;
+}
+.nautical button:disabled {opacity: 0.58;}
+.nautical button.flat, .nautical button.nav {background: transparent; color: @muted; border-color: transparent;}
+.nautical button.icon-button {min-width: 20px; min-height: 20px; padding: 6px;}
+.nautical button.flat:hover, .nautical button.nav:hover {background: @hover; color: @ink;}
+.nautical button.primary {color: @on_accent; background: @accent; border-color: @accent;}
+.nautical button.primary:hover {background: @focus; border-color: @focus;}
+.nautical button.danger {color: @warn;}
+.nautical button.danger:hover {border-color: @warn;}
+.nautical entry, .nautical textview, .nautical textview text, .nautical dropdown button {
+    background: @surface; color: @ink; caret-color: @accent; box-shadow: none;
+}
+.nautical entry {border: 1px solid @edge; border-radius: 10px; min-height: 36px; padding: 0 11px;}
+.nautical entry:focus-within {outline: 2px solid alpha(@accent,0.44);}
+.nautical textview text selection, .nautical label selection, .nautical entry selection {
+    background: @accent; color: @on_accent;
+}
+.nautical entry placeholder {color: @muted;}
+.nautical .master {background: @surface; border: 1px solid @edge; border-radius: 10px;padding: 11px;}
+.nautical popover contents {color: @ink; background: @surface; border: 1px solid @edge;}
+.nautical popover listview {color: @ink; background: @surface;}
+.nautical popover listview row:hover {background: @hover;}
+.nautical popover listview row:selected {background: @selected; color: @ink;}
+.nautical .nav-pane {
+    background: @bar;
+    border-right: 1px solid @edge;
+    padding: 22px 13px 15px;
+}
+.nautical .brand { font-size: 19px; font-weight: 750; letter-spacing: -0.65px; }
+.nautical .brand-line { margin: 0 10px 16px; }
+.nautical .top-name {font-size: 14px; font-weight: 600;}
+.nautical .top-scope {font-size: 13px; color: @muted; font-weight: 450;}
+.nautical .group {font-size: 11px; font-weight: 700; color: @muted; letter-spacing: 1.15px; margin: 14px 13px 5px;}
+.nautical button.nav {border-radius: 10px; padding: 10px 12px; font-size: 14px; color: @ink; font-weight: 500;}
+.nautical button.nav image {color: @muted;}
+.nautical button.nav.chosen {color: @accent; background: @selected; font-weight: 650;}
+.nautical button.nav.chosen image {color: @accent;}
+.nautical .muted, .nautical .footnote {color: @muted; font-size: 13px; font-weight: 430;}
+.nautical .footnote {font-size: 12px;}
+.nautical .page-title {font-size: 26px; letter-spacing: -0.85px; font-weight: 720;}
+.nautical .heading {font-size: 16px; font-weight: 660; color: @ink;}
+.nautical .heading.page-title {font-size: 26px; font-weight: 720;}
+.nautical .heading.switch-title {font-size: 14px; font-weight: 580;}
+.nautical .banner-title {font-size: 31px; letter-spacing: -1px; font-weight: 720; color: white;}
+.nautical .banner-small {font-size: 23px; letter-spacing: -0.65px; font-weight: 720; color: white;}
+.nautical .banner-subtitle {font-size: 14px; color: #e1edff; font-weight: 460;}
+.nautical .card, .nautical .suggestion, .nautical .prompt, .nautical .reply {
+    background: @surface; color: @ink;
+    border: 1px solid @edge; border-radius: 15px;
+    padding: 18px;
+    box-shadow: 0 2px 5px rgba(20,43,76,0.025);
+}
+.nautical button.suggestion {padding: 15px 16px; font-weight: 450;}
+.nautical button.suggestion:hover {background: @hover; border-color: @strong;}
+.nautical .badge {background: @selected; color: @accent; border-radius: 11px; padding: 10px;}
+.nautical .suggestion-text {font-size: 14px; font-weight: 600;}
+.nautical .arrow {color: @muted;}
+.nautical .prompt {padding: 10px 12px; border-radius: 17px; border-color: @strong; box-shadow: 0 4px 15px alpha(@accent,0.07);}
+.nautical .prompt:focus-within {border-color: @accent; box-shadow: 0 0 0 2px alpha(@accent,0.1);}
+.nautical .prompt button.send {min-height: 20px; min-width: 20px; padding: 8px;}
+.nautical .prompt textview {font-size: 15px;}
+.nautical .author {font-weight: 650; font-size: 13px; color: @accent;}
+.nautical .reply {padding: 15px 17px;}
+.nautical .question {background: @selected; border-radius: 15px 15px 3px 15px; padding: 12px 17px;}
+.nautical .report {padding: 12px 14px; border-radius: 10px; font-size: 13px; background: @hover; color: @ink;}
+.nautical .error {color: @warn;}
+.nautical .notice {background: @ink; color: @base; border-radius: 13px; padding: 11px 16px; font-weight: 520;}
+.nautical .listening {background: @selected; color: @accent; border-radius: 11px; padding: 5px 8px;}
+.nautical .divider {background: @edge; min-height: 1px; margin: 2px 0;}
+.nautical switch {background: @hover; border-color: @strong; box-shadow: none;}
+.nautical switch:checked {background: @accent; border-color: @accent;}
+.nautical switch slider {background: @surface; border-color: @strong; box-shadow: none;}
+.nautical .project {padding: 3px 1px;}
+.nautical .project-title {font-size: 11px; color: @muted; font-weight: 500;}
+.nautical .project-name {font-size: 14px; font-weight: 620;}
+.nautical .compact-card {padding: 11px 12px; border-radius: 12px;}
+.nautical .pill {padding: 4px 9px; border-radius: 8px; color: @accent; background: @selected; font-size: 12px; font-weight: 600;}
+.nautical .mono {font-family: "JetBrains Mono", monospace; font-size: 13px;}

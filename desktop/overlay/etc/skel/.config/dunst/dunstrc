@@ -1,0 +1,35 @@
+# Nautical OS — Dunst notifications for Openbox X11 fallback session
+# Styled to match Nautical Light frosted glass & cool blue accents.
+
+[global]
+    font = Inter 11
+    frame_width = 2
+    frame_color = "#93C5FD"
+    separator_color = frame
+    corner_radius = 12
+    offset = 14x48
+    origin = top-right
+    width = 360
+    padding = 12
+    horizontal_padding = 14
+    transparency = 0
+    markup = full
+    format = "<b>%s</b>\n%b"
+    icon_position = left
+    max_icon_size = 48
+
+[urgency_low]
+    background = "#F8FBFF"
+    foreground = "#475569"
+    timeout = 4
+
+[urgency_normal]
+    background = "#F8FBFF"
+    foreground = "#0F172A"
+    timeout = 6
+
+[urgency_critical]
+    background = "#F8FBFF"
+    foreground = "#0F172A"
+    frame_color = "#DC2626"
+    timeout = 0

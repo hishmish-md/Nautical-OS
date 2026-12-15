@@ -1,0 +1,34 @@
+# System-wide default preferences for Nautical OS model serving.
+# Per-user overrides live at ~/.config/nautical/model.toml (managed by `nautical-model config`).
+
+[preferences]
+# Upper cap on GPU VRAM fraction allocated by vLLM (0.10..=0.98).
+# Automatic NVIDIA headroom also reserves >= 1 GiB free for the desktop and caps
+# default allocations at ~5.5 GiB (Light) and ~9.0 GiB (Full).
+gpu_memory_utilization = 0.85
+
+# Maximum context length in tokens (clamped to model max_position_embeddings)
+context_length = 4096
+
+# Optional fixed CPU thread count; omit or set "auto" via CLI for automatic headroom sizing
+# cpu_threads = 4
+
+# KV-cache memory budget in GiB for CPU vLLM (VLLM_CPU_KVCACHE_SPACE)
+cpu_kv_cache_space_gib = 4
+
+# Maximum concurrent sequences for GPU and CPU serving (default 1 for low-VRAM stability)
+max_num_seqs_gpu = 1
+max_num_seqs_cpu = 1
+
+# Minutes of inactivity before unloading the active model (0 disables idle unloading)
+idle_unload_minutes = 30
+
+# Verify SHA256SUMS / imported checksums before starting a model
+verify_checksums = true
+
+# Provider preference: "auto", "vllm-gpu", "vllm-cpu", or "llama-server"
+prefer_provider = "auto"
+
+# Allow automatic fallback to sibling .gguf via /usr/bin/llama-server when NVIDIA GPU
+# is absent or spendable VRAM is below profile minimum (3.75 GiB Light, 7 GiB Full)
+allow_gguf_fallback = true

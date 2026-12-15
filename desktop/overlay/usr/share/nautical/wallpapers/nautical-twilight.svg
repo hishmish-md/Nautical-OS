@@ -1,0 +1,134 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 3840 2160" width="3840" height="2160" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Nautical OS Twilight Sea Horizon Wallpaper">
+  <defs>
+    <!-- Deep maritime twilight sky gradient -->
+    <linearGradient id="twilightSky" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#050B18"/>
+      <stop offset="30%" stop-color="#0A162C"/>
+      <stop offset="60%" stop-color="#11284B"/>
+      <stop offset="82%" stop-color="#1B4375"/>
+      <stop offset="100%" stop-color="#29649E"/>
+    </linearGradient>
+
+    <!-- Cool horizon afterglow -->
+    <radialGradient id="horizonGlow" cx="50%" cy="62%" r="45%" fx="50%" fy="62%">
+      <stop offset="0%" stop-color="#7DD3FC" stop-opacity="0.58"/>
+      <stop offset="28%" stop-color="#38BDF8" stop-opacity="0.28"/>
+      <stop offset="58%" stop-color="#1D4ED8" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#0A162C" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Night sea gradient -->
+    <linearGradient id="twilightSea" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#1D4E89"/>
+      <stop offset="18%" stop-color="#112D55"/>
+      <stop offset="52%" stop-color="#0A1B36"/>
+      <stop offset="100%" stop-color="#040A17"/>
+    </linearGradient>
+
+    <!-- Starlight reflection on water -->
+    <linearGradient id="twilightShimmer" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#BAE6FD" stop-opacity="0.52"/>
+      <stop offset="40%" stop-color="#38BDF8" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#0A162C" stop-opacity="0"/>
+    </linearGradient>
+
+    <linearGradient id="tWaveFar" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#0A1B36" stop-opacity="0.45"/>
+    </linearGradient>
+    <linearGradient id="tWaveMid" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#1E40AF" stop-opacity="0.34"/>
+      <stop offset="100%" stop-color="#061022" stop-opacity="0.78"/>
+    </linearGradient>
+    <linearGradient id="tWaveNear" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#0F274A" stop-opacity="0.62"/>
+      <stop offset="100%" stop-color="#030712" stop-opacity="0.95"/>
+    </linearGradient>
+
+    <filter id="tSoftBlur" x="-10%" y="-10%" width="120%" height="120%">
+      <feGaussianBlur stdDeviation="32"/>
+    </filter>
+    <filter id="starGlow" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="6"/>
+    </filter>
+  </defs>
+
+  <!-- Night sky -->
+  <rect width="3840" height="2160" fill="url(#twilightSky)"/>
+
+  <!-- Horizon twilight radiance -->
+  <ellipse cx="1920" cy="1330" rx="1680" ry="720" fill="url(#horizonGlow)"/>
+
+  <!-- Atmospheric night cloud wisps -->
+  <g filter="url(#tSoftBlur)" opacity="0.38">
+    <path d="M -120 820 Q 820 740 1840 810 T 3960 760 L 3960 910 Q 2860 890 1860 940 T -120 920 Z" fill="#38BDF8"/>
+    <ellipse cx="940" cy="1080" rx="820" ry="85" fill="#1D4ED8"/>
+    <ellipse cx="2920" cy="1040" rx="780" ry="80" fill="#1D4ED8"/>
+  </g>
+
+  <!-- Starfield -->
+  <g fill="#E0F2FE">
+    <circle cx="320" cy="210" r="2.2" opacity="0.82"/>
+    <circle cx="540" cy="390" r="1.6" opacity="0.60"/>
+    <circle cx="780" cy="170" r="2.6" opacity="0.88"/>
+    <circle cx="960" cy="480" r="1.5" opacity="0.52"/>
+    <circle cx="1180" cy="260" r="2.0" opacity="0.74"/>
+    <circle cx="1390" cy="140" r="1.8" opacity="0.68"/>
+    <circle cx="1540" cy="360" r="2.3" opacity="0.80"/>
+    <circle cx="1720" cy="220" r="1.5" opacity="0.56"/>
+    <circle cx="2120" cy="190" r="2.1" opacity="0.78"/>
+    <circle cx="2340" cy="340" r="1.7" opacity="0.64"/>
+    <circle cx="2580" cy="160" r="2.5" opacity="0.86"/>
+    <circle cx="2790" cy="410" r="1.6" opacity="0.58"/>
+    <circle cx="3040" cy="240" r="2.2" opacity="0.76"/>
+    <circle cx="3290" cy="150" r="1.9" opacity="0.70"/>
+    <circle cx="3480" cy="380" r="2.4" opacity="0.82"/>
+    <circle cx="3640" cy="260" r="1.6" opacity="0.55"/>
+    <circle cx="460" cy="640" r="1.4" opacity="0.45"/>
+    <circle cx="1280" cy="620" r="1.5" opacity="0.48"/>
+    <circle cx="2680" cy="590" r="1.5" opacity="0.46"/>
+    <circle cx="3360" cy="610" r="1.4" opacity="0.42"/>
+  </g>
+
+  <!-- Subtle celestial navigation arcs -->
+  <g stroke="#7DD3FC" stroke-opacity="0.11" fill="none">
+    <circle cx="1920" cy="1320" r="680" stroke-width="2" stroke-dasharray="10 16"/>
+    <circle cx="1920" cy="1320" r="980" stroke-width="1.5" stroke-dasharray="4 14"/>
+    <line x1="1920" y1="280" x2="1920" y2="1320" stroke-width="1.5"/>
+  </g>
+
+  <!-- Guiding Polaris / Nautical Star in twilight sky -->
+  <g transform="translate(1920, 560)">
+    <circle cx="0" cy="0" r="34" fill="#38BDF8" opacity="0.28" filter="url(#starGlow)"/>
+    <polygon points="0,-64 10,-10 64,0 10,10 0,64 -10,10 -64,0 -10,-10" fill="#BAE6FD" opacity="0.88"/>
+    <polygon points="0,-32 6,-6 32,0 6,6 0,32 -6,6 -32,0 -6,-6" fill="#FFFFFF"/>
+  </g>
+
+  <!-- Distant dark headlands -->
+  <path d="M 0 1322 Q 440 1264 960 1296 T 1760 1322 L 0 1322 Z" fill="#0B1E3B" opacity="0.72"/>
+  <path d="M 2200 1322 Q 2800 1270 3300 1288 T 3840 1262 L 3840 1322 Z" fill="#0B1E3B" opacity="0.68"/>
+
+  <!-- Ocean plane -->
+  <rect x="0" y="1320" width="3840" height="840" fill="url(#twilightSea)"/>
+
+  <!-- Horizon luminous seam -->
+  <rect x="0" y="1316" width="3840" height="8" fill="#7DD3FC" opacity="0.58" filter="url(#starGlow)"/>
+
+  <!-- Starlight reflection corridor -->
+  <polygon points="1580,1322 2260,1322 2640,2160 1200,2160" fill="url(#twilightShimmer)" filter="url(#tSoftBlur)"/>
+
+  <!-- Layered twilight ocean waves -->
+  <path d="M 0 1425 Q 640 1384 1280 1422 T 2560 1416 T 3840 1428 L 3840 2160 L 0 2160 Z" fill="url(#tWaveFar)"/>
+  <path d="M 0 1585 Q 760 1530 1540 1580 T 3080 1572 T 3840 1595 L 3840 2160 L 0 2160 Z" fill="url(#tWaveMid)"/>
+  <path d="M 0 1795 Q 860 1726 1780 1790 T 3460 1780 T 3840 1810 L 3840 2160 L 0 2160 Z" fill="url(#tWaveNear)"/>
+
+  <!-- Specular moonlight/starlight water ripples -->
+  <g stroke="#BAE6FD" stroke-linecap="round" opacity="0.45">
+    <line x1="1660" y1="1386" x2="2180" y2="1386" stroke-width="2.5"/>
+    <line x1="1730" y1="1454" x2="2110" y2="1454" stroke-width="2" opacity="0.72"/>
+    <line x1="1610" y1="1542" x2="2230" y2="1542" stroke-width="1.8" opacity="0.50"/>
+    <line x1="1760" y1="1650" x2="2080" y2="1650" stroke-width="1.6" opacity="0.36"/>
+    <line x1="1690" y1="1768" x2="2150" y2="1768" stroke-width="1.4" opacity="0.25"/>
+  </g>
+</svg>

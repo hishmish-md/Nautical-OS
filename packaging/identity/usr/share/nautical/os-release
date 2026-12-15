@@ -1,0 +1,9 @@
+NAME="Nautical"
+PRETTY_NAME="Nautical @VERSION@"
+ID=nautical
+ID_LIKE=arch
+VERSION_ID="@VERSION@"
+BUILD_ID=rolling
+ANSI_COLOR="38;2;48;100;152"
+LOGO=nautical-os
+DOCUMENTATION_URL="file:///usr/share/nautical/handbook/index.html"

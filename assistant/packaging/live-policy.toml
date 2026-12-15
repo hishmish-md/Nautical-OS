@@ -1,0 +1,5 @@
+# Live sessions are for inspection. Install before applying a change.
+disabled_operations = []
+restart_services = []
+package_actions = false
+allow_online_manuals = true

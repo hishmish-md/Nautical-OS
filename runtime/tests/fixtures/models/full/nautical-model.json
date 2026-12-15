@@ -1,0 +1,7 @@
+{
+  "profile": "full",
+  "display_name": "Nautical Qwen2.5-7B NF4",
+  "base_model": "Qwen/Qwen2.5-7B-Instruct",
+  "fine_tuned": true,
+  "source": "nautical"
+}

@@ -1,0 +1,21 @@
+[Unit]
+Description=Nautical OS Local Model Idle Unload Check
+After=nautical-model.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/nautical-model idle-check
+
+Environment=HF_HUB_OFFLINE=1
+Environment=TRANSFORMERS_OFFLINE=1
+Environment=NO_PROXY=127.0.0.1,localhost
+
+NoNewPrivileges=yes
+PrivateTmp=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+UMask=0077
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=nautical-model-idle

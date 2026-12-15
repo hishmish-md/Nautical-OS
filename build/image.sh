@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+# Build a separate live root and inject an immutable offline target.
+set -euo pipefail
+source "$(dirname "$0")/vars.sh"
+source "$SRC/build/signing.sh"
+flavour=${1:-complete}
+case $flavour in
+    preview) echo 'Developer preview only. No install payload.' ;;
+    desktop) test -s "$PAYLOAD/x86_64/target.sfs.sha256" ;;
+    complete)
+        for item in x86_64/target.sfs.sha256 runtime/runtime.sfs.sha256 models/{light,full}.sha256; do
+            test -s "$PAYLOAD/$item" || { echo "Missing $item" >&2; exit 1; }
+        done ;;
+    *) echo 'Usage image.sh [complete|desktop|preview]' >&2; exit 2 ;;
+esac
+test -f "$WORK/pacman.conf"
+test -f "$LOCAL_REPO/nautical.db.sig"
+sign_init
+mkdir -p "$OUT" "$WORK/images"
+job=$(mktemp -d "$WORK/images/$flavour.XXXXXX")
+chmod 755 "$job"
+profile="$job/profile"
+staging="$job/work/iso/nautical"
+live="$profile/airootfs"
+mkdir -p "$staging" "$profile"
+printf '%s\n' "$job" > "$WORK/$flavour.last"
+echo "Image build directory $job"
+cd "$SRC"
+rsync -a --chmod=D755,F644 build/live-profile/ "$profile/"
+sed -i "s/@VERSION@/$V-$flavour/g" "$profile/profiledef.sh"
+install -Dm644 "$WORK/pacman.conf" "$profile/pacman.conf"
+cat config/packages/{base,live,live-extra}.txt live/packages.txt | \
+    sed -e 's/#.*//' -e '/^[[:space:]]*$/d' | sort -u > "$profile/packages.x86_64"
+rsync -a --chmod=D755,F644 --exclude=__pycache__ --exclude='*.pyc' live/overlay/ "$live/"
+bash installer/apply-overlay.sh "$live"
+install -d "$live/root" "$live/usr/share/nautical/wallpapers" "$live/usr/share/pacman/keyrings"
+install -m644 "$KEYRING"/nautical* "$live/usr/share/pacman/keyrings/"
+rsvg-convert -w 2560 -h 1440 desktop/overlay/usr/share/nautical/wallpapers/nautical-light.svg \
+    -o "$live/usr/share/nautical/wallpapers/live.png"
+ln -s ../usr/share/zoneinfo/UTC "$live/etc/localtime"
+units="$live/etc/systemd/system"
+install -d "$units/multi-user.target.wants"
+for unit in NetworkManager.service; do
+    ln -s "/usr/lib/systemd/system/$unit" "$units/multi-user.target.wants/$unit"
+done
+for f in pacman-init.service etc-pacman.d-gnupg.mount; do
+    install -m644 "/usr/share/archiso/configs/releng/airootfs/etc/systemd/system/$f" "$units/"
+done
+ln -s ../pacman-init.service "$units/multi-user.target.wants/pacman-init.service"
+# Never insert credentials, builder paths or signing material into the target.
+install -m644 "$WORK/nautical-builder.asc" "$staging/"
+install -m644 "$WORK/signing-fingerprint.txt" "$staging/"
+cp -al "$LOCAL_REPO" "$staging/repo"
+if [[ $flavour != preview ]]; then
+    mkdir -p "$staging/x86_64"
+    cp -al "$PAYLOAD/x86_64/." "$staging/x86_64/"
+fi
+if [[ $flavour == complete ]]; then
+    cp -al "$PAYLOAD/models" "$PAYLOAD/runtime" "$staging/"
+fi
+if [[ -d "$PAYLOAD/notices" ]]; then cp -al "$PAYLOAD/notices" "$staging/"; fi
+mkarchiso -v -w "$job/work" -o "$job" "$profile"
+name=nautical-$V-$flavour-x86_64.iso
+test -s "$job/$name"
+cd "$job"
+sha256sum "$name" > "$name.sha256"
+sign_file "$name"
+mv "$name" "$name.sha256" "$name.sig" "$OUT/"
+echo "$OUT/$name"

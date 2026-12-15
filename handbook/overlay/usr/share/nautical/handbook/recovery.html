@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Snapshots, Backups &amp; Recovery — Nautical OS Handbook</title>
+  <link rel="icon" type="image/svg+xml" href="assets/nautical-star.svg">
+  <link rel="stylesheet" href="assets/handbook.css">
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to main content</a>
+
+  <header class="topbar" role="banner">
+    <button type="button" id="menu-toggle" class="menu-toggle" aria-controls="sidebar" aria-expanded="false" aria-label="Toggle navigation menu">☰ Menu</button>
+    <a class="brand" href="index.html">
+      <img src="assets/nautical-star.svg" alt="" width="28" height="28">
+      <span>Nautical Handbook</span>
+      <span class="brand-sub">Offline</span>
+    </a>
+    <div class="search-wrap" role="search">
+      <label class="skip-link" for="handbook-search">Search the handbook</label>
+      <input id="handbook-search" class="search-input" type="search" placeholder="Search handbook (press /)" autocomplete="off" aria-expanded="false" aria-controls="search-results">
+      <span class="search-hint" aria-hidden="true">/</span>
+      <div id="search-results" class="search-results" role="listbox" aria-label="Search results"></div>
+    </div>
+    <div class="topbar-actions">
+      <a class="btn" href="hotkeys.html">Hotkeys</a>
+      <button type="button" id="theme-toggle" class="btn" aria-pressed="false"><span class="theme-label">Light</span></button>
+      <button type="button" id="print-btn" class="btn">Print</button>
+    </div>
+  </header>
+
+  <div class="shell">
+    <nav id="sidebar" class="sidebar" aria-label="Handbook chapters">
+      <div class="nav-group-label">Chapters</div>
+      <ul class="nav-list">
+        <li><a href="index.html">Overview &amp; Start Here</a></li>
+        <li><a href="install.html">Safe UEFI Installation &amp; Encryption</a></li>
+        <li><a href="desktop.html">Desktop, Terminal, Waybar &amp; Projects</a></li>
+        <li><a href="packages-containers.html">Packages, Upgrades, AUR &amp; Docker</a></li>
+        <li><a href="recovery.html" aria-current="page">Snapshots, Backups &amp; Recovery</a></li>
+        <li><a href="assistant.html">Offline Assistant, Memory &amp; Voice</a></li>
+        <li><a href="troubleshooting.html">Troubleshooting, NVIDIA &amp; LTS</a></li>
+      </ul>
+      <div class="nav-group-label">Quick Reference</div>
+      <ul class="nav-list">
+        <li><a href="hotkeys.html">Printable One-Page Hotkeys</a></li>
+      </ul>
+      <div class="page-toc" aria-label="On this page">
+        <div class="nav-group-label">On This Page</div>
+        <ul id="page-toc-list"></ul>
+      </div>
+    </nav>
+
+    <main id="main-content" class="content" tabindex="-1">
+      <section class="hero">
+        <p class="hero-kicker">Chapter 4 · Data Safety</p>
+        <h1>Snapshots, Backups &amp; Recovery</h1>
+        <p>Understand the critical difference between on-disk Btrfs snapshots and external backups, and use <code>nautical-recovery</code> to inspect, snapshot, back up, and restore safely.</p>
+      </section>
+
+      <h2 id="snapshots-vs-backups">Snapshots vs. Backups</h2>
+      <figure class="figure">
+        <img src="assets/illustrations/snapshots-vs-backups.svg" alt="Comparison diagram showing Btrfs Snapper snapshots on the same drive for fast rollback versus external rsync backups on separate media for hardware failure protection.">
+        <figcaption>Figure 3: Snapshots and backups solve different problems—use snapshots for fast system rollback and external backups for irreplaceable files.</figcaption>
+      </figure>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Feature</th>
+              <th>Btrfs / Snapper Snapshot</th>
+              <th>External <code>rsync</code> Backup</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Where it lives</td>
+              <td>Same internal drive as <code>/</code></td>
+              <td>Separate USB drive, external SSD, or NAS</td>
+            </tr>
+            <tr>
+              <td>Best for</td>
+              <td>Undoing a bad package upgrade or config change</td>
+              <td>Recovering from SSD failure, theft, or forgotten LUKS passphrase</td>
+            </tr>
+            <tr>
+              <td>Covers <code>/boot/efi</code> (ESP)?</td>
+              <td><strong>No</strong> — ESP is FAT32 and never inside a Btrfs root snapshot</td>
+              <td>Can back up important files independently</td>
+            </tr>
+            <tr>
+              <td>Creation speed</td>
+              <td>Near-instant (copy-on-write)</td>
+              <td>Depends on file size and external drive speed</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="recovery-status">Inspecting Readiness with <code>nautical-recovery</code></h2>
+      <p>Start with a read-only probe of your Btrfs layout, ESP mount, Snapper configuration, and installed kernels (including <code>linux-lts</code> and GRUB):</p>
+      <pre><code>nautical-recovery status
+nautical-recovery checklist</code></pre>
+      <p>Use <code>nautical-recovery status --json</code> if you want machine-readable output for scripts or diagnostics.</p>
+
+      <h2 id="managing-snapshots">Managing Snapper Root Snapshots</h2>
+      <p>Nautical installs <code>snapper</code> and <code>snap-pac</code>. When Snapper's <code>root</code> configuration is ready, you can list, create (with explicit Polkit authorization via <code>pkexec</code>), and diff snapshots:</p>
+      <pre><code># List existing root snapshots
+nautical-recovery snapshots list
+
+# Create a named root snapshot before making a major system change
+nautical-recovery snapshots create --name "before-nvidia-config"
+
+# View a summary of files changed between two snapshot numbers
+nautical-recovery snapshots diff 12 13 --limit 50</code></pre>
+
+      <h2 id="external-backups">Safe Non-Destructive External Backups</h2>
+      <p><code>nautical-recovery backup</code> uses <code>rsync</code> in <strong>dry-run preview mode by default</strong>. It never passes <code>--delete</code> and never overwrites existing backup folders—you must explicitly add <code>--execute</code> after reviewing the preview:</p>
+      <pre><code># Step 1: Dry-run preview (read-only, changes nothing)
+nautical-recovery backup \
+  --source ~/Documents \
+  --source ~/Projects \
+  --dest /run/media/$USER/ExternalBackup
+
+# Step 2: Execute the backup into a timestamped subfolder
+nautical-recovery backup \
+  --source ~/Documents \
+  --source ~/Projects \
+  --dest /run/media/$USER/ExternalBackup \
+  --execute</code></pre>
+      <p>Default cache and Trash exclusions are applied automatically (disable with <code>--no-default-excludes</code>, or add custom patterns with <code>--exclude</code>).</p>
+
+      <h2 id="restoring-files">Browsing &amp; Restoring to New Paths</h2>
+      <p>To avoid accidentally overwriting newer work, <code>nautical-recovery restore</code> browses backups read-only and copies selected items into a <strong>new</strong> destination directory:</p>
+      <pre><code># Inspect files inside a backup folder
+nautical-recovery restore list --backup /run/media/$USER/ExternalBackup/nautical-backup-20261215-120000
+
+# Preview restoring selected paths to a new directory
+nautical-recovery restore preview \
+  --backup /run/media/$USER/ExternalBackup/nautical-backup-20261215-120000 \
+  --select Projects/my-app \
+  --dest ~/Restored-20261215
+
+# Apply the non-destructive restore
+nautical-recovery restore apply \
+  --backup /run/media/$USER/ExternalBackup/nautical-backup-20261215-120000 \
+  --select Projects/my-app \
+  --dest ~/Restored-20261215</code></pre>
+
+      <h2 id="lts-fallback">LTS Kernel Boot Fallback</h2>
+      <p>Nautical installs <code>linux-lts</code> alongside the mainline <code>linux</code> kernel. If a kernel update causes a display, Wi-Fi, or suspend regression:</p>
+      <ol>
+        <li>Reboot and hold or tap <kbd>Shift</kbd> or <kbd>Esc</kbd> to show the GRUB boot menu if it is hidden.</li>
+        <li>Select <strong>Advanced options for Arch Linux</strong>.</li>
+        <li>Choose the <strong><code>linux-lts</code></strong> entry and boot normally.</li>
+        <li>Verify with <code>uname -r</code> and inspect logs with <code>journalctl -b -1 -p err</code> from the previous boot.</li>
+      </ol>
+
+      <nav class="pager" aria-label="Chapter navigation">
+        <a href="packages-containers.html"><small>← Previous</small>Packages, Upgrades, AUR &amp; Docker</a>
+        <a href="assistant.html"><small>Next Chapter →</small>Offline Assistant, Memory &amp; Voice</a>
+      </nav>
+      <p class="footer-note">Nautical OS Offline Handbook · Chapter 4</p>
+    </main>
+  </div>
+
+  <script src="assets/search-index.js"></script>
+  <script src="assets/handbook.js"></script>
+</body>
+</html>

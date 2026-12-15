@@ -1,0 +1,130 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" width="1920" height="1080" role="img" aria-label="Nautical OS GRUB Twilight Horizon Background">
+  <defs>
+    <!-- Deep maritime twilight sky -->
+    <linearGradient id="sky" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#050B18"/>
+      <stop offset="28%" stop-color="#0A162C"/>
+      <stop offset="58%" stop-color="#11284B"/>
+      <stop offset="82%" stop-color="#1B4375"/>
+      <stop offset="100%" stop-color="#29649E"/>
+    </linearGradient>
+
+    <!-- Soft white-cyan horizon twilight glow -->
+    <radialGradient id="horizonRadiance" cx="50%" cy="65%" r="48%" fx="50%" fy="65%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.46"/>
+      <stop offset="22%" stop-color="#BAE6FD" stop-opacity="0.28"/>
+      <stop offset="52%" stop-color="#38BDF8" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#0A162C" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Sunlit translucent cloud gradient -->
+    <linearGradient id="sunlitCloud" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#E0F2FE" stop-opacity="0.10"/>
+      <stop offset="68%" stop-color="#F8FBFF" stop-opacity="0.24"/>
+      <stop offset="100%" stop-color="#FEF3C7" stop-opacity="0.34"/>
+    </linearGradient>
+
+    <linearGradient id="sunlitCloudSoft" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.26"/>
+      <stop offset="55%" stop-color="#BAE6FD" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.04"/>
+    </linearGradient>
+
+    <!-- Twilight ocean plane -->
+    <linearGradient id="sea" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#1D4E89"/>
+      <stop offset="18%" stop-color="#112D55"/>
+      <stop offset="54%" stop-color="#0A1B36"/>
+      <stop offset="100%" stop-color="#040A17"/>
+    </linearGradient>
+
+    <!-- Horizon light reflection on water -->
+    <linearGradient id="waterShimmer" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.48"/>
+      <stop offset="32%" stop-color="#BAE6FD" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#0A162C" stop-opacity="0"/>
+    </linearGradient>
+
+    <!-- Layered wave fills -->
+    <linearGradient id="waveFar" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#0A1B36" stop-opacity="0.48"/>
+    </linearGradient>
+    <linearGradient id="waveMid" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#1E40AF" stop-opacity="0.28"/>
+      <stop offset="100%" stop-color="#061022" stop-opacity="0.80"/>
+    </linearGradient>
+    <linearGradient id="waveNear" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#0F274A" stop-opacity="0.58"/>
+      <stop offset="100%" stop-color="#030712" stop-opacity="0.96"/>
+    </linearGradient>
+
+    <filter id="cloudBlur" x="-10%" y="-20%" width="120%" height="140%">
+      <feGaussianBlur stdDeviation="16"/>
+    </filter>
+    <filter id="horizonBlur" x="-5%" y="-100%" width="110%" height="300%">
+      <feGaussianBlur stdDeviation="4"/>
+    </filter>
+  </defs>
+
+  <!-- Sky backdrop -->
+  <rect width="1920" height="1080" fill="url(#sky)"/>
+
+  <!-- Horizon radiance -->
+  <ellipse cx="960" cy="700" rx="860" ry="340" fill="url(#horizonRadiance)"/>
+
+  <!-- Subtle celestial compass arcs -->
+  <g stroke="#7DD3FC" stroke-opacity="0.09" fill="none">
+    <circle cx="960" cy="700" r="360" stroke-width="1.2" stroke-dasharray="6 10"/>
+    <circle cx="960" cy="700" r="540" stroke-width="1" stroke-dasharray="3 10"/>
+  </g>
+
+  <!-- Quiet twilight starfield -->
+  <g fill="#E0F2FE">
+    <circle cx="280" cy="110" r="1.4" opacity="0.72"/>
+    <circle cx="430" cy="210" r="1.1" opacity="0.52"/>
+    <circle cx="560" cy="95" r="1.6" opacity="0.78"/>
+    <circle cx="720" cy="175" r="1.2" opacity="0.58"/>
+    <circle cx="1180" cy="120" r="1.5" opacity="0.74"/>
+    <circle cx="1340" cy="195" r="1.1" opacity="0.56"/>
+    <circle cx="1490" cy="92" r="1.6" opacity="0.80"/>
+    <circle cx="1640" cy="180" r="1.2" opacity="0.60"/>
+    <circle cx="350" cy="340" r="1.0" opacity="0.42"/>
+    <circle cx="1560" cy="320" r="1.1" opacity="0.45"/>
+  </g>
+
+  <!-- Sunlit translucent cloud veils above horizon -->
+  <g filter="url(#cloudBlur)">
+    <path d="M 140 530 Q 420 465 710 515 Q 920 470 1190 520 Q 1480 480 1780 535 L 1780 578 Q 1460 552 1180 575 Q 890 545 640 578 Q 380 555 140 582 Z" fill="url(#sunlitCloud)"/>
+    <ellipse cx="520" cy="598" rx="340" ry="34" fill="url(#sunlitCloudSoft)"/>
+    <ellipse cx="1410" cy="586" rx="320" ry="30" fill="url(#sunlitCloudSoft)"/>
+  </g>
+
+  <!-- Distant twilight headlands -->
+  <path d="M 0 701 Q 240 672 520 688 T 890 701 L 0 701 Z" fill="#0B1E3B" opacity="0.72"/>
+  <path d="M 1060 701 Q 1380 676 1640 686 T 1920 672 L 1920 701 Z" fill="#0B1E3B" opacity="0.68"/>
+
+  <!-- Ocean plane -->
+  <rect x="0" y="700" width="1920" height="380" fill="url(#sea)"/>
+
+  <!-- Crisp white horizon seam -->
+  <rect x="0" y="698" width="1920" height="5" fill="#E0F2FE" opacity="0.62" filter="url(#horizonBlur)"/>
+  <line x1="0" y1="700" x2="1920" y2="700" stroke="#FFFFFF" stroke-width="1.6" stroke-opacity="0.88"/>
+
+  <!-- Horizon light shimmer corridor on sea -->
+  <polygon points="780,701 1140,701 1310,1080 610,1080" fill="url(#waterShimmer)" filter="url(#cloudBlur)"/>
+
+  <!-- Calm twilight sea swells -->
+  <path d="M 0 752 Q 320 732 640 750 T 1280 747 T 1920 754 L 1920 1080 L 0 1080 Z" fill="url(#waveFar)"/>
+  <path d="M 0 830 Q 380 804 770 828 T 1540 824 T 1920 836 L 1920 1080 L 0 1080 Z" fill="url(#waveMid)"/>
+  <path d="M 0 924 Q 440 892 890 922 T 1730 918 T 1920 932 L 1920 1080 L 0 1080 Z" fill="url(#waveNear)"/>
+
+  <!-- Delicate white specular ripples -->
+  <g stroke="#E0F2FE" stroke-linecap="round" opacity="0.40">
+    <line x1="830" y1="734" x2="1090" y2="734" stroke-width="1.6"/>
+    <line x1="868" y1="768" x2="1052" y2="768" stroke-width="1.3" opacity="0.72"/>
+    <line x1="808" y1="812" x2="1112" y2="812" stroke-width="1.1" opacity="0.50"/>
+    <line x1="882" y1="866" x2="1038" y2="866" stroke-width="1.0" opacity="0.34"/>
+  </g>
+</svg>

@@ -1,0 +1,98 @@
+# Nautical OS — GRUB2 Theme (Twilight Horizon)
+# Installed path: /usr/share/grub/themes/nautical/theme.txt
+# Compatible with 1024x768 (4:3) and 1920x1080 (16:9).
+# Uses stock Unicode font (Unifont Regular 16) for full non-English / UTF-8
+# glyph coverage, with optional compiled title font fallback.
+
+# Global canvas
+title-text: ""
+desktop-image: "background.png"
+desktop-image-scale-method: "crop"
+desktop-image-h-align: "center"
+desktop-image-v-align: "center"
+desktop-color: "#050B18"
+
+# GRUB command-line & entry editor box
+terminal-font: "Unifont Regular 16"
+terminal-box: "terminal_box_*.png"
+terminal-left: "8%"
+terminal-top: "10%"
+terminal-width: "84%"
+terminal-height: "80%"
+terminal-border: "0"
+
+# Navigation Star mark
++ image {
+    left = 50%-28
+    top = 5%
+    width = 56
+    height = 56
+    file = "star.png"
+}
+
+# Large readable title (uses nautical-title-28.pf2 when built, falls back to Unifont)
++ label {
+    left = 8%
+    top = 5%+64
+    width = 84%
+    height = 38
+    align = "center"
+    text = "Nautical OS"
+    font = "Nautical Title 28"
+    color = "#F8FBFF"
+}
+
+# Boot menu — high-contrast dark rows with sky-cyan active highlight
++ boot_menu {
+    left = 10%
+    top = 22%
+    width = 80%
+    height = 55%
+
+    item_font = "Unifont Regular 16"
+    item_color = "#CBD5E1"
+    selected_item_font = "Unifont Regular 16"
+    selected_item_color = "#F8FBFF"
+
+    item_height = 40
+    item_padding = 14
+    item_spacing = 6
+    item_icon_space = 12
+    icon_width = 24
+    icon_height = 24
+
+    menu_pixmap_style = "boot_menu_*.png"
+    selected_item_pixmap_style = "select_*.png"
+
+    scrollbar = true
+    scrollbar_width = 8
+    scrollbar_thumb = "scrollbar_thumb_*.png"
+}
+
+# Timeout progress bar (localized via GRUB @TIMEOUT_NOTIFICATION_MIDDLE@)
++ progress_bar {
+    id = "__timeout__"
+    left = 10%
+    top = 81%
+    width = 80%
+    height = 28
+
+    font = "Unifont Regular 16"
+    text_color = "#E6F1FC"
+    fg_color = "#38BDF8"
+    bg_color = "#0C1B33"
+    border_color = "#254E80"
+    text = "@TIMEOUT_NOTIFICATION_MIDDLE@"
+}
+
+# Navigation hint bar (localized via GRUB @KEYMAP_MIDDLE@ for non-English locales)
++ label {
+    left = 4%
+    top = 100%-50
+    width = 92%
+    height = 28
+    align = "center"
+    font = "Unifont Regular 16"
+    color = "#CBD5E1"
+    text = "@KEYMAP_MIDDLE@"
+}

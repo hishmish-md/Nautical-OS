@@ -1,0 +1,119 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 3840 2160" width="3840" height="2160" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Nautical OS Light Sea Horizon Wallpaper">
+  <defs>
+    <!-- Atmospheric daylight sea-sky gradient -->
+    <linearGradient id="skyGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#B9D9F7"/>
+      <stop offset="28%" stop-color="#D7EBFC"/>
+      <stop offset="56%" stop-color="#EEF6FE"/>
+      <stop offset="72%" stop-color="#F8FBFF"/>
+      <stop offset="100%" stop-color="#E3F1FD"/>
+    </linearGradient>
+
+    <!-- Soft coastal sun halo at horizon -->
+    <radialGradient id="sunGlow" cx="50%" cy="61%" r="42%" fx="50%" fy="61%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.96"/>
+      <stop offset="22%" stop-color="#E0F2FE" stop-opacity="0.78"/>
+      <stop offset="52%" stop-color="#BAE6FD" stop-opacity="0.30"/>
+      <stop offset="100%" stop-color="#BAE6FD" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- High-altitude cloud veil -->
+    <linearGradient id="cloudGrad1" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.68"/>
+      <stop offset="100%" stop-color="#DBEAFE" stop-opacity="0.08"/>
+    </linearGradient>
+
+    <!-- Deep ocean base -->
+    <linearGradient id="seaBase" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#93C5FD"/>
+      <stop offset="14%" stop-color="#60A5FA"/>
+      <stop offset="44%" stop-color="#3B82F6"/>
+      <stop offset="78%" stop-color="#1D4ED8"/>
+      <stop offset="100%" stop-color="#1E3A8A"/>
+    </linearGradient>
+
+    <!-- Specular water shimmer reflection -->
+    <linearGradient id="waterShimmer" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.72"/>
+      <stop offset="35%" stop-color="#E0F2FE" stop-opacity="0.34"/>
+      <stop offset="100%" stop-color="#93C5FD" stop-opacity="0"/>
+    </linearGradient>
+
+    <!-- Layered wave gradients -->
+    <linearGradient id="waveFar" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#7DD3FC" stop-opacity="0.52"/>
+      <stop offset="100%" stop-color="#3B82F6" stop-opacity="0.18"/>
+    </linearGradient>
+    <linearGradient id="waveMid" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.42"/>
+      <stop offset="100%" stop-color="#1D4ED8" stop-opacity="0.60"/>
+    </linearGradient>
+    <linearGradient id="waveNear" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#2563EB" stop-opacity="0.58"/>
+      <stop offset="100%" stop-color="#172554" stop-opacity="0.88"/>
+    </linearGradient>
+
+    <filter id="softBlur" x="-10%" y="-10%" width="120%" height="120%">
+      <feGaussianBlur stdDeviation="28"/>
+    </filter>
+    <filter id="subtleGlow" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="10"/>
+    </filter>
+  </defs>
+
+  <!-- Sky backdrop -->
+  <rect width="3840" height="2160" fill="url(#skyGrad)"/>
+
+  <!-- Atmospheric sun glow -->
+  <ellipse cx="1920" cy="1310" rx="1560" ry="780" fill="url(#sunGlow)"/>
+
+  <!-- Soft cirrus cloud ribbons -->
+  <g filter="url(#softBlur)" opacity="0.85">
+    <path d="M -120 420 Q 680 300 1480 410 T 3080 350 T 3960 440 L 3960 560 Q 2940 470 1920 530 T -120 550 Z" fill="url(#cloudGrad1)"/>
+    <path d="M -100 760 Q 940 650 1860 740 T 3940 680 L 3940 820 Q 2820 790 1760 850 T -100 840 Z" fill="#FFFFFF" opacity="0.42"/>
+    <ellipse cx="760" cy="980" rx="740" ry="95" fill="#FFFFFF" opacity="0.46"/>
+    <ellipse cx="3040" cy="940" rx="820" ry="110" fill="#FFFFFF" opacity="0.40"/>
+  </g>
+
+  <!-- Subtle celestial compass geometry in upper sky -->
+  <g stroke="#2563EB" stroke-opacity="0.09" fill="none">
+    <circle cx="1920" cy="1320" r="680" stroke-width="2" stroke-dasharray="10 16"/>
+    <circle cx="1920" cy="1320" r="980" stroke-width="1.5" stroke-dasharray="4 14"/>
+    <line x1="1920" y1="320" x2="1920" y2="1320" stroke-width="1.5"/>
+    <line x1="1120" y1="880" x2="2720" y2="880" stroke-width="1" stroke-opacity="0.05"/>
+  </g>
+
+  <!-- Subtle morning North Star emblem above horizon -->
+  <g transform="translate(1920, 620)" opacity="0.34">
+    <polygon points="0,-54 9,-9 54,0 9,9 0,54 -9,9 -54,0 -9,-9" fill="#2563EB"/>
+    <circle cx="0" cy="0" r="6" fill="#FFFFFF"/>
+  </g>
+
+  <!-- Distant misty headland silhouettes -->
+  <path d="M 0 1322 Q 420 1265 920 1296 T 1740 1322 L 0 1322 Z" fill="#93C5FD" opacity="0.36"/>
+  <path d="M 2220 1322 Q 2820 1272 3320 1288 T 3840 1266 L 3840 1322 Z" fill="#93C5FD" opacity="0.30"/>
+
+  <!-- Ocean plane -->
+  <rect x="0" y="1320" width="3840" height="840" fill="url(#seaBase)"/>
+
+  <!-- Crisp atmospheric horizon light band -->
+  <rect x="0" y="1315" width="3840" height="12" fill="#FFFFFF" opacity="0.72" filter="url(#subtleGlow)"/>
+
+  <!-- Sun reflection path across sea -->
+  <polygon points="1540,1322 2300,1322 2680,2160 1160,2160" fill="url(#waterShimmer)" filter="url(#softBlur)"/>
+
+  <!-- Layered calm sea swells -->
+  <path d="M 0 1420 Q 640 1378 1280 1418 T 2560 1412 T 3840 1425 L 3840 2160 L 0 2160 Z" fill="url(#waveFar)"/>
+  <path d="M 0 1580 Q 760 1525 1540 1575 T 3080 1568 T 3840 1590 L 3840 2160 L 0 2160 Z" fill="url(#waveMid)"/>
+  <path d="M 0 1790 Q 860 1720 1780 1785 T 3460 1775 T 3840 1805 L 3840 2160 L 0 2160 Z" fill="url(#waveNear)"/>
+
+  <!-- Delicate specular ripple highlights -->
+  <g stroke="#FFFFFF" stroke-linecap="round" opacity="0.46">
+    <line x1="1620" y1="1385" x2="2220" y2="1385" stroke-width="3"/>
+    <line x1="1700" y1="1450" x2="2140" y2="1450" stroke-width="2.5" opacity="0.7"/>
+    <line x1="1580" y1="1535" x2="2260" y2="1535" stroke-width="2" opacity="0.55"/>
+    <line x1="1740" y1="1640" x2="2100" y2="1640" stroke-width="2" opacity="0.42"/>
+    <line x1="1660" y1="1755" x2="2180" y2="1755" stroke-width="1.5" opacity="0.30"/>
+  </g>
+</svg>

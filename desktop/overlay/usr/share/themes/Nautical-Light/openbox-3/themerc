@@ -1,0 +1,83 @@
+# Nautical OS — Openbox Light Frosted Glass Theme
+# Matches the white frosted glass & cool ocean blue Hyprland aesthetic.
+
+border.width: 2
+padding.width: 8
+padding.height: 5
+window.handle.width: 3
+window.client.padding.width: 0
+window.client.padding.height: 0
+menu.overlap.x: -2
+menu.overlap.y: 0
+
+window.active.border.color: #2563EB
+window.inactive.border.color: #CBD5E1
+window.active.client.color: #F8FBFF
+window.inactive.client.color: #F2F7FD
+
+window.active.title.bg: flat solid
+window.active.title.bg.color: #EAF3FC
+window.active.label.bg: parentrelative
+window.active.label.text.color: #0F172A
+window.active.handle.bg: flat solid
+window.active.handle.bg.color: #E6F0FA
+window.active.grip.bg: flat solid
+window.active.grip.bg.color: #93C5FD
+
+window.inactive.title.bg: flat solid
+window.inactive.title.bg.color: #F2F7FD
+window.inactive.label.bg: parentrelative
+window.inactive.label.text.color: #64748B
+window.inactive.handle.bg: flat solid
+window.inactive.handle.bg.color: #F2F7FD
+window.inactive.grip.bg: flat solid
+window.inactive.grip.bg.color: #CBD5E1
+
+window.active.button.unpressed.bg: parentrelative
+window.active.button.unpressed.image.color: #2563EB
+window.active.button.hover.bg: flat solid
+window.active.button.hover.bg.color: #DBEAFE
+window.active.button.hover.image.color: #1D4ED8
+window.active.button.pressed.bg: flat solid
+window.active.button.pressed.bg.color: #2563EB
+window.active.button.pressed.image.color: #FFFFFF
+window.active.button.disabled.bg: parentrelative
+window.active.button.disabled.image.color: #94A3B8
+
+window.inactive.button.unpressed.bg: parentrelative
+window.inactive.button.unpressed.image.color: #94A3B8
+window.inactive.button.hover.bg: flat solid
+window.inactive.button.hover.bg.color: #E2E8F0
+window.inactive.button.hover.image.color: #0F172A
+window.inactive.button.pressed.bg: flat solid
+window.inactive.button.pressed.bg.color: #CBD5E1
+window.inactive.button.pressed.image.color: #0F172A
+window.inactive.button.disabled.bg: parentrelative
+window.inactive.button.disabled.image.color: #CBD5E1
+
+menu.border.width: 1
+menu.border.color: #93C5FD
+menu.items.bg: flat solid
+menu.items.bg.color: #F8FBFF
+menu.items.text.color: #0F172A
+menu.items.active.bg: flat solid
+menu.items.active.bg.color: #DBEAFE
+menu.items.active.text.color: #1D4ED8
+menu.items.disabled.text.color: #94A3B8
+menu.title.bg: flat solid
+menu.title.bg.color: #EAF3FC
+menu.title.text.color: #2563EB
+menu.separator.color: #CBD5E1
+menu.separator.padding.width: 6
+menu.separator.padding.height: 4
+
+osd.border.width: 2
+osd.border.color: #2563EB
+osd.bg: flat solid
+osd.bg.color: #F8FBFF
+osd.label.bg: parentrelative
+osd.label.text.color: #0F172A
+osd.hilight.bg: flat solid
+osd.hilight.bg.color: #2563EB
+osd.unhilight.bg: flat solid
+osd.unhilight.bg.color: #E2E8F0

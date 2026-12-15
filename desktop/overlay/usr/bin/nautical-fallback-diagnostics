@@ -1,0 +1,67 @@
+#!/usr/bin/env sh
+# Nautical OS — Fallback session & GPU diagnostics utility
+# Runs inside a terminal when --print is passed or launches a terminal window automatically.
+
+set -eu
+
+print_report() {
+    printf '============================================================\n'
+    printf '  Nautical OS — Desktop & Graphics Diagnostics\n'
+    printf '============================================================\n\n'
+    printf 'Session Type   : %s\n' "${XDG_SESSION_TYPE:-unknown}"
+    printf 'Desktop        : %s\n' "${XDG_CURRENT_DESKTOP:-unknown}"
+    printf 'Wayland Display: %s\n' "${WAYLAND_DISPLAY:-none}"
+    printf 'X11 Display    : %s\n' "${DISPLAY:-none}"
+    printf 'Active Theme   : %s\n' "$(nautical-theme status 2>/dev/null || echo unknown)"
+    printf 'Kernel         : %s\n\n' "$(uname -srm 2>/dev/null || echo unknown)"
+
+    printf '[DRM / GPU Devices]\n'
+    if [ -d /dev/dri ]; then
+        ls -la /dev/dri 2>/dev/null || true
+    else
+        printf '  /dev/dri not present (software rendering / VM without KMS)\n'
+    fi
+    printf '\n'
+
+    printf '[Hyprland & Portal Binaries]\n'
+    for bin in Hyprland hyprpaper hyprlock hypridle waybar fuzzel openbox tint2 rofi feh; do
+        if command -v "$bin" >/dev/null 2>&1; then
+            printf '  [OK]      %s\n' "$bin"
+        else
+            printf '  [MISSING] %s\n' "$bin"
+        fi
+    done
+    printf '\n'
+
+    printf '[Audio (PipeWire / WirePlumber)]\n'
+    if command -v wpctl >/dev/null 2>&1; then
+        wpctl status 2>/dev/null | head -n 18 || printf '  wpctl unavailable\n'
+    else
+        printf '  wpctl not installed\n'
+    fi
+    printf '\n'
+
+    printf '[External Nautical Binaries]\n'
+    for ext in /usr/bin/nautical-ui /usr/bin/nautical-install; do
+        if [ -x "$ext" ]; then
+            printf '  [PRESENT] %s\n' "$ext"
+        else
+            printf '  [ABSENT]  %s (optional)\n' "$ext"
+        fi
+    done
+    printf '\n============================================================\n'
+}
+
+if [ "${1:-}" = "--print" ]; then
+    print_report
+    exit 0
+fi
+
+if [ -t 1 ]; then
+    print_report
+    printf 'Press Enter to close...'
+    read -r _ || true
+    exit 0
+fi
+
+exec nautical-fallback-terminal -e sh -c 'nautical-fallback-diagnostics --print; printf "Press Enter to close..."; read -r _'

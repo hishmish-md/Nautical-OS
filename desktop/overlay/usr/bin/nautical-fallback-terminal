@@ -1,0 +1,23 @@
+#!/usr/bin/env sh
+# Nautical OS — Resilient terminal launcher (works in both Wayland and low-GPU X11 VMs)
+
+set -eu
+
+if [ -n "${WAYLAND_DISPLAY:-}" ] && command -v kitty >/dev/null 2>&1; then
+    exec kitty "$@"
+fi
+
+# Under X11 / low-GPU VMs, allow software GL for Kitty if hardware GL is unavailable,
+# and fall back cleanly to xterm if Kitty cannot initialize.
+if command -v kitty >/dev/null 2>&1; then
+    if LIBGL_ALWAYS_SOFTWARE=1 kitty "$@" 2>/dev/null; then
+        exit 0
+    fi
+fi
+
+if command -v xterm >/dev/null 2>&1; then
+    exec xterm -fa "JetBrainsMono Nerd Font" -fs 11 -bg "#F7FAFE" -fg "#0F172A" "$@"
+fi
+
+printf 'nautical-fallback-terminal: no terminal emulator found.\n' >&2
+exit 1

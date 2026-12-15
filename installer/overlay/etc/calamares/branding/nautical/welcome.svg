@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 250" width="760" height="250">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0.25" y2="1">
+      <stop stop-color="#091422"/>
+      <stop offset=".48" stop-color="#192D48"/>
+      <stop offset=".75" stop-color="#627FA8"/>
+      <stop offset="1" stop-color="#DCEBFA"/>
+    </linearGradient>
+    <linearGradient id="sea" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#355980"/>
+      <stop offset="1" stop-color="#091422"/>
+    </linearGradient>
+    <radialGradient id="sun">
+      <stop stop-color="#FFFFFF" stop-opacity=".88"/>
+      <stop offset=".45" stop-color="#DCEBFA" stop-opacity=".24"/>
+      <stop offset="1" stop-color="#DCEBFA" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect x="0" y="0" width="760" height="250" fill="url(#sky)"/>
+  <circle cx="584" cy="162" r="164" fill="url(#sun)"/>
+  <g fill="#DCEBFA">
+    <circle cx="332" cy="34" r="1.1"/><circle cx="716" cy="26" r="1.5"/>
+    <circle cx="508" cy="86" r="1.5"/><circle cx="446" cy="45" r="1.2"/>
+    <circle cx="526" cy="17" r="1"/><circle cx="642" cy="47" r="1.6"/>
+    <circle cx="685" cy="72" r="1.2"/><circle cx="562" cy="36" r="1.1"/>
+    <circle cx="625" cy="103" r="1.1"/><circle cx="486" cy="27" r=".8"/>
+  </g>
+  <g fill="none" stroke="#DCEBFA" stroke-opacity=".45">
+    <path d="M461 177a123 123 0 0 1 246 0" stroke-dasharray="2 6"/>
+    <path d="M442 177a142 142 0 0 1 284 0" stroke-opacity=".2"/>
+    <path d="M584 106v53" stroke-dasharray="2 4"/>
+  </g>
+  <path fill="#fff" d="M584 55l4 21 16 4-16 4-4 21-4-21-16-4 16-4z"/>
+  <path fill="#fff" d="M549 177a35 35 0 0 1 70 0Z"/>
+  <rect y="177" width="760" height="73" fill="url(#sea)"/>
+  <path fill="none" stroke="#fff" stroke-width="1.5" d="M0 177H760"/>
+  <g fill="none" stroke="#DCEBFA" stroke-linecap="round">
+    <path d="M526 183h113M547 188h65M565 194h57M552 201h34M592 201h18M567 209h43M584 219h27M570 228h18" opacity=".72"/>
+    <path d="M22 198h69M127 210h156M240 192h34M295 209h47M408 188h51M448 223h61M690 201h66M688 216h20M191 227h33M52 236h66" opacity=".17"/>
+  </g>
+  <g font-family="Noto Sans, sans-serif">
+    <text x="40" y="46" fill="#DCEBFA" font-size="14" letter-spacing="3">OFFLINE INSTALLATION</text>
+    <text x="39" y="91" fill="#FFFFFF" font-size="28" font-weight="600">Use a dedicated empty disk</text>
+    <text x="40" y="128" fill="#FFFFFF" font-size="17">Review the drive and layout before installing.</text>
+  </g>
+</svg>

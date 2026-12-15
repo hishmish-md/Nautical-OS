@@ -1,0 +1,7 @@
+# Nautical OS — Per-user desktop visual settings
+# Managed by nautical-settings (never overwrites unrelated user configs).
+
+[visual]
+animations = true
+transparency = true
+reduced_motion = false

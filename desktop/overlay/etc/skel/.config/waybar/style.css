@@ -1,0 +1,199 @@
+/* Nautical OS — Waybar frosted glass stylesheet */
+/* Dynamic palette imported from nautical-theme generated CSS */
+
+@import "../nautical/generated/waybar-theme.css";
+
+* {
+  border: none;
+  border-radius: 0;
+  font-family: "Inter", "JetBrainsMono Nerd Font", sans-serif;
+  font-size: 13px;
+  font-weight: 500;
+  min-height: 0;
+}
+
+window#waybar {
+  background: @nautical_surface;
+  color: @nautical_fg;
+  border: 1px solid @nautical_border;
+  border-radius: 14px;
+  box-shadow: 0 4px 18px @nautical_shadow;
+  transition: background-color 220ms ease, border-color 220ms ease, color 220ms ease;
+}
+
+tooltip {
+  background: @nautical_surface_solid;
+  color: @nautical_fg;
+  border: 1px solid @nautical_border;
+  border-radius: 10px;
+  padding: 6px 10px;
+}
+
+tooltip label {
+  color: @nautical_fg;
+}
+
+#custom-nautical {
+  color: @nautical_accent;
+  font-size: 17px;
+  font-weight: 700;
+  padding: 0 12px 0 14px;
+  margin: 4px 2px 4px 6px;
+  border-radius: 10px;
+  background: @nautical_accent_soft;
+  transition: background-color 160ms ease, color 160ms ease;
+}
+
+#custom-nautical:hover {
+  background: @nautical_accent;
+  color: @nautical_accent_fg;
+}
+
+#custom-install {
+  background: @nautical_accent;
+  color: @nautical_accent_fg;
+  font-weight: 600;
+  padding: 0 12px;
+  margin: 4px 2px;
+  border-radius: 10px;
+}
+
+#custom-install:hover {
+  background: @nautical_accent_hover;
+}
+
+#workspaces {
+  margin: 4px 2px;
+  padding: 0 4px;
+  border-radius: 10px;
+  background: transparent;
+}
+
+#workspaces button {
+  padding: 0 9px;
+  margin: 0 2px;
+  border-radius: 8px;
+  color: @nautical_fg_muted;
+  background: transparent;
+  transition: all 160ms ease;
+}
+
+#workspaces button:hover {
+  background: @nautical_surface_hover;
+  color: @nautical_fg;
+}
+
+#workspaces button.active {
+  background: @nautical_accent;
+  color: @nautical_accent_fg;
+  font-weight: 700;
+  padding: 0 12px;
+}
+
+#workspaces button.urgent {
+  background: @nautical_danger;
+  color: @nautical_accent_fg;
+}
+
+#window {
+  margin: 4px 8px;
+  padding: 0 8px;
+  color: @nautical_fg_muted;
+  font-weight: 500;
+}
+
+#clock {
+  padding: 0 14px;
+  margin: 4px 0;
+  border-radius: 10px;
+  color: @nautical_fg;
+  font-weight: 600;
+  letter-spacing: 0.2px;
+}
+
+#clock:hover {
+  background: @nautical_surface_hover;
+}
+
+#tray,
+#idle_inhibitor,
+#custom-clipboard,
+#wireplumber,
+#network,
+#backlight,
+#battery,
+#custom-theme,
+#custom-nautical-float,
+#custom-notifications,
+#custom-power {
+  padding: 0 10px;
+  margin: 4px 2px;
+  border-radius: 10px;
+  color: @nautical_fg;
+  background: transparent;
+  transition: background-color 160ms ease, color 160ms ease;
+}
+
+#idle_inhibitor:hover,
+#custom-clipboard:hover,
+#wireplumber:hover,
+#network:hover,
+#backlight:hover,
+#battery:hover,
+#custom-theme:hover,
+#custom-nautical-float:hover,
+#custom-notifications:hover,
+#custom-power:hover {
+  background: @nautical_surface_hover;
+}
+
+#idle_inhibitor.activated {
+  color: @nautical_accent;
+  background: @nautical_accent_soft;
+}
+
+#wireplumber.muted {
+  color: @nautical_fg_muted;
+}
+
+#network.disconnected {
+  color: @nautical_warning;
+}
+
+#battery.charging,
+#battery.plugged {
+  color: @nautical_success;
+}
+
+#battery.warning:not(.charging) {
+  color: @nautical_warning;
+}
+
+#battery.critical:not(.charging) {
+  background: @nautical_danger;
+  color: @nautical_accent_fg;
+}
+
+#custom-theme {
+  color: @nautical_accent;
+  font-size: 14px;
+}
+
+#custom-nautical-float {
+  color: @nautical_accent;
+  font-size: 14px;
+}
+
+#custom-notifications {
+  font-size: 14px;
+}
+
+#custom-power {
+  margin-right: 6px;
+  color: @nautical_fg_muted;
+  font-size: 14px;
+}
+
+#custom-power:hover {
+  color: @nautical_danger;
+}

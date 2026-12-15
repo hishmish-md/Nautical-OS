@@ -1,0 +1,23 @@
+# Nautical Recovery — Arch Linux Package Dependencies
+# Install with: sudo pacman -S --needed $(grep -vE '^\s*(#|$)' packages.txt)
+
+# --- Core Runtime & GTK4 Graphical Interface ---
+python
+python-gobject
+gtk4
+
+# --- Safe Local Backup & Explicit Authorization ---
+rsync
+polkit
+util-linux
+
+# --- Recommended: Arch Btrfs + Snapper Snapshot Recovery ---
+# (Nautical gracefully handles systems where snapper/btrfs are absent)
+btrfs-progs
+snapper
+
+# --- Recommended: Dual-Kernel GRUB Recovery ---
+linux-lts
+linux-lts-headers
+grub
+grub-btrfs

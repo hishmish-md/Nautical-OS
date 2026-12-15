@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC
+ "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<policyconfig>
+  <vendor>Nautical Recovery</vendor>
+  <icon_name>nautical-recovery</icon_name>
+
+  <action id="org.nautical.recovery.snapper-create">
+    <description>Create a named Snapper root snapshot</description>
+    <message>Authentication is required to create a named Btrfs root snapshot via Snapper.</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/bin/snapper</annotate>
+  </action>
+</policyconfig>

@@ -1,0 +1,30 @@
+[package]
+name = "nautical-ui"
+description = "Nautical desktop, diagnostics, and local assistant"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+publish = false
+default-run = "nautical-ui"
+
+[dependencies]
+gtk = { package = "gtk4", version = "0.10", features = ["v4_12"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml_edit = "0.24"
+libc = "0.2"
+tempfile = "3"
+
+[profile.dev]
+debug = 0
+
+[profile.release]
+strip = "debuginfo"
+
+[[bin]]
+name = "nautical-ui"
+path = "src/main.rs"
+
+[[bin]]
+name = "nautical-voice"
+path = "src/voice.rs"

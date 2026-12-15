@@ -1,0 +1,678 @@
+#!/usr/bin/env python3
+"""Nautical OS theme generator and switcher.
+
+Usage:
+    nautical-theme light
+    nautical-theme twilight
+    nautical-theme toggle
+    nautical-theme apply
+    nautical-theme status
+
+Generates per-component theme files from shared TOML definitions into
+$XDG_CONFIG_HOME/nautical/generated/ without overwriting user-edited files.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tomllib
+from pathlib import Path
+from typing import Any
+
+VALID_THEMES = ("light", "twilight")
+DEFAULT_THEMES_DIR = Path("/usr/share/nautical/themes")
+MANAGED_MARKER = "nautical-managed: true"
+
+
+def xdg_path(env_var: str, fallback: str) -> Path:
+    raw = os.environ.get(env_var, "").strip()
+    if raw:
+        return Path(raw).expanduser()
+    return Path.home() / fallback
+
+
+def hex_to_rgb(hex_color: str) -> tuple[int, int, int]:
+    value = hex_color.strip().lstrip("#")
+    if len(value) != 6:
+        raise ValueError(f"Expected 6-digit hex color, got {hex_color!r}")
+    return int(value[0:2], 16), int(value[2:4], 16), int(value[4:6], 16)
+
+
+def rgba_css(hex_color: str, alpha: float) -> str:
+    r, g, b = hex_to_rgb(hex_color)
+    return f"rgba({r}, {g}, {b}, {alpha:.2f})"
+
+
+def rgba_hypr(hex_color: str, alpha: float) -> str:
+    value = hex_color.strip().lstrip("#").lower()
+    a = max(0, min(255, round(alpha * 255)))
+    return f"rgba({value}{a:02x})"
+
+
+def rgba_fuzzel(hex_color: str, alpha: float) -> str:
+    value = hex_color.strip().lstrip("#").lower()
+    a = max(0, min(255, round(alpha * 255)))
+    return f"{value}{a:02x}"
+
+
+def deep_merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
+    result = dict(base)
+    for key, val in override.items():
+        if isinstance(val, dict) and isinstance(result.get(key), dict):
+            result[key] = deep_merge(result[key], val)
+        else:
+            result[key] = val
+    return result
+
+
+def load_toml_if_exists(path: Path) -> dict[str, Any]:
+    if not path.is_file():
+        return {}
+    with path.open("rb") as fh:
+        return tomllib.load(fh)
+
+
+def load_theme(theme_name: str, themes_dir: Path, config_dir: Path) -> dict[str, Any]:
+    theme_file = themes_dir / f"{theme_name}.toml"
+    if not theme_file.is_file():
+        raise FileNotFoundError(f"Theme definition not found: {theme_file}")
+    data = load_toml_if_exists(theme_file)
+    # Apply optional user overrides without touching system files
+    nautical_cfg = config_dir / "nautical"
+    for override_file in (
+        nautical_cfg / "overrides.toml",
+        nautical_cfg / f"overrides-{theme_name}.toml",
+    ):
+        override = load_toml_if_exists(override_file)
+        if override:
+            data = deep_merge(data, override)
+    return data
+
+
+def read_active_theme(config_dir: Path) -> str:
+    cfg = load_toml_if_exists(config_dir / "nautical" / "theme.toml")
+    active = str(cfg.get("active", "light")).strip().lower()
+    return active if active in VALID_THEMES else "light"
+
+
+def write_active_theme(config_dir: Path, theme_name: str) -> None:
+    path = config_dir / "nautical" / "theme.toml"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.is_file():
+        original = path.read_text(encoding="utf-8")
+        if re.search(r'(?m)^active\s*=\s*"[^"]*"', original):
+            updated = re.sub(
+                r'(?m)^active\s*=\s*"[^"]*"',
+                f'active = "{theme_name}"',
+                original,
+                count=1,
+            )
+        else:
+            updated = original.rstrip("\n") + f'\nactive = "{theme_name}"\n'
+        path.write_text(updated, encoding="utf-8", newline="\n")
+    else:
+        content = (
+            "# Nautical OS per-user theme configuration\n"
+            f'active = "{theme_name}"\n'
+        )
+        path.write_text(content, encoding="utf-8", newline="\n")
+
+
+def sha256_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def load_manifest(state_dir: Path) -> dict[str, str]:
+    manifest_path = state_dir / "nautical" / "managed-files.json"
+    if not manifest_path.is_file():
+        return {}
+    try:
+        loaded = json.loads(manifest_path.read_text(encoding="utf-8"))
+        return loaded if isinstance(loaded, dict) else {}
+    except (json.JSONDecodeError, OSError):
+        return {}
+
+
+def save_manifest(state_dir: Path, manifest: dict[str, str]) -> None:
+    manifest_path = state_dir / "nautical" / "managed-files.json"
+    manifest_path.parent.mkdir(parents=True, exist_ok=True)
+    manifest_path.write_text(
+        json.dumps(manifest, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+
+
+def safe_write_generated(
+    path: Path,
+    content: str,
+    manifest: dict[str, str],
+    *,
+    force: bool = False,
+) -> tuple[bool, str]:
+    """Write a generated file only if unmodified by the user (or --force)."""
+    key = str(path)
+    encoded = content.encode("utf-8")
+    new_hash = sha256_bytes(encoded)
+
+    if path.exists():
+        existing_bytes = path.read_bytes()
+        existing_hash = sha256_bytes(existing_bytes)
+        recorded_hash = manifest.get(key)
+        if not force:
+            if recorded_hash is not None and existing_hash != recorded_hash:
+                return False, f"skipped (user modified): {path}"
+            if recorded_hash is None:
+                text_preview = existing_bytes[:512].decode("utf-8", errors="ignore")
+                if MANAGED_MARKER not in text_preview:
+                    return False, f"skipped (unmanaged existing file): {path}"
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(encoded)
+    manifest[key] = new_hash
+    return True, f"wrote: {path}"
+
+
+def render_wallpaper_png(
+    svg_path: Path,
+    cache_dir: Path,
+    theme_name: str,
+) -> Path:
+    """Render SVG wallpaper to a crisp cached PNG for hyprpaper/hyprlock if rsvg-convert exists."""
+    target_png = cache_dir / "nautical" / f"wallpaper-{theme_name}.png"
+    target_png.parent.mkdir(parents=True, exist_ok=True)
+    rsvg = shutil.which("rsvg-convert")
+    if rsvg and svg_path.is_file():
+        needs_render = not target_png.is_file() or (
+            svg_path.stat().st_mtime > target_png.stat().st_mtime
+        )
+        if needs_render:
+            try:
+                subprocess.run(
+                    [rsvg, "-w", "3840", "-h", "2160", "-o", str(target_png), str(svg_path)],
+                    check=True,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+            except (subprocess.SubprocessError, OSError):
+                pass
+    return target_png
+
+
+def lua_quote(value: str) -> str:
+    escaped = value.replace("\\", "\\\\").replace('"', '\\"')
+    return f'"{escaped}"'
+
+
+def load_visual_settings(config_dir: Path) -> dict[str, bool]:
+    raw = load_toml_if_exists(config_dir / "nautical" / "desktop-settings.toml")
+    visual = raw.get("visual", {}) if isinstance(raw.get("visual"), dict) else {}
+    return {
+        "animations": bool(visual.get("animations", True)),
+        "transparency": bool(visual.get("transparency", True)),
+        "reduced_motion": bool(visual.get("reduced_motion", False)),
+    }
+
+
+def lua_bool(val: bool) -> str:
+    return "true" if val else "false"
+
+
+def build_hypr_theme_lua(t: dict[str, Any], wallpaper_path: Path, visual: dict[str, bool]) -> str:
+    c = t["colors"]
+    g = t["glass"]
+    geom = t["geometry"]
+    meta = t["meta"]
+    transparency = visual["transparency"]
+    animations = visual["animations"]
+    reduced_motion = visual["reduced_motion"]
+    active_opacity = 0.96 if transparency else 1.00
+    inactive_opacity = 0.90 if transparency else 1.00
+    border_active = f"{rgba_hypr(c['border'], 0.92)} {rgba_hypr(c['accent_secondary'], 0.85)} 45deg"
+    border_inactive = rgba_hypr(c["border_inactive"], 0.55)
+    shadow = rgba_hypr(c["shadow"], g["shadow_alpha"])
+    return f"""-- {MANAGED_MARKER}
+-- Generated by nautical-theme ({meta['label']}) for Hyprland 0.57.2+ hyprland.lua
+-- Edit ~/.config/nautical/overrides.toml or use nautical-settings instead of editing this file.
+
+return {{
+    name = {lua_quote(meta['name'])},
+    border_width = {geom['border_width']},
+    gaps_in = {geom['gaps_in']},
+    gaps_out = {geom['gaps_out']},
+    rounding = {geom['radius']},
+    blur_enabled = {lua_bool(transparency)},
+    blur_size = {geom['blur_size']},
+    blur_passes = {geom['blur_passes']},
+    active_opacity = {active_opacity:.2f},
+    inactive_opacity = {inactive_opacity:.2f},
+    animations_enabled = {lua_bool(animations)},
+    reduced_motion = {lua_bool(reduced_motion)},
+    border_active = {lua_quote(border_active)},
+    border_inactive = {lua_quote(border_inactive)},
+    shadow = {lua_quote(shadow)},
+    wallpaper = {lua_quote(str(wallpaper_path))},
+}}
+"""
+
+
+def build_hyprlock_theme(t: dict[str, Any], wallpaper_path: Path) -> str:
+    c = t["colors"]
+    g = t["glass"]
+    meta = t["meta"]
+    typo = t["typography"]
+    return f"""# {MANAGED_MARKER}
+# Generated by nautical-theme ({meta['label']})
+
+$nautical_lock_bg = {wallpaper_path}
+$nautical_lock_surface = {rgba_hypr(c['surface'], g['panel_alpha'])}
+$nautical_lock_fg = {rgba_hypr(c['fg'], 1.0)}
+$nautical_lock_muted = {rgba_hypr(c['fg_muted'], 0.90)}
+$nautical_lock_accent = {rgba_hypr(c['accent'], 1.0)}
+$nautical_lock_border = {rgba_hypr(c['border'], 0.78)}
+$nautical_lock_fail = {rgba_hypr(c['danger'], 1.0)}
+$nautical_lock_caps = {rgba_hypr(c['warning'], 1.0)}
+$nautical_lock_font = {typo['ui_font']}
+"""
+
+
+def build_hyprpaper_conf(t: dict[str, Any], wallpaper_path: Path) -> str:
+    meta = t["meta"]
+    return f"""# {MANAGED_MARKER}
+# Generated by nautical-theme ({meta['label']}) — current hyprpaper block syntax
+
+splash = false
+ipc = true
+
+wallpaper {{
+    monitor =
+    path = {wallpaper_path}
+    fit_mode = cover
+}}
+"""
+
+
+def build_rofi_rasi(t: dict[str, Any]) -> str:
+    c = t["colors"]
+    meta = t["meta"]
+    typo = t["typography"]
+    return f"""/* {MANAGED_MARKER} */
+/* Generated by nautical-theme ({meta['label']}) for Openbox X11 fallback */
+
+* {{
+    font: "{typo['ui_font']} {typo['ui_size']}";
+    bg: {c['surface']};
+    bg-alt: {c['bg_alt']};
+    fg: {c['fg']};
+    fg-muted: {c['fg_muted']};
+    accent: {c['accent']};
+    accent-soft: {c['accent_soft']};
+    border-col: {c['border_subtle']};
+    background-color: transparent;
+    text-color: @fg;
+}}
+
+window {{
+    background-color: @bg;
+    border: 2px;
+    border-color: @border-col;
+    border-radius: 12px;
+    padding: 16px;
+    width: 540px;
+}}
+
+inputbar {{
+    background-color: @bg-alt;
+    border-radius: 8px;
+    padding: 8px 12px;
+    margin: 0 0 10px 0;
+    children: [ prompt, entry ];
+}}
+
+prompt {{
+    text-color: @accent;
+    margin: 0 8px 0 0;
+}}
+
+listview {{
+    lines: 9;
+    spacing: 4px;
+}}
+
+element {{
+    padding: 8px 10px;
+    border-radius: 8px;
+}}
+
+element selected {{
+    background-color: @accent-soft;
+    text-color: @fg;
+}}
+"""
+
+
+def build_waybar_css(t: dict[str, Any], visual: dict[str, bool]) -> str:
+    c = t["colors"]
+    g = t["glass"]
+    meta = t["meta"]
+    bar_alpha = g["bar_alpha"] if visual["transparency"] else 1.00
+    no_motion = (not visual["animations"]) or visual["reduced_motion"]
+    motion_block = ""
+    if no_motion:
+        motion_block = (
+            "\n/* Reduced motion / animations disabled */\n"
+            "window#waybar, window#waybar * {\n"
+            "  transition: none;\n"
+            "}\n"
+        )
+    return f"""/* {MANAGED_MARKER} */
+/* Generated by nautical-theme ({meta['label']}) */
+
+@define-color nautical_bg {c['bg']};
+@define-color nautical_surface {rgba_css(c['surface'], bar_alpha)};
+@define-color nautical_surface_solid {c['surface']};
+@define-color nautical_surface_hover {rgba_css(c['surface_hover'], 0.90 if visual['transparency'] else 1.00)};
+@define-color nautical_surface_active {rgba_css(c['surface_active'], 0.94 if visual['transparency'] else 1.00)};
+@define-color nautical_fg {c['fg']};
+@define-color nautical_fg_muted {c['fg_muted']};
+@define-color nautical_accent {c['accent']};
+@define-color nautical_accent_hover {c['accent_hover']};
+@define-color nautical_accent_soft {rgba_css(c['accent_soft'], 0.82 if visual['transparency'] else 1.00)};
+@define-color nautical_accent_fg {c['accent_fg']};
+@define-color nautical_border {rgba_css(c['border_subtle'], g['border_alpha'])};
+@define-color nautical_shadow {rgba_css(c['shadow'], g['shadow_alpha'])};
+@define-color nautical_success {c['success']};
+@define-color nautical_warning {c['warning']};
+@define-color nautical_danger {c['danger']};
+{motion_block}"""
+
+
+def build_swaync_css(t: dict[str, Any], visual: dict[str, bool]) -> str:
+    c = t["colors"]
+    g = t["glass"]
+    meta = t["meta"]
+    panel_alpha = g["panel_alpha"] if visual["transparency"] else 1.00
+    popup_alpha = g["popup_alpha"] if visual["transparency"] else 1.00
+    return f"""/* {MANAGED_MARKER} */
+/* Generated by nautical-theme ({meta['label']}) */
+
+@define-color cc-bg {rgba_css(c['surface'], panel_alpha)};
+@define-color noti-bg {rgba_css(c['surface'], popup_alpha)};
+@define-color noti-bg-hover {rgba_css(c['surface_hover'], 0.94 if visual['transparency'] else 1.00)};
+@define-color noti-bg-focus {rgba_css(c['surface_active'], 0.95 if visual['transparency'] else 1.00)};
+@define-color noti-border-color {rgba_css(c['border_subtle'], g['border_alpha'])};
+@define-color text-color {c['fg']};
+@define-color text-color-disabled {c['fg_muted']};
+@define-color accent-color {c['accent']};
+@define-color accent-fg {c['accent_fg']};
+@define-color accent-soft {rgba_css(c['accent_soft'], 0.85 if visual['transparency'] else 1.00)};
+@define-color danger-color {c['danger']};
+"""
+
+
+def build_kitty_conf(t: dict[str, Any], visual: dict[str, bool]) -> str:
+    term = t["terminal"]
+    g = t["glass"]
+    c = t["colors"]
+    meta = t["meta"]
+    term_alpha = g["terminal_alpha"] if visual["transparency"] else 1.00
+    lines = [
+        f"# {MANAGED_MARKER}",
+        f"# Generated by nautical-theme ({meta['label']})",
+        "",
+        f"background_opacity {term_alpha:.2f}",
+        f"foreground {term['foreground']}",
+        f"background {term['background']}",
+        f"cursor {term['cursor']}",
+        f"cursor_text_color {term['cursor_text']}",
+        f"selection_background {term['selection_bg']}",
+        f"selection_foreground {term['selection_fg']}",
+        f"url_color {c['accent']}",
+        f"active_border_color {c['accent']}",
+        f"inactive_border_color {c['border_inactive']}",
+        f"active_tab_foreground {c['accent_fg']}",
+        f"active_tab_background {c['accent']}",
+        f"inactive_tab_foreground {c['fg_muted']}",
+        f"inactive_tab_background {c['bg_alt']}",
+        f"tab_bar_background {c['bg']}",
+        "",
+    ]
+    for i in range(16):
+        lines.append(f"color{i} {term[f'color{i}']}")
+    return "\n".join(lines) + "\n"
+
+
+def build_fuzzel_ini(t: dict[str, Any], visual: dict[str, bool]) -> str:
+    c = t["colors"]
+    g = t["glass"]
+    meta = t["meta"]
+    popup_alpha = g["popup_alpha"] if visual["transparency"] else 1.00
+    return f"""# {MANAGED_MARKER}
+# Generated by nautical-theme ({meta['label']})
+
+[colors]
+background={rgba_fuzzel(c['surface'], popup_alpha)}
+text={rgba_fuzzel(c['fg'], 1.0)}
+prompt={rgba_fuzzel(c['accent'], 1.0)}
+placeholder={rgba_fuzzel(c['fg_muted'], 0.85)}
+input={rgba_fuzzel(c['fg'], 1.0)}
+match={rgba_fuzzel(c['accent'], 1.0)}
+selection={rgba_fuzzel(c['accent_soft'], 0.92)}
+selection-text={rgba_fuzzel(c['fg'], 1.0)}
+selection-match={rgba_fuzzel(c['accent_hover'], 1.0)}
+counter={rgba_fuzzel(c['fg_muted'], 0.90)}
+border={rgba_fuzzel(c['border'], 0.65)}
+"""
+
+
+def build_gtk_css(t: dict[str, Any]) -> str:
+    c = t["colors"]
+    meta = t["meta"]
+    return f"""/* {MANAGED_MARKER} */
+/* Generated by nautical-theme ({meta['label']}) */
+
+@define-color accent_color {c['accent']};
+@define-color accent_bg_color {c['accent']};
+@define-color accent_fg_color {c['accent_fg']};
+@define-color window_bg_color {c['bg']};
+@define-color window_fg_color {c['fg']};
+@define-color view_bg_color {c['surface']};
+@define-color view_fg_color {c['fg']};
+@define-color headerbar_bg_color {c['bg_alt']};
+@define-color headerbar_fg_color {c['fg']};
+@define-color card_bg_color {c['surface']};
+@define-color card_fg_color {c['fg']};
+"""
+
+
+def update_gtk_settings_ini(config_dir: Path, t: dict[str, Any], manifest: dict[str, str], force: bool) -> list[str]:
+    meta = t["meta"]
+    typo = t["typography"]
+    prefer_dark = "1" if meta["variant"] == "dark" else "0"
+    content = f"""# {MANAGED_MARKER}
+[Settings]
+gtk-theme-name={meta['gtk_theme']}
+gtk-icon-theme-name={meta['icon_theme']}
+gtk-cursor-theme-name={meta['cursor_theme']}
+gtk-cursor-theme-size={meta['cursor_size']}
+gtk-font-name={typo['ui_font']} {typo['ui_size']}
+gtk-application-prefer-dark-theme={prefer_dark}
+gtk-xft-antialias=1
+gtk-xft-hinting=1
+gtk-xft-hintstyle=hintslight
+gtk-xft-rgba=rgb
+"""
+    notes: list[str] = []
+    for subdir in ("gtk-3.0", "gtk-4.0"):
+        target = config_dir / subdir / "settings.ini"
+        _, msg = safe_write_generated(target, content, manifest, force=force)
+        notes.append(msg)
+    return notes
+
+
+def run_live_reloads(t: dict[str, Any], generated_dir: Path, wallpaper_path: Path) -> None:
+    meta = t["meta"]
+    if shutil.which("gsettings"):
+        for args in (
+            ["gsettings", "set", "org.gnome.desktop.interface", "color-scheme", meta["gtk_color_scheme"]],
+            ["gsettings", "set", "org.gnome.desktop.interface", "gtk-theme", meta["gtk_theme"]],
+            ["gsettings", "set", "org.gnome.desktop.interface", "icon-theme", meta["icon_theme"]],
+        ):
+            subprocess.run(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    if os.environ.get("HYPRLAND_INSTANCE_SIGNATURE") and shutil.which("hyprctl"):
+        subprocess.run(["hyprctl", "reload"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if wallpaper_path.is_file():
+            subprocess.run(
+                ["hyprctl", "hyprpaper", "wallpaper", f",{wallpaper_path},cover"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+    elif os.environ.get("DISPLAY") and shutil.which("feh") and wallpaper_path.is_file():
+        subprocess.run(
+            ["feh", "--no-fehbg", "--bg-fill", str(wallpaper_path)],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+
+    if shutil.which("swaync-client"):
+        subprocess.run(["swaync-client", "-rs"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    if shutil.which("pkill"):
+        subprocess.run(["pkill", "-SIGUSR2", "waybar"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        subprocess.run(["pkill", "-SIGUSR1", "kitty"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def apply_theme(
+    theme_name: str,
+    *,
+    themes_dir: Path,
+    config_dir: Path,
+    cache_dir: Path,
+    state_dir: Path,
+    force: bool = False,
+    reload_live: bool = True,
+) -> list[str]:
+    theme = load_theme(theme_name, themes_dir, config_dir)
+    visual = load_visual_settings(config_dir)
+    manifest = load_manifest(state_dir)
+    generated_dir = config_dir / "nautical" / "generated"
+
+    svg_path = Path(theme["meta"]["wallpaper_svg"])
+    wallpaper_png = render_wallpaper_png(svg_path, cache_dir, theme_name)
+    # Use cached PNG if rendered (or expected path for hyprpaper/hyprlock)
+    wallpaper_target = wallpaper_png
+
+    outputs = {
+        generated_dir / "hypr-theme.lua": build_hypr_theme_lua(theme, wallpaper_target, visual),
+        generated_dir / "hyprlock-theme.conf": build_hyprlock_theme(theme, wallpaper_target),
+        generated_dir / "hyprpaper.conf": build_hyprpaper_conf(theme, wallpaper_target),
+        generated_dir / "waybar-theme.css": build_waybar_css(theme, visual),
+        generated_dir / "swaync-theme.css": build_swaync_css(theme, visual),
+        generated_dir / "kitty-theme.conf": build_kitty_conf(theme, visual),
+        generated_dir / "fuzzel-theme.ini": build_fuzzel_ini(theme, visual),
+        generated_dir / "gtk-theme.css": build_gtk_css(theme),
+        generated_dir / "rofi-theme.rasi": build_rofi_rasi(theme),
+    }
+
+    report: list[str] = []
+    for path, content in outputs.items():
+        _, msg = safe_write_generated(path, content, manifest, force=force)
+        report.append(msg)
+
+    report.extend(update_gtk_settings_ini(config_dir, theme, manifest, force=force))
+    save_manifest(state_dir, manifest)
+    write_active_theme(config_dir, theme_name)
+
+    if reload_live:
+        run_live_reloads(theme, generated_dir, wallpaper_target)
+
+    return report
+
+
+def parse_args(argv: list[str]) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        prog="nautical-theme",
+        description="Switch and generate Nautical OS desktop themes (light | twilight).",
+    )
+    parser.add_argument(
+        "action",
+        choices=("light", "twilight", "toggle", "apply", "status"),
+        help="Theme to activate, toggle between light/twilight, re-apply current, or show status.",
+    )
+    parser.add_argument(
+        "--themes-dir",
+        type=Path,
+        default=DEFAULT_THEMES_DIR,
+        help=f"Directory containing theme TOML files (default: {DEFAULT_THEMES_DIR}).",
+    )
+    parser.add_argument(
+        "--no-reload",
+        action="store_true",
+        help="Generate theme files without reloading running desktop daemons.",
+    )
+    parser.add_argument(
+        "--force",
+        action="store_true",
+        help="Overwrite generated files even if manually modified by the user.",
+    )
+    parser.add_argument(
+        "--verbose",
+        "-v",
+        action="store_true",
+        help="Print each file action.",
+    )
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(sys.argv[1:] if argv is None else argv)
+    config_dir = xdg_path("XDG_CONFIG_HOME", ".config")
+    cache_dir = xdg_path("XDG_CACHE_HOME", ".cache")
+    state_dir = xdg_path("XDG_STATE_HOME", ".local/state")
+
+    current = read_active_theme(config_dir)
+    if args.action == "status":
+        print(current)
+        return 0
+
+    if args.action == "toggle":
+        target = "twilight" if current == "light" else "light"
+    elif args.action == "apply":
+        target = current
+    else:
+        target = args.action
+
+    try:
+        report = apply_theme(
+            target,
+            themes_dir=args.themes_dir,
+            config_dir=config_dir,
+            cache_dir=cache_dir,
+            state_dir=state_dir,
+            force=args.force,
+            reload_live=not args.no_reload,
+        )
+    except Exception as exc:
+        print(f"nautical-theme: error: {exc}", file=sys.stderr)
+        return 1
+
+    if args.verbose:
+        for line in report:
+            print(line)
+    else:
+        skipped = [line for line in report if line.startswith("skipped")]
+        for line in skipped:
+            print(f"nautical-theme: {line}", file=sys.stderr)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

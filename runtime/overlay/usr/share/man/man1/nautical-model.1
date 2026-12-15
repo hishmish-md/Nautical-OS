@@ -1,0 +1,232 @@
+.TH NAUTICAL-MODEL 1 "December 2026" "Nautical OS 0.1.0" "User Commands"
+.SH NAME
+nautical-model \- local AI model management and serving controller for Nautical OS
+.SH SYNOPSIS
+.B nautical-model
+.I list
+.br
+.B nautical-model
+.I status
+.br
+.B nautical-model
+.I start
+.RB < light | full | custom >
+.RI [ OPTIONS ]
+.br
+.B nautical-model
+.I stop
+.br
+.B nautical-model
+.I import
+.I PATH
+.RI [ OPTIONS ]
+.br
+.B nautical-model
+.I config
+.RI [ show | "set KEY VALUE" | reset ]
+.SH DESCRIPTION
+.B nautical-model
+manages local AI model payloads and user-level systemd serving for Nautical OS.
+It binds exclusively to loopback
+.B 127.0.0.1:8787
+and exposes an OpenAI-compatible
+.B /v1/chat/completions
+endpoint serving the model alias
+.BR nautical .
+.PP
+No-AI mode is supported as a first-class default: the user service is disabled by default and no background AI processes run until started explicitly.
+All model serving enforces strict offline environment variables, disables vLLM analytics and HuggingFace Hub network access, prohibits
+.BR \-\-trust\-remote\-code ,
+and rejects arbitrary Python modules or pickle-only weights.
+.SH COMMANDS
+.TP
+.B list
+List installed built-in profiles
+.RB ( light ", " full ),
+their HuggingFace and optional sibling GGUF payloads, origin metadata from
+.B nautical-model.json
+(upstream vs fine-tuned), hot-imported custom models, detected NVIDIA CUDA GPU and VRAM headroom, and available providers.
+.TP
+.B status
+Report current serving state, active profile, installed profiles, active provider, loopback endpoint, live
+.B /health
+probe status, origin metadata
+.RB ( model_origin ", " fine_tuned ),
+systemd unit state, NVIDIA VRAM metrics, and idle unload timing.
+.TP
+.BI "start " "<light|full|custom> [OPTIONS]"
+Validate payloads and checksums, select a compatible provider, persist state, and start or hot-switch
+.BR nautical-model.service .
+.TP
+.B stop
+Reliably stop
+.B nautical-model-idle.timer
+and
+.BR nautical-model.service ,
+wait until loopback port 8787 is closed, and return to No-AI mode. Idempotent if already stopped.
+.TP
+.BI "import " "PATH [OPTIONS]"
+Validate a local HuggingFace directory (containing
+.BR config.json ,
+tokenizer files, and
+.B .safetensors
+weights) or a
+.B .gguf
+file, compute SHA-256 checksums, and register the canonical path in
+.B ~/.config/nautical/model.toml
+without copying weights. Hot-imported models can be started immediately without rebuilding.
+.TP
+.BI "config " "[show | set KEY VALUE | reset]"
+Inspect or update per-user resource budgets and runtime preferences.
+.SH START OPTIONS
+.TP
+.B \-\-cpu
+Force CPU-only serving
+.RB ( llama-server
+for GGUF or
+.B vllm-cpu
+for CPU-compatible HuggingFace models).
+.TP
+.BI \-\-provider " NAME"
+Explicitly select
+.BR auto ", " vllm-gpu ", " vllm-cpu ", or " llama-server .
+.TP
+.BI \-\-name " ALIAS"
+Select a specific imported custom model when starting
+.BR custom .
+.TP
+.BI \-\-context " TOKENS"
+Override maximum context length (256..131072, clamped to model
+.BR max_position_embeddings ).
+.TP
+.BI \-\-gpu-memory " RATIO"
+Explicit GPU memory utilization cap (0.10..0.98). Honored while leaving 1 GiB desktop headroom when feasible and warning if VRAM is low.
+.TP
+.BI \-\-threads " COUNT"
+Override CPU thread count (1..256).
+.TP
+.B \-\-no-verify
+Skip SHA-256 checksum verification for this launch.
+.TP
+.B \-\-dry-run
+Validate payloads, compute GPU headroom, and print the launch argv and offline environment without starting the service.
+.SH IMPORT OPTIONS
+.TP
+.BI \-\-name " ALIAS"
+Assign a custom identifier (ASCII letters, digits, '-', '_', '.').
+.TP
+.B \-\-set-default
+Set as the default target for
+.BR "nautical-model start custom" .
+.TP
+.B \-\-no-checksum
+Skip SHA-256 digest calculation during import.
+.SH GPU MEMORY HEADROOM AND PROVIDERS
+The GPU vLLM runtime
+.RB ( /opt/nautical/runtime/gpu/bin/vllm )
+is CUDA-only.
+.B nautical-model
+detects native NVIDIA devices
+.RB ( /dev/nvidia0 )
+and WSL2 NVIDIA
+.RB ( /dev/dxg
+verified via
+.BR nvidia-smi ),
+and never loads AMD devices into CUDA.
+.PP
+When NVIDIA VRAM is queried via
+.BR "nvidia-smi --query-gpu=memory.total,memory.free --format=csv,noheader,nounits" ,
+at least 1 GiB (1024 MiB) is reserved for the desktop.
+Default GPU budgets cap at ~5.5 GiB for
+.B light
+and ~9.0 GiB for
+.BR full ,
+further bounded by the user's
+.B gpu_memory_utilization
+limit.
+In
+.B auto
+mode, if spendable VRAM is below 3.75 GiB
+.RB ( light )
+or 7.0 GiB
+.RB ( full )
+and a sibling GGUF with
+.B /usr/bin/llama-server
+is available, CPU GGUF is automatically selected.
+.PP
+Quantization is inferred from
+.BR config.json :
+bitsandbytes NF4 passes
+.B \-\-quantization bitsandbytes \-\-load-format bitsandbytes
+and AWQ passes
+.BR "\-\-quantization awq" .
+.SH MODEL METADATA
+If a model directory contains
+.BR nautical-model.json ,
+.B nautical-model
+reads
+.BR fine_tuned ,
+.BR base_model ,
+.BR profile ,
+and
+.B display_name
+to report truthfully whether the installed payload is
+.B upstream
+.RB ( fine_tuned=false )
+or
+.B fine-tuned
+.RB ( fine_tuned=true ).
+.SH FILES
+.TP
+.I /var/lib/nautical/models/light
+Built-in Light HuggingFace model directory (e.g., Qwen2.5-3B-Instruct NF4).
+.TP
+.I /var/lib/nautical/models/full
+Built-in Full HuggingFace model directory (e.g., Qwen2.5-7B-Instruct NF4 or AWQ).
+.TP
+.I /var/lib/nautical/models/light.gguf, full.gguf
+Optional sibling GGUF payloads for CPU fallback via
+.BR /usr/bin/llama-server .
+.TP
+.I /etc/nautical/model-defaults.toml
+System-wide default resource and runtime preferences.
+.TP
+.I ~/.config/nautical/model.toml
+Per-user preferences and imported custom model registry.
+.TP
+.I $XDG_RUNTIME_DIR/nautical/model-state.toml
+Runtime state for active target, provider, PID, and idle tracking.
+.SH EXIT STATUS
+.TP
+.B 0
+Success.
+.TP
+.B 2
+Invalid CLI arguments.
+.TP
+.B 3
+Model or target not found.
+.TP
+.B 4
+Path or model payload validation failed.
+.TP
+.B 5
+Security policy violation.
+.TP
+.B 6
+Checksum verification failed.
+.TP
+.B 7
+Provider or hardware capability unsupported.
+.TP
+.B 8
+Configuration error.
+.TP
+.B 9
+Systemd or service lifecycle error.
+.TP
+.B 10
+I/O error.
+.SH SEE ALSO
+.BR systemctl (1),
+.BR nvidia-smi (1)

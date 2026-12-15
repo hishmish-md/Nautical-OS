@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Offline Assistant, Memory &amp; Voice — Nautical OS Handbook</title>
+  <link rel="icon" type="image/svg+xml" href="assets/nautical-star.svg">
+  <link rel="stylesheet" href="assets/handbook.css">
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to main content</a>
+
+  <header class="topbar" role="banner">
+    <button type="button" id="menu-toggle" class="menu-toggle" aria-controls="sidebar" aria-expanded="false" aria-label="Toggle navigation menu">☰ Menu</button>
+    <a class="brand" href="index.html">
+      <img src="assets/nautical-star.svg" alt="" width="28" height="28">
+      <span>Nautical Handbook</span>
+      <span class="brand-sub">Offline</span>
+    </a>
+    <div class="search-wrap" role="search">
+      <label class="skip-link" for="handbook-search">Search the handbook</label>
+      <input id="handbook-search" class="search-input" type="search" placeholder="Search handbook (press /)" autocomplete="off" aria-expanded="false" aria-controls="search-results">
+      <span class="search-hint" aria-hidden="true">/</span>
+      <div id="search-results" class="search-results" role="listbox" aria-label="Search results"></div>
+    </div>
+    <div class="topbar-actions">
+      <a class="btn" href="hotkeys.html">Hotkeys</a>
+      <button type="button" id="theme-toggle" class="btn" aria-pressed="false"><span class="theme-label">Light</span></button>
+      <button type="button" id="print-btn" class="btn">Print</button>
+    </div>
+  </header>
+
+  <div class="shell">
+    <nav id="sidebar" class="sidebar" aria-label="Handbook chapters">
+      <div class="nav-group-label">Chapters</div>
+      <ul class="nav-list">
+        <li><a href="index.html">Overview &amp; Start Here</a></li>
+        <li><a href="install.html">Safe UEFI Installation &amp; Encryption</a></li>
+        <li><a href="desktop.html">Desktop, Terminal, Waybar &amp; Projects</a></li>
+        <li><a href="packages-containers.html">Packages, Upgrades, AUR &amp; Docker</a></li>
+        <li><a href="recovery.html">Snapshots, Backups &amp; Recovery</a></li>
+        <li><a href="assistant.html" aria-current="page">Offline Assistant, Memory &amp; Voice</a></li>
+        <li><a href="troubleshooting.html">Troubleshooting, NVIDIA &amp; LTS</a></li>
+      </ul>
+      <div class="nav-group-label">Quick Reference</div>
+      <ul class="nav-list">
+        <li><a href="hotkeys.html">Printable One-Page Hotkeys</a></li>
+      </ul>
+      <div class="page-toc" aria-label="On this page">
+        <div class="nav-group-label">On This Page</div>
+        <ul id="page-toc-list"></ul>
+      </div>
+    </nav>
+
+    <main id="main-content" class="content" tabindex="-1">
+      <section class="hero">
+        <p class="hero-kicker">Chapter 5 · Local AI &amp; Privacy</p>
+        <h1>Offline Assistant, Memory &amp; Voice</h1>
+        <p>Run optional local models on loopback port <code>8787</code>, stay in No-AI mode by default, keep private SQLite memory under strict permissions, and control microphone consent.</p>
+      </section>
+
+      <div class="callout warn">
+        <div class="callout-title">Implementation Status Transparency</div>
+        <p>The local model manager <code>nautical-model</code> and its systemd user units are implemented and ready to manage local serving. In the current repository tree, the higher-level <code>nautical</code> assistant CLI and <code>nautical-ui</code> GTK shell have core internal modules (private SQLite storage, confirmation guard, local docs ingestion, and one-shot voice capture) while their top-level user entrypoints remain under active integration. This chapter documents both the live <code>nautical-model</code> commands and the verified architecture of those assistant modules.</p>
+      </div>
+
+      <figure class="figure">
+        <img src="assets/illustrations/offline-assistant-architecture.svg" alt="Architecture diagram of Nautical's offline assistant: human input and one-shot local voice, policy and private 0600 SQLite store with confirmation guard, and local model runtime on 127.0.0.1:8787.">
+        <figcaption>Figure 4: All inference stays on <code>127.0.0.1:8787</code>. No arbitrary commands from model text are ever executed.</figcaption>
+      </figure>
+
+      <h2 id="profiles">Model Profiles: Light, Full, and None (No-AI)</h2>
+      <p>System model weights live under <code>/var/lib/nautical/models/</code> and isolated runtimes live under <code>/opt/nautical/runtime/</code>.</p>
+      <ul>
+        <li><strong>None / No-AI (supported default):</strong> No model service runs in the background, freeing all RAM and GPU VRAM. The entire operating system works normally without AI.</li>
+        <li><strong>Light profile:</strong> Smaller bundled local model profile intended for systems with moderate memory or CPU fallback.</li>
+        <li><strong>Full profile:</strong> Larger bundled local model profile intended for systems with higher VRAM or RAM capacity.</li>
+        <li><strong>Custom local models:</strong> You may import local HuggingFace directories (<code>.safetensors</code> + <code>config.json</code> + tokenizer) or <code>.gguf</code> files. Unsafe remote-code hooks (<code>auto_map</code>, <code>.py</code> files, pickle weights) are rejected by security policy.</li>
+      </ul>
+
+      <h2 id="nautical-model-cli">Managing Local Models with <code>nautical-model</code></h2>
+      <p>Inference binds strictly to loopback at <code>http://127.0.0.1:8787/v1/chat/completions</code> using the OpenAI-compatible model alias <code>nautical</code>:</p>
+      <pre><code># List bundled profiles (light, full), imported custom models, and providers
+nautical-model list
+
+# Check serving state, loopback endpoint, systemd unit, and resource budgets
+nautical-model status
+
+# Start a model profile (GPU auto-detected, or force CPU-only)
+nautical-model start light
+nautical-model start light --cpu
+nautical-model start full --gpu-memory 0.80 --context 8192
+
+# Preview exact launch command and offline env vars without starting
+nautical-model start light --cpu --dry-run
+
+# Stop serving cleanly and return to No-AI mode
+nautical-model stop
+
+# Import a local HuggingFace folder or .gguf file (no weights copied; SHA-256 verified)
+nautical-model import /path/to/model --name my-model
+
+# View or adjust user preferences (~/.config/nautical/model.toml)
+nautical-model config show
+nautical-model config set idle_unload_minutes 30</code></pre>
+      <p>By default, <code>nautical-model-idle.timer</code> automatically unloads an idle model after <strong>30 minutes</strong> (set <code>idle_unload_minutes</code> to <code>0</code> to disable auto-unload).</p>
+
+      <h2 id="safety-boundaries">Action Boundaries &amp; Human Confirmation</h2>
+      <p>By contract and design in <code>assistant/</code>:</p>
+      <ul>
+        <li><strong>No arbitrary command execution:</strong> Model text never directly runs shell commands or modifies your system.</li>
+        <li><strong>Explicit human confirmation:</strong> Any supported maintenance preview (such as a planned package transaction or allowlisted service restart) produces a preview with a single-use opaque confirmation token that expires in 5 minutes. The language model has no route to approve or apply changes.</li>
+        <li><strong>No automatic downloads:</strong> The assistant does not silently fetch remote binaries, scripts, or models.</li>
+      </ul>
+
+      <h2 id="private-memory">Private Local Memory</h2>
+      <p>When assistant memory is used, notes are stored locally in a personal SQLite database (<code>nautical.sqlite3</code>) inside a user-owned directory with mode <code>0700</code> and database file mode <code>0600</code> (with <code>PRAGMA secure_delete=ON</code>):</p>
+      <ul>
+        <li><strong>Automatic secret redaction:</strong> Lines matching passwords, API keys, bearer tokens, private key blocks, JWTs, or email credentials are stripped or rejected before saving or sending to the local model.</li>
+        <li><strong>Scoped &amp; expirable:</strong> Memories can be scoped globally or per project slug and optionally given an expiration window.</li>
+        <li><strong>Your data stays local:</strong> Nothing is synced to any remote service.</li>
+      </ul>
+
+      <h2 id="voice-consent">Microphone Consent &amp; Offline Voice</h2>
+      <p>Voice input is strictly opt-in and runs 100% locally using <code>arecord</code> (from <code>alsa-utils</code>) piped in memory to <code>whisper-cli</code> with the local model <code>/usr/share/nautical/voice/ggml-base.en.bin</code> (overrideable via <code>NAUTICAL_WHISPER_MODEL</code>):</p>
+      <ul>
+        <li><strong>One-shot capture only:</strong> Recording runs for a bounded window (timed or hold-to-talk) and stops immediately if the UI closes.</li>
+        <li><strong>No audio saved to disk:</strong> PCM audio is passed directly over a pipe to <code>whisper-cli</code> and discarded from memory.</li>
+        <li><strong>Draft-only wake behavior:</strong> Even when voice is triggered (<kbd>SUPER</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd> via <code>nautical-launch-ui --voice</code> once UI integration is active), transcription only populates a text draft—it never auto-submits a prompt or approves a system action.</li>
+        <li><strong>Hardware &amp; mixer control:</strong> You can mute or disable your microphone globally at any time in <code>pavucontrol</code> or via <code>wpctl set-mute @DEFAULT_AUDIO_SOURCE@ 1</code>.</li>
+      </ul>
+
+      <h2 id="tool-learning">Offline Tool &amp; Documentation Learning</h2>
+      <p>Nautical's documentation store indexes local manual pages and plain-text/HTML documentation (up to 2 MiB per file, including <code>.gz</code> man pages) into a local SQLite FTS5 full-text index:</p>
+      <ul>
+        <li><strong>Never executes the indexed tool:</strong> Ingesting documentation reads files only—it never invokes the program being documented.</li>
+        <li><strong>Sanitized before indexing:</strong> Control characters, private keys, and personal home paths are sanitized before storage.</li>
+        <li><strong>Offline by default:</strong> Network documentation fetching is never part of the model's operation vocabulary.</li>
+      </ul>
+
+      <nav class="pager" aria-label="Chapter navigation">
+        <a href="recovery.html"><small>← Previous</small>Snapshots, Backups &amp; Recovery</a>
+        <a href="troubleshooting.html"><small>Next Chapter →</small>Troubleshooting, NVIDIA &amp; LTS</a>
+      </nav>
+      <p class="footer-note">Nautical OS Offline Handbook · Chapter 5</p>
+    </main>
+  </div>
+
+  <script src="assets/search-index.js"></script>
+  <script src="assets/handbook.js"></script>
+</body>
+</html>

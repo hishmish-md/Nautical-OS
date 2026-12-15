@@ -1,0 +1,11 @@
+[Unit]
+Description=Nautical OS Local Model Idle Unload Timer
+
+[Timer]
+OnActiveSec=1min
+OnUnitActiveSec=1min
+AccuracySec=15s
+Unit=nautical-model-idle.service
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,101 @@
+# `nautical-model` CLI Reference
+
+All commands produce deterministic plain-text output suitable for both interactive terminals and scripts.
+
+## Commands
+
+### `nautical-model list`
+
+Lists built-in model profiles (`light`, `full`), imported custom models, and detected runtime providers (`vllm-gpu`, `vllm-cpu`, `llama-server`, GPU device presence, and `no-ai` support).
+
+### `nautical-model status`
+
+Displays current serving state (`running`, `starting`, `stopped (no-ai)`, `failed`), active mode, provider, loopback endpoint (`http://127.0.0.1:8787/v1/chat/completions`), served model alias (`nautical`), `/health` probe result, systemd user unit state, idle unload timer setting, and effective resource budgets.
+
+### `nautical-model start <light|full|custom> [OPTIONS]`
+
+Validates the target payload, verifies checksums, selects a compatible provider, persists state, and starts (or cleanly switches) `nautical-model.service`.
+
+Options:
+- `--cpu`: Force CPU-only serving (`llama-server` for GGUF or `vllm-cpu` for CPU-compatible HF).
+- `--provider <auto|vllm-gpu|vllm-cpu|llama-server>`: Explicitly request a provider.
+- `--name <alias>`: Select a named imported custom model when starting `custom` (also accepted as `start custom <alias>` or `start custom:<alias>`).
+- `--context <tokens>`: Override max context length (`256..=131072`, automatically clamped to the model's `max_position_embeddings`).
+- `--gpu-memory <ratio>`: Override GPU VRAM utilization (`0.10..=0.98`).
+- `--threads <count>`: Override CPU thread count (`1..=256`).
+- `--no-verify`: Skip checksum verification for this launch.
+- `--dry-run`: Validate everything and print the exact launch command and offline environment variables without starting the service.
+
+Examples:
+```bash
+nautical-model start light
+nautical-model start light --cpu
+nautical-model start full --gpu-memory 0.80 --context 8192
+nautical-model start custom my-model --cpu
+nautical-model start light --cpu --dry-run
+```
+
+### `nautical-model stop`
+
+Reliably stops `nautical-model-idle.timer` and `nautical-model.service`, waits until the systemd unit is inactive and loopback port `8787` is closed, and transitions the system into **No-AI** mode. Idempotent if already stopped.
+
+### `nautical-model import <PATH> [OPTIONS]`
+
+Validates a local HuggingFace model folder (containing `config.json`, tokenizer, and `.safetensors` weights) or a `.gguf` file (or folder containing a single `.gguf` file), computes SHA-256 checksums, and registers the canonical path in `~/.config/nautical/model.toml` without copying weights.
+
+Options:
+- `--name <alias>`: Custom identifier (alphanumeric, `-`, `_`, `.`; cannot be `light`, `full`, `custom`, or `none`).
+- `--set-default`: Make this model the default for `nautical-model start custom`.
+- `--no-checksum`: Skip SHA-256 computation on import.
+
+### `nautical-model config [show | set <key> <value> | reset]`
+
+Views or modifies per-user preferences in `~/.config/nautical/model.toml`.
+
+Supported keys:
+- `gpu_memory_utilization` (`0.10..=0.98`, default `0.85`)
+- `context_length` (`256..=131072`, default `4096`)
+- `cpu_threads` (`1..=256` or `auto`, default `auto`)
+- `cpu_kv_cache_space_gib` (`1..=128`, default `4`)
+- `max_num_seqs_gpu` (`1..=256`, default `1`)
+- `max_num_seqs_cpu` (`1..=64`, default `1`)
+- `idle_unload_minutes` (`0..=1440`, default `30`; `0` disables idle unloading)
+- `verify_checksums` (`true`/`false`, default `true`)
+- `allow_gguf_fallback` (`true`/`false`, default `true`)
+- `prefer_provider` (`auto`, `vllm-gpu`, `vllm-cpu`, `llama-server`, default `auto`)
+
+### Internal Systemd Entrypoints
+
+- `nautical-model serve`: Executed by `nautical-model.service`. Re-validates the configured target, enforces offline environment variables, and `exec`s the selected provider directly so systemd manages the process cgroup cleanly.
+- `nautical-model idle-check`: Executed every minute by `nautical-model-idle.timer`. Polls loopback `127.0.0.1:8787/metrics` for in-flight requests and completed token/request counters, and stops the model cleanly when idle time reaches `idle_unload_minutes`.
+
+## Environment Overrides (Testing & Integration)
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `NAUTICAL_MODEL_DIR` | `/var/lib/nautical/models` | Override built-in model directory |
+| `NAUTICAL_GPU_VLLM_BIN` | `/opt/nautical/runtime/gpu/bin/vllm` | Override GPU vLLM executable path |
+| `NAUTICAL_CPU_VLLM_BIN` | `/opt/nautical/runtime/cpu/bin/vllm` | Override CPU vLLM executable path |
+| `NAUTICAL_LLAMA_SERVER_BIN` | `/usr/bin/llama-server` | Override `llama-server` executable path |
+| `NAUTICAL_SYSTEM_CONFIG` | `/etc/nautical/model-defaults.toml` | Override system defaults TOML |
+| `NAUTICAL_CONFIG_PATH` | `$XDG_CONFIG_HOME/nautical/model.toml` | Override user config path |
+| `NAUTICAL_STATE_PATH` | `$XDG_RUNTIME_DIR/nautical/model-state.toml` | Override runtime state path |
+| `NAUTICAL_PORT` | `8787` | Override loopback port |
+| `NAUTICAL_ASSUME_GPU` | *(auto-detect)* | Force NVIDIA GPU detection (`0`/`1`) in tests |
+| `NAUTICAL_NVIDIA_MEMORY_MIB` | *(queried via `nvidia-smi`)* | Override `total,free` MiB CSV in tests |
+| `NAUTICAL_NO_SYSTEMD` | *(unset)* | Disable `systemctl --user` probing (`1`) |
+
+## Exit Codes
+
+| Code | Meaning |
+| --- | --- |
+| `0` | Success |
+| `2` | Invalid CLI arguments |
+| `3` | Requested model or target not found |
+| `4` | Path or model payload validation failed |
+| `5` | Security policy violation (`auto_map`, `.py` files, pickle weights, path traversal) |
+| `6` | Checksum verification failed |
+| `7` | Provider or hardware capability unsupported |
+| `8` | Configuration error |
+| `9` | Systemd or serving lifecycle error |
+| `10` | I/O error |

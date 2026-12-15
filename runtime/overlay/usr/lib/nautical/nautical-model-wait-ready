@@ -1,0 +1,18 @@
+#!/bin/sh
+# Wait until nautical-model reports health: ready on loopback 127.0.0.1:8787.
+# Usage: nautical-model-wait-ready [timeout_seconds]
+set -eu
+
+TIMEOUT="${1:-60}"
+ELAPSED=0
+
+while [ "$ELAPSED" -lt "$TIMEOUT" ]; do
+    if /usr/bin/nautical-model status | grep -q '^health: ready$'; then
+        exit 0
+    fi
+    sleep 1
+    ELAPSED=$((ELAPSED + 1))
+done
+
+echo "nautical-model did not become ready within ${TIMEOUT}s" >&2
+exit 1

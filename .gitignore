@@ -27,3 +27,5 @@
 /.work/
 /out/
 /payloads/
+# Tiny text placeholders in the runtime test corpus.
+!runtime/tests/fixtures/models/*/model.safetensors

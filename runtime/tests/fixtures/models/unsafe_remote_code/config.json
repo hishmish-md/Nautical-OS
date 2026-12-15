@@ -1,0 +1,8 @@
+{
+  "architectures": ["CustomCausalLM"],
+  "model_type": "custom",
+  "max_position_embeddings": 8192,
+  "auto_map": {
+    "AutoModelForCausalLM": "modeling_custom.CustomCausalLM"
+  }
+}

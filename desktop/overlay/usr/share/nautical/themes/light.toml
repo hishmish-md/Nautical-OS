@@ -1,0 +1,85 @@
+# Nautical OS — Light Frosted Glass Theme
+# Shared source-of-truth tokens for /usr/bin/nautical-theme
+
+[meta]
+name = "light"
+label = "Nautical Light"
+variant = "light"
+gtk_theme = "Adwaita"
+gtk_color_scheme = "prefer-light"
+icon_theme = "Papirus-Light"
+cursor_theme = "Adwaita"
+cursor_size = 24
+wallpaper_svg = "/usr/share/nautical/wallpapers/nautical-light.svg"
+
+[typography]
+ui_font = "Inter"
+mono_font = "JetBrainsMono Nerd Font"
+ui_size = 11
+mono_size = 11
+
+[geometry]
+radius = 12
+radius_sm = 8
+border_width = 2
+gaps_in = 6
+gaps_out = 12
+blur_size = 7
+blur_passes = 3
+
+[colors]
+bg = "#F2F7FD"
+bg_alt = "#E6F0FA"
+surface = "#F8FBFF"
+surface_hover = "#EAF3FC"
+surface_active = "#D8EAFC"
+fg = "#0F172A"
+fg_muted = "#475569"
+accent = "#2563EB"
+accent_hover = "#1D4ED8"
+accent_soft = "#DBEAFE"
+accent_fg = "#FFFFFF"
+accent_secondary = "#0EA5E9"
+border = "#2563EB"
+border_subtle = "#93C5FD"
+border_inactive = "#CBD5E1"
+shadow = "#0F172A"
+success = "#0D9488"
+warning = "#D97706"
+danger = "#DC2626"
+info = "#0284C7"
+
+[glass]
+surface_alpha = 0.80
+bar_alpha = 0.78
+panel_alpha = 0.84
+popup_alpha = 0.88
+terminal_alpha = 0.90
+border_alpha = 0.42
+shadow_alpha = 0.16
+
+[terminal]
+background = "#F7FAFE"
+foreground = "#0F172A"
+cursor = "#2563EB"
+cursor_text = "#FFFFFF"
+selection_bg = "#BFDBFE"
+selection_fg = "#0F172A"
+# Normal ANSI 0-7
+color0 = "#1E293B"
+color1 = "#DC2626"
+color2 = "#0F766E"
+color3 = "#B45309"
+color4 = "#1D4ED8"
+color5 = "#7C3AED"
+color6 = "#0284C7"
+color7 = "#CBD5E1"
+# Bright ANSI 8-15
+color8 = "#64748B"
+color9 = "#EF4444"
+color10 = "#14B8A6"
+color11 = "#D97706"
+color12 = "#2563EB"
+color13 = "#8B5CF6"
+color14 = "#0EA5E9"
+color15 = "#F8FAFC"

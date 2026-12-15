@@ -1,0 +1,17 @@
+#!/usr/bin/bash
+# A software-rendered welcome and installer remain usable without 3D drivers.
+set -u
+xset s off -dpms 2>/dev/null || :
+xsetroot -solid '#dbeafe'
+openbox --sm-disable &
+wm=$!
+xcompmgr -n &
+feh --no-fehbg --bg-fill /usr/share/nautical/wallpapers/live.png &
+if [[ -x /usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1 ]]; then
+    /usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1 &
+fi
+dbus-update-activation-environment --systemd DISPLAY XAUTHORITY XDG_CURRENT_DESKTOP || :
+# Openbox supplies the menu and terminal shortcuts after Welcome is closed.
+nautical-welcome >>"$HOME/.nautical-welcome.log" 2>&1 || \
+    xterm -geometry 94x28 -title "Nautical live console" -e bash -c 'tail -n 18 "$HOME/.nautical-welcome.log"; echo "Run nautical-install for the installer."; exec bash' &
+wait "$wm"

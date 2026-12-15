@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="Nautical OS Navigation Star Monochrome">
+  <circle cx="128" cy="128" r="110" fill="none" stroke="currentColor" stroke-width="8" stroke-opacity="0.75"/>
+  <polygon points="128,24 147,109 232,128 147,147 128,232 109,147 24,128 109,109" fill="currentColor"/>
+  <polygon points="128,128 178,78 145,128 178,178 128,145 78,178 111,128 78,78" fill="currentColor" opacity="0.45"/>
+  <circle cx="128" cy="128" r="12" fill="none" stroke="currentColor" stroke-width="4" opacity="0.9"/>
+</svg>

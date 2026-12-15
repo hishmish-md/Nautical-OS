@@ -1,0 +1,62 @@
+# Nautical's guarded installer. Intended only for the live image.
+pkgname=nautical-calamares
+pkgver=3.4.3
+pkgrel=2
+pkgdesc='Calamares for Nautical, restricted to a dedicated empty disk'
+arch=(x86_64)
+url='https://codeberg.org/Calamares/calamares'
+license=('GPL-3.0-or-later')
+provides=("calamares=$pkgver")
+conflicts=(calamares)
+depends=(kcoreaddons kpmcore kconfig ki18n kwidgetsaddons libpwquality
+         qt6-declarative qt6-svg yaml-cpp python python-yaml polkit-qt6
+         parted squashfs-tools cryptsetup btrfs-progs dosfstools e2fsprogs
+         util-linux xorg-setxkbmap xkeyboard-config)
+makedepends=(cmake extra-cmake-modules ninja qt6-tools qt6-translations
+             libglvnd pybind11)
+options=(!lto !debug)
+source=("$url/releases/download/v$pkgver/calamares-$pkgver.tar.gz"
+        'nautical-disk-guard.patch')
+sha256sums=('144cbbf6bdcebfb21685950db4f0777218519df095f62f4aa392f28348110d18'
+            'c007bbec23528861c801434c9d70f03fefa13d7c26515f50537145b60c48d8c9')
+
+_modules=(welcome locale keyboard packagechooser partition users summary
+          mount unpackfs machineid localecfg fstab shellprocess umount finished)
+
+prepare() {
+    cd "calamares-$pkgver"
+    patch -Np1 -i "$srcdir/nautical-disk-guard.patch"
+    # Build against the version of Python and pybind11 that Arch ships.
+    sed -i 's|add_subdirectory(3rdparty/pybind11)|find_package(pybind11 CONFIG REQUIRED)|' CMakeLists.txt
+}
+
+build() {
+    local path name
+    local -a skip=()
+    for path in "calamares-$pkgver"/src/modules/*/; do
+        name=$(basename "$path")
+        [[ " ${_modules[*]} " == *" $name "* ]] || skip+=("$name")
+    done
+    cmake -S "calamares-$pkgver" -B build -G Ninja \
+        -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr \
+        -DCMAKE_INSTALL_LIBDIR=lib -DWITH_QT6=ON -DWITH_QML=ON \
+        -DINSTALL_CONFIG=ON -DINSTALL_POLKIT=OFF \
+        -DWITH_PYTHON=ON -DWITH_PYBIND11=ON -DPYBIND11_FINDPYTHON=ON \
+        -DBUILD_TESTING=OFF -DBUILD_CRASH_REPORTING=OFF \
+        -DBUILD_SCHEMA_TESTING=OFF -DSKIP_MODULES="${skip[*]}"
+    cmake --build build --parallel "${NAUTICAL_BUILD_JOBS:-3}"
+}
+
+package() {
+    DESTDIR="$pkgdir" cmake --install build
+    local module
+    for module in "${_modules[@]}"; do
+        if [[ ! -f "$pkgdir/usr/lib/calamares/modules/$module/module.desc" ]]; then
+            printf 'Required module %s was not built.\n' "$module" >&2
+            return 1
+        fi
+    done
+    # The Nautical launcher is the sole live desktop entry.
+    rm -f "$pkgdir/usr/share/applications/calamares.desktop"
+    printf '%s\n' 'dedicated-disk-v2' > "$pkgdir/usr/lib/calamares/nautical-disk-guard"
+}

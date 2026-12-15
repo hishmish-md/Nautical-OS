@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 1600" width="1200" height="1600">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#0C213E"/>
+      <stop offset="34%" stop-color="#193E6E"/>
+      <stop offset="62%" stop-color="#3F6E9E"/>
+      <stop offset="80%" stop-color="#A6C4DF"/>
+      <stop offset="92%" stop-color="#E7DFD3"/>
+      <stop offset="100%" stop-color="#C8D6E5"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="50%" cy="66%" r="52%">
+      <stop offset="0%" stop-color="#FFF5E6" stop-opacity="0.72"/>
+      <stop offset="48%" stop-color="#DCE9F6" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#193E6E" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="sea" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#1A3B63" stop-opacity="0.96"/>
+      <stop offset="45%" stop-color="#122B4B" stop-opacity="0.98"/>
+      <stop offset="100%" stop-color="#0A1B32" stop-opacity="1"/>
+    </linearGradient>
+    <linearGradient id="shimmer" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0"/>
+      <stop offset="50%" stop-color="#F8EFE2" stop-opacity="0.45"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="1600" fill="url(#sky)"/>
+  <rect width="1200" height="1600" fill="url(#glow)"/>
+  <!-- Subtle celestial arcs -->
+  <circle cx="600" cy="1080" r="470" fill="none" stroke="#FFFFFF" stroke-opacity="0.14" stroke-width="1.5"/>
+  <circle cx="600" cy="1080" r="640" fill="none" stroke="#FFFFFF" stroke-opacity="0.09" stroke-width="1"/>
+  <!-- Distant twilight clouds -->
+  <path d="M0 910 Q280 865 590 905 T1200 885 L1200 1090 L0 1090 Z" fill="#DDE9F4" fill-opacity="0.18"/>
+  <!-- Horizon line and sea -->
+  <rect x="0" y="1080" width="1200" height="520" fill="url(#sea)"/>
+  <rect x="0" y="1079" width="1200" height="2" fill="#F8EFE2" fill-opacity="0.58"/>
+  <!-- Soft horizon reflections -->
+  <rect x="260" y="1116" width="680" height="3" rx="1.5" fill="url(#shimmer)"/>
+  <rect x="340" y="1148" width="520" height="2.5" rx="1.25" fill="url(#shimmer)" opacity="0.72"/>
+  <rect x="410" y="1184" width="380" height="2" rx="1" fill="url(#shimmer)" opacity="0.52"/>
+  <rect x="460" y="1224" width="280" height="1.5" rx="0.75" fill="url(#shimmer)" opacity="0.38"/>
+</svg>

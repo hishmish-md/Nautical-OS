@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Nautical OS User Handbook</title>
+  <meta name="description" content="Offline user handbook for Nautical OS — installation, Hyprland desktop, packages, containers, snapshots, backups, local AI, and troubleshooting.">
+  <link rel="icon" type="image/svg+xml" href="assets/nautical-star.svg">
+  <link rel="stylesheet" href="assets/handbook.css">
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to main content</a>
+
+  <header class="topbar" role="banner">
+    <button type="button" id="menu-toggle" class="menu-toggle" aria-controls="sidebar" aria-expanded="false" aria-label="Toggle navigation menu">☰ Menu</button>
+    <a class="brand" href="index.html">
+      <img src="assets/nautical-star.svg" alt="" width="28" height="28">
+      <span>Nautical Handbook</span>
+      <span class="brand-sub">Offline</span>
+    </a>
+
+    <div class="search-wrap" role="search">
+      <label class="skip-link" for="handbook-search">Search the handbook</label>
+      <input id="handbook-search" class="search-input" type="search" placeholder="Search handbook (press /)" autocomplete="off" aria-expanded="false" aria-controls="search-results">
+      <span class="search-hint" aria-hidden="true">/</span>
+      <div id="search-results" class="search-results" role="listbox" aria-label="Search results"></div>
+    </div>
+
+    <div class="topbar-actions">
+      <a class="btn" href="hotkeys.html" title="Printable one-page hotkey reference">Hotkeys</a>
+      <button type="button" id="theme-toggle" class="btn" aria-pressed="false" title="Toggle Light or Twilight theme (shortcut: t)">
+        <span class="theme-label">Light</span>
+      </button>
+      <button type="button" id="print-btn" class="btn" title="Print this page (shortcut: p)">Print</button>
+    </div>
+  </header>
+
+  <div class="shell">
+    <nav id="sidebar" class="sidebar" aria-label="Handbook chapters">
+      <div class="nav-group-label">Chapters</div>
+      <ul class="nav-list">
+        <li><a href="index.html" aria-current="page">Overview &amp; Start Here</a></li>
+        <li><a href="install.html">Safe UEFI Installation &amp; Encryption</a></li>
+        <li><a href="desktop.html">Desktop, Terminal, Waybar &amp; Projects</a></li>
+        <li><a href="packages-containers.html">Packages, Upgrades, AUR &amp; Docker</a></li>
+        <li><a href="recovery.html">Snapshots, Backups &amp; Recovery</a></li>
+        <li><a href="assistant.html">Offline Assistant, Memory &amp; Voice</a></li>
+        <li><a href="troubleshooting.html">Troubleshooting, NVIDIA &amp; LTS</a></li>
+      </ul>
+      <div class="nav-group-label">Quick Reference</div>
+      <ul class="nav-list">
+        <li><a href="hotkeys.html">Printable One-Page Hotkeys</a></li>
+      </ul>
+      <div class="page-toc" aria-label="On this page">
+        <div class="nav-group-label">On This Page</div>
+        <ul id="page-toc-list"></ul>
+      </div>
+    </nav>
+
+    <main id="main-content" class="content" tabindex="-1">
+      <section class="hero">
+        <p class="hero-kicker">Nautical OS · Arch Linux · Offline Edition</p>
+        <h1>Nautical OS User Handbook</h1>
+        <p>A concise, offline-first reference for running, maintaining, and troubleshooting Nautical OS—designed for new Linux users, software developers, and server administrators.</p>
+      </section>
+
+      <h2 id="how-to-use">How to Use This Handbook</h2>
+      <p>Everything in this handbook lives locally under <code>/usr/share/nautical/handbook/</code> and requires no internet connection. Open it any time from your application launcher or terminal with <code>nautical-handbook</code>.</p>
+      <ul>
+        <li><strong>Instant local search:</strong> Press <kbd>/</kbd> anywhere to search across all chapters. Use <kbd>↑</kbd> / <kbd>↓</kbd> and <kbd>Enter</kbd> to jump directly to a section.</li>
+        <li><strong>Theme matching:</strong> Press <kbd>t</kbd> or click <strong>Light / Twilight</strong> to match your Nautical desktop theme.</li>
+        <li><strong>Clean printing:</strong> Press <kbd>p</kbd> or click <strong>Print</strong> to format any chapter for paper, or open the <a href="hotkeys.html">Printable One-Page Hotkey Sheet</a>.</li>
+      </ul>
+
+      <h2 id="start-by-role">Start by Role</h2>
+      <div class="card-grid">
+        <div class="card">
+          <span class="badge ok">Novice</span>
+          <h3>New to Linux or Hyprland</h3>
+          <p>Start with <a href="install.html">Safe UEFI Installation</a>, learn the core keys on the <a href="hotkeys.html">Hotkey Sheet</a>, and read <a href="desktop.html">Desktop &amp; Waybar</a>. Remember you can always choose the classic Openbox X11 session at login.</p>
+        </div>
+        <div class="card">
+          <span class="badge">Developer</span>
+          <h3>Projects, Toolchains &amp; Containers</h3>
+          <p>Jump to <a href="desktop.html#projects-editors">Working with Projects &amp; Editors</a> and <a href="packages-containers.html">Packages, AUR &amp; Docker</a>. Git, Neovim, Python/uv, Rust, Go, Node.js, Clang, and Docker are preinstalled.</p>
+        </div>
+        <div class="card">
+          <span class="badge warn">Server / Admin</span>
+          <h3>Maintenance &amp; Reliability</h3>
+          <p>Review <a href="packages-containers.html#upgrades">Safe Upgrades</a>, <a href="recovery.html">Snapshots vs. Backups</a>, <a href="install.html#encryption">LUKS2 Trade-Offs</a>, and <a href="troubleshooting.html">Diagnostics &amp; LTS Kernel</a>.</p>
+        </div>
+      </div>
+
+      <h2 id="chapters">Chapter Map</h2>
+      <div class="card-grid">
+        <a class="card" href="install.html">
+          <h3>1. Safe UEFI Installation</h3>
+          <p>Dedicated empty 64-bit UEFI drive rules, partition layout, and full-disk encryption trade-offs.</p>
+        </a>
+        <a class="card" href="desktop.html">
+          <h3>2. Desktop, Terminal &amp; Projects</h3>
+          <p>Hyprland vs. Openbox, Light/Twilight themes, Waybar, Kitty, settings, editors, and dev workflows.</p>
+        </a>
+        <a class="card" href="packages-containers.html">
+          <h3>3. Packages, AUR &amp; Docker</h3>
+          <p><code>pacman -Syu</code>, avoiding partial updates, non-root <code>makepkg</code>, and Docker root-privilege safety.</p>
+        </a>
+        <a class="card" href="recovery.html">
+          <h3>4. Snapshots &amp; Backups</h3>
+          <p>Btrfs/Snapper vs. off-drive <code>rsync</code> backups using <code>nautical-recovery</code> and LTS kernel fallback.</p>
+        </a>
+        <a class="card" href="assistant.html">
+          <h3>5. Offline Assistant &amp; Voice</h3>
+          <p>Light, Full, and No-AI profiles, <code>nautical-model</code>, private SQLite memory, mic consent, and tool docs.</p>
+        </a>
+        <a class="card" href="troubleshooting.html">
+          <h3>6. Troubleshooting &amp; Hardware</h3>
+          <p>Live fallback, Openbox X11, LTS kernel, NVIDIA open drivers, audio, networking, and diagnostics.</p>
+        </a>
+      </div>
+
+      <h2 id="design-principles">Core Nautical Principles</h2>
+      <ul>
+        <li><strong>Offline-first:</strong> Installation, desktop themes, recovery tools, documentation, and optional local models work without an account or network connection.</li>
+        <li><strong>Explicit human control:</strong> Neither the installer nor the assistant runs destructive actions or arbitrary shell commands behind your back. Services like Docker and local AI inference stay off until you choose to start them.</li>
+        <li><strong>Honest scope:</strong> Commands in this handbook reflect what is actually packaged in Nautical OS. Components still under active integration (such as the top-level <code>nautical-ui</code> graphical shell and <code>nautical</code> assistant CLI entrypoint) are explicitly marked where referenced.</li>
+      </ul>
+
+      <nav class="pager" aria-label="Chapter navigation">
+        <span></span>
+        <a href="install.html"><small>Next Chapter →</small>Safe UEFI Installation &amp; Encryption</a>
+      </nav>
+      <p class="footer-note">Nautical OS Offline Handbook · Stored locally at <code>/usr/share/nautical/handbook/</code></p>
+    </main>
+  </div>
+
+  <script src="assets/search-index.js"></script>
+  <script src="assets/handbook.js"></script>
+</body>
+</html>

@@ -1,0 +1,28 @@
+---
+componentName: nautical
+welcomeStyleCalamares: false
+welcomeExpandingLogo: true
+windowExpanding: normal
+windowSize: 920px,620px
+windowPlacement: center
+sidebar: widget
+navigation: widget
+strings:
+  productName: Nautical
+  shortProductName: Nautical
+  version: "0.1.0"
+  shortVersion: "0.1"
+  versionedName: "Nautical 0.1"
+  shortVersionedName: "Nautical 0.1"
+  bootloaderEntryName: Nautical
+images:
+  productIcon: mark.svg
+  productLogo: mark.svg
+  productWelcome: welcome.svg
+style:
+  SidebarBackground: "#0E1C30"
+  SidebarText: "#DCEBFA"
+  SidebarTextCurrent: "#101C2E"
+  SidebarBackgroundCurrent: "#DCEBFA"
+slideshow: show.qml
+slideshowAPI: 2

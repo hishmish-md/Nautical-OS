@@ -1,0 +1,47 @@
+[Unit]
+Description=Nautical OS Local Model Serving Daemon (Loopback Only)
+Documentation=man:nautical-model(1)
+After=default.target
+StartLimitBurst=3
+StartLimitIntervalSec=60
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/nautical-model serve
+
+# Enforce strictly offline operation and disable all telemetry / vLLM analytics
+Environment=HF_HUB_OFFLINE=1
+Environment=TRANSFORMERS_OFFLINE=1
+Environment=HF_DATASETS_OFFLINE=1
+Environment=HF_HUB_DISABLE_TELEMETRY=1
+Environment=VLLM_DO_NOT_TRACK=1
+Environment=VLLM_NO_USAGE_STATS=1
+Environment=DO_NOT_TRACK=1
+Environment=ANONYMIZED_TELEMETRY=false
+Environment=NO_PROXY=127.0.0.1,localhost
+Environment=no_proxy=127.0.0.1,localhost
+UnsetEnvironment=HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy
+
+# Reliable shutdown including worker child processes (e.g., vLLM multiproc workers)
+KillMode=control-group
+KillSignal=SIGTERM
+TimeoutStopSec=15
+SendSIGKILL=yes
+
+# Never enter a restart loop on OOM or misconfiguration; user/CLI explicitly controls lifecycle
+Restart=no
+
+# Unprivileged user-service hardening
+NoNewPrivileges=yes
+PrivateTmp=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+UMask=0077
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=nautical-model
+
+[Install]
+# Intentionally not enabled by default so No-AI mode requires zero background AI processes.
+WantedBy=default.target

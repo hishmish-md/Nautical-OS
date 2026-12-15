@@ -1,0 +1,128 @@
+.TH NAUTICAL 1 "December 2026" "Nautical" "User Commands"
+.SH NAME
+nautical \- local Linux administration, diagnostics and manual search
+.SH SYNOPSIS
+.B nautical
+.RB [ \-\-json ]
+.I command
+.RI [ options ]
+.SH DESCRIPTION
+Nautical uses local evidence and an optional language model.
+It can inspect this machine without inference.
+Every operation has a typed argument schema. Model text never becomes a shell command.
+Run this program as the user who owns the local session.
+.SH COMMANDS
+.TP
+.B status
+Show local inference availability, model and user preferences.
+.TP
+.B ask [\-\-project NAME] \-\- QUESTION
+Ask the assistant a single question. Use
+.B \-\-stdin
+to keep text out of the process list, or
+.B \-\-request\-stdin
+for a JSON object containing a query and optional history.
+.TP
+.B chat [\-\-project NAME]
+Start an interactive session. Use /clear to forget session turns and /exit to leave.
+.TP
+.B diagnose [\-\-quick|\-\-full|\-\-gpu|\-\-storage|\-\-docker|\-\-desktop|\-\-boot]
+Run read-only checks. With
+.B \-\-save
+replace the latest private report. With
+.B \-\-last
+read the saved report. Use
+.B \-\-explain
+to request a local model explanation. Explanations cannot request tools.
+.TP
+.B operations
+List operations and effective read permissions.
+.TP
+.B inspect OPERATION [JSON]
+Run one permitted read-only operation.
+.TP
+.B memory list|export|add|edit|delete|clear|overview|snapshot
+Inspect or manage durable notes. The default scope is the project named default.
+Choose
+.B \-\-global
+for shared notes or
+.B \-\-project NAME
+for isolated notes. Edit and delete use
+.BR "\-\-id NUMBER" .
+Add and edit support
+.B \-\-stdin
+and
+.BR "\-\-ttl\-days DAYS" .
+Use
+.B memory snapshot
+to record a short machine inventory for seven days. Inspect or correct it using
+.BR "\-\-machine" .
+An edited inventory becomes a user note. No logs or serial numbers are collected.
+.TP
+.B docs search [\-\-tool NAME] [\-\-version VERSION] \-\- QUERY
+Search indexed documents and a matching installed manual.
+.TP
+.B docs index TOOL
+Read an installed manual or package README without executing the program.
+.TP
+.B docs validate [\-\-sha256 DIGEST] \-\- FILE
+Validate a local source without indexing it. Digests apply to expanded text.
+.TP
+.B docs import [\-\-tool NAME] [\-\-version VERSION] \-\- FILE
+Index a local UTF-8 manual, Markdown, text or HTML document up to 2 MiB.
+.TP
+.B docs fetch \-\-tool NAME [\-\-version VERSION] \-\- URL
+Download one official HTTPS reference. Redirects and unapproved origins are rejected.
+.TP
+.B docs sources
+List sources and hashes. Use
+.B docs read DOCUMENT_ID
+for one section and
+.B docs forget SOURCE_ID
+to remove an indexed source.
+.TP
+.B prompt init|show|path
+Create missing user defaults, display effective instructions or print the master prompt path.
+.TP
+.B plan install|remove|restart TARGET
+Preview a package transaction or restart of an explicitly allowed active service.
+.B plan update
+previews a full system update. Package changes require an interactive terminal
+and native pacman confirmation. Installation includes a full upgrade.
+.TP
+.B approve [\-\-project NAME] \-\-confirm \-\- CODE
+Redeem the current user's five-minute, one-use preview code after explicit review.
+A change of policy or observed state invalidates the request.
+Use
+.B cancel [\-\-project NAME] \-\- CODE
+to discard the preview.
+.TP
+.B audit [\-\-project NAME]
+Show recent maintenance events for the project.
+.TP
+.B completions SHELL
+Print command completions. Use bash, fish or zsh.
+.SH FILES
+.TP
+.I /etc/nautical/assistant-policy.toml
+Root-owned permissions for approved operations. Missing policy disables changes.
+.TP
+.I ~/.config/nautical/assistant/
+User preferences, master prompt and personalities.
+.TP
+.I ~/.local/share/nautical/assistant/
+Private SQLite store and optional last report.
+.SH ENVIRONMENT
+XDG_CONFIG_HOME and XDG_DATA_HOME override the default configuration and storage roots.
+NAUTICAL_ENDPOINT and NAUTICAL_MODEL select a local HTTP endpoint and model alias.
+.SH EXAMPLES
+.EX
+nautical diagnose \-\-quick
+nautical docs search \-\-tool pacman \-\- integrity
+nautical inspect storage.usage '{"mount_id":"root"}'
+nautical ask \-\-project workshop \-\- Check available RAM
+.EE
+.SH EXIT STATUS
+Zero indicates a completed command. Missing evidence or an unavailable model can
+be reported as a valid offline result. Check JSON fields for actual verification.
+One indicates a runtime error. Two indicates invalid command syntax.

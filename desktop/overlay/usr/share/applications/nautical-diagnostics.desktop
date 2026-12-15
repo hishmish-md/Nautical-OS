@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Nautical Diagnostics
+GenericName=System Diagnostics
+Comment=Inspect Nautical OS health and system diagnostics
+TryExec=/usr/bin/nautical-ui
+Exec=/usr/bin/nautical-launch-ui --diagnostics
+Icon=nautical-star
+Terminal=false
+Categories=System;Monitor;
+Keywords=diagnostics;health;logs;nautical;

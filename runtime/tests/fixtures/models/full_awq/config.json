@@ -1,0 +1,16 @@
+{
+  "architectures": ["Qwen2ForCausalLM"],
+  "model_type": "qwen2",
+  "hidden_size": 3584,
+  "num_hidden_layers": 28,
+  "max_position_embeddings": 32768,
+  "torch_dtype": "float16",
+  "vocab_size": 152064,
+  "quantization_config": {
+    "quant_method": "awq",
+    "bits": 4,
+    "group_size": 128,
+    "zero_point": true,
+    "version": "gemm"
+  }
+}

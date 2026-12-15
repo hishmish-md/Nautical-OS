@@ -1,0 +1,7 @@
+[Desktop Entry]
+Name=Nautical Fallback (Openbox X11)
+Comment=Lightweight Nautical OS X11 fallback session for low-GPU VMs and recovery
+Exec=/usr/bin/nautical-openbox-session
+TryExec=/usr/bin/openbox-session
+Type=Application
+DesktopNames=Openbox;Nautical

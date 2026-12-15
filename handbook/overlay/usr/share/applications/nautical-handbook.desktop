@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Nautical Handbook
+GenericName=Offline User Handbook
+Comment=Browse the offline Nautical OS user handbook and printable hotkey reference
+Exec=/usr/bin/nautical-handbook
+Icon=nautical-star
+Terminal=false
+Categories=Utility;Documentation;
+Keywords=handbook;manual;guide;help;documentation;hotkeys;shortcuts;offline;
+Actions=Hotkeys;
+
+[Desktop Action Hotkeys]
+Name=Printable One-Page Hotkeys
+Exec=/usr/bin/nautical-handbook --hotkeys

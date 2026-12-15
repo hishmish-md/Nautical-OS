@@ -1,0 +1,44 @@
+#!/usr/bin/env sh
+# Nautical OS — Wayland screenshot utility (region | screen | window)
+
+set -eu
+
+MODE="${1:-region}"
+OUT_DIR="${XDG_PICTURES_DIR:-$HOME/Pictures}/Screenshots"
+mkdir -p "$OUT_DIR"
+FILE="$OUT_DIR/nautical-$(date +%Y%m%d-%H%M%S).png"
+
+case "$MODE" in
+    region)
+        GEOM="$(slurp)" || exit 0
+        grim -g "$GEOM" "$FILE"
+        ;;
+    screen)
+        grim "$FILE"
+        ;;
+    window)
+        if command -v hyprctl >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then
+            GEOM="$(hyprctl activewindow -j | python3 -c 'import json,sys; d=json.load(sys.stdin); print(f"{d[\"at\"][0]},{d[\"at\"][1]} {d[\"size\"][0]}x{d[\"size\"][1]}")' 2>/dev/null || true)"
+            if [ -n "$GEOM" ]; then
+                grim -g "$GEOM" "$FILE"
+            else
+                grim "$FILE"
+            fi
+        else
+            grim "$FILE"
+        fi
+        ;;
+    *)
+        printf 'Usage: nautical-screenshot [region|screen|window]\n' >&2
+        exit 2
+        ;;
+esac
+
+if [ -f "$FILE" ]; then
+    if command -v wl-copy >/dev/null 2>&1; then
+        wl-copy < "$FILE"
+    fi
+    if command -v notify-send >/dev/null 2>&1; then
+        notify-send -a "Nautical OS" -i "$FILE" "Screenshot saved" "Copied to clipboard and saved to $FILE"
+    fi
+fi

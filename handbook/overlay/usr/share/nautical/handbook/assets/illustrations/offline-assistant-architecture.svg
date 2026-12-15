@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 320" width="820" height="320" role="img" aria-label="Nautical OS offline assistant architecture showing loopback inference on port 8787, private SQLite memory, confirmation guard, and one-shot local voice">
+  <rect x="2" y="2" width="816" height="316" rx="14" fill="#0C1B33" stroke="#38BDF8" stroke-width="2"/>
+  <text x="28" y="34" font-family="Inter, system-ui, sans-serif" font-size="16" font-weight="700" fill="#E6F1FC">Offline Assistant &amp; Local Model Architecture</text>
+  <text x="28" y="54" font-family="Inter, system-ui, sans-serif" font-size="12" fill="#94AFCB">100% local loopback · No-AI mode supported by default · Model never executes commands directly</text>
+
+  <!-- Box 1: User & Voice -->
+  <rect x="28" y="76" width="212" height="194" rx="10" fill="#0E1F3A" stroke="#60A5FA" stroke-width="1.5"/>
+  <text x="44" y="100" font-family="Inter, sans-serif" font-size="13" font-weight="700" fill="#7DD3FC">1. Human Input</text>
+  <text x="44" y="124" font-family="Inter, sans-serif" font-size="11.5" fill="#E6F1FC">Text or One-Shot Voice</text>
+  <rect x="44" y="138" width="180" height="58" rx="7" fill="#16355B"/>
+  <text x="54" y="158" font-family="monospace" font-size="10.5" fill="#E6F1FC">arecord → whisper-cli</text>
+  <text x="54" y="175" font-family="Inter, sans-serif" font-size="10.5" fill="#94AFCB">No audio saved to disk</text>
+  <text x="54" y="190" font-family="Inter, sans-serif" font-size="10.5" fill="#94AFCB">Draft only · Explicit consent</text>
+  <text x="44" y="220" font-family="Inter, sans-serif" font-size="11" fill="#2DD4BF">Human reviews &amp; confirms</text>
+  <text x="44" y="238" font-family="Inter, sans-serif" font-size="11" fill="#94AFCB">every proposed change</text>
+
+  <!-- Arrow 1 -> 2 -->
+  <line x1="240" y1="168" x2="278" y2="168" stroke="#38BDF8" stroke-width="2"/>
+  <polygon points="278,163 288,168 278,173" fill="#38BDF8"/>
+
+  <!-- Box 2: Assistant Core & Memory -->
+  <rect x="292" y="76" width="236" height="194" rx="10" fill="#0E1F3A" stroke="#38BDF8" stroke-width="2"/>
+  <text x="308" y="100" font-family="Inter, sans-serif" font-size="13" font-weight="700" fill="#38BDF8">2. Policy &amp; Private Store</text>
+  <rect x="308" y="114" width="204" height="62" rx="7" fill="#162C4E"/>
+  <text x="318" y="134" font-family="Inter, sans-serif" font-size="11.5" font-weight="600" fill="#E6F1FC">Private SQLite (0600)</text>
+  <text x="318" y="152" font-family="Inter, sans-serif" font-size="10.5" fill="#94AFCB">Secrets redacted automatically</text>
+  <text x="318" y="167" font-family="Inter, sans-serif" font-size="10.5" fill="#94AFCB">Local FTS5 docs (man/local)</text>
+  <rect x="308" y="186" width="204" height="68" rx="7" fill="#1D3A66"/>
+  <text x="318" y="206" font-family="Inter, sans-serif" font-size="11.5" font-weight="600" fill="#FBBF24">Confirmation Guard</text>
+  <text x="318" y="224" font-family="Inter, sans-serif" font-size="10.5" fill="#E6F1FC">Single-use token (5 min TTL)</text>
+  <text x="318" y="240" font-family="Inter, sans-serif" font-size="10.5" fill="#94AFCB">Model cannot approve/execute</text>
+
+  <!-- Arrow 2 -> 3 -->
+  <line x1="528" y1="168" x2="566" y2="168" stroke="#38BDF8" stroke-width="2"/>
+  <polygon points="566,163 576,168 566,173" fill="#38BDF8"/>
+
+  <!-- Box 3: Local Model Runtime -->
+  <rect x="580" y="76" width="212" height="194" rx="10" fill="#0E1F3A" stroke="#2DD4BF" stroke-width="1.5"/>
+  <text x="596" y="100" font-family="Inter, sans-serif" font-size="13" font-weight="700" fill="#2DD4BF">3. Local Runtime</text>
+  <text x="596" y="122" font-family="monospace" font-size="11" fill="#E6F1FC">127.0.0.1:8787</text>
+  <text x="596" y="140" font-family="monospace" font-size="10.5" fill="#94AFCB">/v1/chat/completions</text>
+  <rect x="596" y="154" width="180" height="98" rx="7" fill="#162C4E"/>
+  <text x="606" y="174" font-family="Inter, sans-serif" font-size="11" font-weight="600" fill="#E6F1FC">Profiles:</text>
+  <text x="606" y="192" font-family="Inter, sans-serif" font-size="10.5" fill="#94AFCB">• No-AI (default, stopped)</text>
+  <text x="606" y="209" font-family="Inter, sans-serif" font-size="10.5" fill="#94AFCB">• light / full / custom</text>
+  <text x="606" y="226" font-family="Inter, sans-serif" font-size="10.5" fill="#94AFCB">• vLLM or llama-server</text>
+  <text x="606" y="243" font-family="Inter, sans-serif" font-size="10.5" fill="#2DD4BF">• Auto idle unload (30m)</text>
+
+  <text x="410" y="298" text-anchor="middle" font-family="Inter, sans-serif" font-size="11" fill="#94AFCB">No remote API calls · Checksum-verified weights under /var/lib/nautical/models</text>
+</svg>

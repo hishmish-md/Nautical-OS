@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Troubleshooting, NVIDIA &amp; LTS — Nautical OS Handbook</title>
+  <link rel="icon" type="image/svg+xml" href="assets/nautical-star.svg">
+  <link rel="stylesheet" href="assets/handbook.css">
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to main content</a>
+
+  <header class="topbar" role="banner">
+    <button type="button" id="menu-toggle" class="menu-toggle" aria-controls="sidebar" aria-expanded="false" aria-label="Toggle navigation menu">☰ Menu</button>
+    <a class="brand" href="index.html">
+      <img src="assets/nautical-star.svg" alt="" width="28" height="28">
+      <span>Nautical Handbook</span>
+      <span class="brand-sub">Offline</span>
+    </a>
+    <div class="search-wrap" role="search">
+      <label class="skip-link" for="handbook-search">Search the handbook</label>
+      <input id="handbook-search" class="search-input" type="search" placeholder="Search handbook (press /)" autocomplete="off" aria-expanded="false" aria-controls="search-results">
+      <span class="search-hint" aria-hidden="true">/</span>
+      <div id="search-results" class="search-results" role="listbox" aria-label="Search results"></div>
+    </div>
+    <div class="topbar-actions">
+      <a class="btn" href="hotkeys.html">Hotkeys</a>
+      <button type="button" id="theme-toggle" class="btn" aria-pressed="false"><span class="theme-label">Light</span></button>
+      <button type="button" id="print-btn" class="btn">Print</button>
+    </div>
+  </header>
+
+  <div class="shell">
+    <nav id="sidebar" class="sidebar" aria-label="Handbook chapters">
+      <div class="nav-group-label">Chapters</div>
+      <ul class="nav-list">
+        <li><a href="index.html">Overview &amp; Start Here</a></li>
+        <li><a href="install.html">Safe UEFI Installation &amp; Encryption</a></li>
+        <li><a href="desktop.html">Desktop, Terminal, Waybar &amp; Projects</a></li>
+        <li><a href="packages-containers.html">Packages, Upgrades, AUR &amp; Docker</a></li>
+        <li><a href="recovery.html">Snapshots, Backups &amp; Recovery</a></li>
+        <li><a href="assistant.html">Offline Assistant, Memory &amp; Voice</a></li>
+        <li><a href="troubleshooting.html" aria-current="page">Troubleshooting, NVIDIA &amp; LTS</a></li>
+      </ul>
+      <div class="nav-group-label">Quick Reference</div>
+      <ul class="nav-list">
+        <li><a href="hotkeys.html">Printable One-Page Hotkeys</a></li>
+      </ul>
+      <div class="page-toc" aria-label="On this page">
+        <div class="nav-group-label">On This Page</div>
+        <ul id="page-toc-list"></ul>
+      </div>
+    </nav>
+
+    <main id="main-content" class="content" tabindex="-1">
+      <section class="hero">
+        <p class="hero-kicker">Chapter 6 · Diagnostics &amp; Fixes</p>
+        <h1>Troubleshooting, Fallback Sessions, NVIDIA &amp; LTS</h1>
+        <p>Gather read-only diagnostics, switch cleanly between Hyprland and Openbox X11, boot the LTS kernel, and resolve common graphics, audio, and network issues.</p>
+      </section>
+
+      <h2 id="diagnostics">Built-In &amp; Standard Diagnostics</h2>
+      <p>Start by collecting read-only facts before changing any configuration:</p>
+      <pre><code># Nautical desktop, GPU (/dev/dri), portals, and audio snapshot
+nautical-fallback-diagnostics --print
+
+# Storage, Btrfs, ESP, Snapper, and kernel readiness
+nautical-recovery status
+
+# Local model runtime status (if using local AI)
+nautical-model status
+
+# Systemd &amp; kernel errors from the current boot
+systemctl --failed
+systemctl --user --failed
+journalctl -b -p err --no-pager</code></pre>
+      <p>If your desktop is unresponsive, press <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>F3</kbd> to switch to a text virtual console (TTY3), log in, and run the diagnostic commands above. Press <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>F2</kbd> (or <kbd>F1</kbd>) to return to the graphical session.</p>
+
+      <h2 id="fallback-sessions">Live Desktop Fallback vs. Installed Openbox vs. Hyprland</h2>
+      <p>Understanding which desktop environment you are in helps pinpoint graphics issues quickly:</p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Environment</th>
+              <th>Display Stack</th>
+              <th>When to Use</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Live USB Desktop</strong></td>
+              <td>Lightweight X11 / Openbox + Nautical Welcome</td>
+              <td>Designed to boot reliably across diverse hardware and VMs so you can run System Check, <code>xterm</code>, Thunar, NetworkManager, and <code>nautical-install</code>.</td>
+            </tr>
+            <tr>
+              <td><strong>Installed Hyprland</strong> (default)</td>
+              <td>Wayland + Waybar + Fuzzel + SwayNC</td>
+              <td>Daily driver on hardware with working KMS/DRM (<code>/dev/dri/card*</code>).</td>
+            </tr>
+            <tr>
+              <td><strong>Installed Openbox</strong> (<code>nautical-openbox</code>)</td>
+              <td>X11 (<code>GDK_BACKEND=x11</code>, <code>QT_QPA_PLATFORM=xcb</code>)</td>
+              <td>Select via <kbd>F1</kbd> on the SDDM login screen if Hyprland fails to start in a low-GPU VM, lacks 3D acceleration, or hits a Wayland driver regression.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p>If Kitty cannot initialize hardware OpenGL inside an X11 fallback session or VM, run <code>nautical-fallback-terminal</code>—it tries <code>LIBGL_ALWAYS_SOFTWARE=1 kitty</code> and falls back cleanly to <code>xterm</code>.</p>
+
+      <h2 id="lts-kernel">Using the LTS Kernel (<code>linux-lts</code>)</h2>
+      <p>Nautical installs both <code>linux</code> and <code>linux-lts</code> (along with <code>nvidia-open-lts</code>). If a mainline kernel upgrade introduces a regression in Wi-Fi, GPU output, Bluetooth, or suspend:</p>
+      <ol>
+        <li>Reboot and open the GRUB menu.</li>
+        <li>Choose <strong>Advanced options for Arch Linux</strong> → <strong><code>linux-lts</code></strong>.</li>
+        <li>Confirm the active kernel with <code>uname -r</code> (it will contain <code>-lts</code>).</li>
+      </ol>
+      <p>Keep both kernels updated together whenever you run <code>sudo pacman -Syu</code>.</p>
+
+      <h2 id="nvidia">NVIDIA Graphics Notes</h2>
+      <p>Nautical's target package list includes <code>nvidia-open</code>, <code>nvidia-open-lts</code>, <code>nvidia-utils</code>, <code>libva-nvidia-driver</code>, and <code>nvidia-settings</code>. Hyprland is preconfigured with <code>cursor { no_hardware_cursors = 2 }</code> for improved Wayland cursor compatibility.</p>
+      <ul>
+        <li><strong>Check driver &amp; DRM nodes:</strong> Run <code>nvidia-smi</code> and <code>ls -la /dev/dri</code> to verify the open kernel module loaded cleanly.</li>
+        <li><strong>Older pre-Turing GPUs:</strong> Note that <code>nvidia-open</code> targets Turing (GTX 16xx / RTX 20xx) and newer NVIDIA architectures. Older GPUs may fall back to Nouveau or require manual driver selection on Arch Linux.</li>
+        <li><strong>Black screen or flicker on Wayland:</strong> Press <kbd>F1</kbd> at SDDM to sign into <strong>Nautical Openbox (X11)</strong> or boot <code>linux-lts</code> from GRUB while you inspect <code>journalctl -b -1 -p err</code>.</li>
+      </ul>
+
+      <h2 id="audio-network-portals">Audio, Networking &amp; Screen Sharing</h2>
+      <h3>Audio &amp; Microphone (PipeWire / WirePlumber)</h3>
+      <pre><code># Inspect audio sinks, sources, and default devices
+wpctl status
+
+# Unmute default speaker or microphone
+wpctl set-mute @DEFAULT_AUDIO_SINK@ 0
+wpctl set-mute @DEFAULT_AUDIO_SOURCE@ 0</code></pre>
+      <p>You can also launch <code>pavucontrol</code> (or right-click the Waybar audio widget) to select output profiles and test microphone levels.</p>
+
+      <h3>Networking (NetworkManager)</h3>
+      <pre><code># Check interfaces and Wi-Fi networks
+nmcli device status
+nmcli device wifi list
+
+# Launch graphical connection editor
+nm-connection-editor</code></pre>
+
+      <h3>Screen Sharing &amp; Portals (Hyprland)</h3>
+      <p>Screen sharing uses <code>xdg-desktop-portal-hyprland</code> and <code>xdg-desktop-portal-gtk</code>. If a browser or app cannot see screen-share streams, check the user portal units:</p>
+      <pre><code>systemctl --user status xdg-desktop-portal xdg-desktop-portal-hyprland</code></pre>
+
+      <nav class="pager" aria-label="Chapter navigation">
+        <a href="assistant.html"><small>← Previous</small>Offline Assistant, Memory &amp; Voice</a>
+        <a href="hotkeys.html"><small>Quick Reference →</small>Printable One-Page Hotkeys</a>
+      </nav>
+      <p class="footer-note">Nautical OS Offline Handbook · Chapter 6</p>
+    </main>
+  </div>
+
+  <script src="assets/search-index.js"></script>
+  <script src="assets/handbook.js"></script>
+</body>
+</html>

@@ -1,0 +1,7 @@
+{
+  "profile": "light",
+  "display_name": "Qwen2.5-3B-Instruct",
+  "base_model": "Qwen/Qwen2.5-3B-Instruct",
+  "fine_tuned": false,
+  "source": "upstream"
+}

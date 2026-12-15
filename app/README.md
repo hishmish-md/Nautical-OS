@@ -1,0 +1,72 @@
+# Nautical desktop assistant
+
+The GTK4 app combines a local chat window, desktop settings, onboarding, diagnostics, manuals, project memory and model management. Start with `nautical-ui --welcome`. You can skip model setup and still use the desktop.
+
+## Launchers
+
+| Command | Opens |
+| --- | --- |
+| `nautical-ui` | Main workspace |
+| `nautical-ui --sidebar` | Compact sidebar, app ID `org.nautical.Sidebar` |
+| `nautical-ui --float` | Floating panel, app ID `org.nautical.Float` |
+| `nautical-ui --voice` | Floating panel and an eight-second local recording |
+| `nautical-ui --diagnostics` | On-demand checks and optional user timer |
+| `nautical-ui --models` | Local model server and importer |
+| `nautical-ui --docs` | Manuals, local imports and optional online references |
+| `nautical-ui --memory` | Project notes, shared notes and project overview |
+| `nautical-ui --settings` | Prompt, style, privacy, permissions and appearance |
+| `nautical-ui --welcome` | Setup guide |
+| `nautical-ui --welcome-once` | Setup guide only before the first visit |
+
+The main application ID is `org.nautical.Assistant`. Hyprland places the sidebar and floating windows using these IDs. The XDG autostart entry uses an internal `--session-welcome` mode to check for Hyprland or Openbox before showing the guide. Each view can run independently when the session bus is unavailable.
+
+## Everyday controls
+
+- Press **Ctrl+L** to focus a message. **Enter** sends and **Shift+Enter** adds a line. **Ctrl+N** starts a new conversation and **Ctrl+,** opens settings.
+- Use the project selector to switch between projects or create one. Names can contain up to 64 ASCII letters, digits, underscores, periods or dashes. A single or double period is reserved.
+- Use **Memory** to save a confirmed fact. Shared notes are visible to every project. Notes support expiry, correction, removal and private JSON export. Under **System**, save a hardware and package snapshot for seven days. Turning off memory leaves existing notes in place.
+- Saved chat history is off initially. When enabled, the clock button reopens up to 40 saved exchanges for this project. The next question can include up to five recent exchanges, capped at 8 KiB. Use **Settings → Privacy** to clear saved messages. Keep secrets out of all prompts. Filtering common credential patterns cannot catch everything.
+- Use **Documentation** to index installed tools, import a local document, inspect sources or search the index. Only the explicit online fetch contacts a documentation host.
+- **Diagnostics** runs without inference. You can optionally save the latest report, request a local explanation, or enable the user timer `nautical-diagnostics.timer`.
+- Under **Models**, start Light, Full or a previously imported custom model. Stop inference to free resources. For a plain chat model, enable **Chat only** under **Settings → Assistant**. Import a model folder or GGUF file, name it and optionally make it the default custom model. Launch options include the inference provider, context length and GPU memory fraction. **Check launch** validates without starting a service.
+- Approvals require a structured executable proposal, a valid unexpired identifier and a separate on-screen confirmation. The assistant validates the approval again. An answer, transcript or stored conversation cannot act as an approval.
+
+## Offline voice
+
+Press and hold **Ctrl+Space** for up to 30 seconds, then release to transcribe. Click the microphone for eight seconds or click again to finish early. **Escape** discards a recording. The transcript is always an editable draft. Send it manually. The speaker button reads up to 2,500 characters of a reply through eSpeak NG.
+
+Optional wake listening is off initially. Enable its control in **Settings → Privacy**, then click the wake control in the chat composer. While the listening indicator is visible, say “Hey Nautical” followed by a short request or wait for the spoken cue. Listening stops after one request, cancellation, leaving chat, or 29 minutes. The helper checks successive four-second windows on the CPU, so pauses and background noise can affect recognition.
+
+The voice helper uses `arecord` with the default ALSA input, `whisper-cli` from whisper.cpp and a local English model. Install the model at `/usr/share/nautical/voice/ggml-base.en.bin` or set `NAUTICAL_WHISPER_MODEL` to a trusted local file. Use a whisper.cpp version that supports stdin with explicit text output to stdout. The app passes raw audio through memory and pipes. It does not create audio files or download models.
+
+## Configuration and integration
+
+Paths follow XDG overrides.
+
+| Default location | Purpose |
+| --- | --- |
+| `~/.config/nautical/ui.json` | Window preferences, project names and onboarding state |
+| `~/.config/nautical/theme.toml` | Desktop theme selected by `nautical-theme` |
+| `~/.config/nautical/assistant/preferences.toml` | Assistant settings, preserving unrelated options |
+| `~/.config/nautical/assistant/master.md` | Master prompt, with the first 1,100 characters used by the assistant |
+| `~/.config/nautical/assistant/personalities/custom.md` | Custom style, with the first 320 characters used |
+| `~/.local/state/nautical/ui/chat-*.json` | Optional local per-project history |
+
+Backend commands run as the logged-in user. The app uses the assistant's JSON protocol with stdin for questions, previous turns, notes and searches. It never sends model text to a shell. If a component is missing, the relevant panel explains the issue.
+
+## Build and package
+
+Use Linux with GTK4 4.12 or later, Rust 1.89 or later, Cargo, pkg-config, a compiler toolchain and Make. At runtime install GTK4, an icon theme with Adwaita symbolic icons, and a suitable sans-serif font. The assistant CLI, model manager, theme switcher and voice tools are independently installable. For voice on PipeWire, provide `alsa-utils`, `pipewire-alsa`, `espeak-ng`, `whisper-cli` and the model above.
+
+Run in the app directory.
+
+```sh
+cargo build --locked --release
+cargo test --locked --release
+make stage DESTDIR="$PWD/pkg"
+```
+
+`make install DESTDIR=...` builds and stages both binaries, the launchers, the icon and this guide. A custom `CARGO_TARGET_DIR` works for all targets. Use `make stage` to package existing release binaries without contacting the crate registry.
+
+
+To verify the installed speech pack with generated English audio, install FFmpeg and run `cargo test --release --locked --bin nautical-voice -- --include-ignored`. This test uses the local English model without opening a microphone.

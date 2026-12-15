@@ -1,0 +1,19 @@
+#!/usr/bin/python -I
+import json
+import sys
+
+sys.path.insert(0, "/usr/lib/nautical-installer")
+from disk_guard import authorize, session
+
+try:
+    if sys.argv[1:] == ["list"]:
+        for disk in json.loads((session() / "disks.json").read_text()):
+            authorize("scan", disk["node"])
+            print(disk["node"])
+    elif len(sys.argv) == 3:
+        authorize(*sys.argv[1:])
+    else:
+        sys.exit(2)
+except Exception as error:
+    print(f"Nautical disk check failed: {error}", file=sys.stderr)
+    sys.exit(1)

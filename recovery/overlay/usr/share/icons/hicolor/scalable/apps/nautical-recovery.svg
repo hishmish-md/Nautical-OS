@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <defs>
+    <linearGradient id="twilightBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#13294b"/>
+      <stop offset="60%" stop-color="#1e4278"/>
+      <stop offset="100%" stop-color="#2f66b0"/>
+    </linearGradient>
+    <linearGradient id="shieldFace" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="100%" stop-color="#e8f1fd"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="8" width="112" height="112" rx="26" fill="url(#twilightBg)"/>
+  <path d="M64 22 L96 35 V62 C96 84 82 99 64 107 C46 99 32 84 32 62 V35 Z"
+        fill="url(#shieldFace)" stroke="#bfdbfe" stroke-width="2.5"/>
+  <!-- Nautical compass rose / anchor star -->
+  <polygon points="64,34 71,56 90,62 71,68 64,90 57,68 38,62 57,56"
+           fill="#1d4ed8"/>
+  <circle cx="64" cy="62" r="6" fill="#ffffff" stroke="#13294b" stroke-width="2.5"/>
+</svg>

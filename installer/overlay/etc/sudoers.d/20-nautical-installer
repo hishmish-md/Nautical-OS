@@ -1,0 +1,3 @@
+# Live image only. Restrict elevation to the argument-free Nautical launcher.
+Defaults!/usr/lib/nautical-installer/start env_keep += "DISPLAY XAUTHORITY"
+live ALL=(root) NOPASSWD: NOSETENV: /usr/lib/nautical-installer/start ""

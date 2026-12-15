@@ -1,0 +1,54 @@
+#compdef nautical-workbench
+
+_nautical-workbench() {
+    local -a commands
+    commands=(
+        'help:Show help information'
+        'status:Offline toolchain and service status check'
+        'catalog:Curated development, hosting, and defensive audit profiles'
+        'create:Scaffold a local loopback-only starter project in an empty directory'
+        'aur:Manual opt-in read-only AUR PKGBUILD review helper'
+        'version:Show version'
+    )
+
+    if (( CURRENT == 2 )); then
+        _describe 'command' commands
+        return
+    fi
+
+    case "${words[2]}" in
+        help)
+            _values 'topic' status catalog create aur
+            ;;
+        status)
+            _arguments '--json[Output JSON]' '--help[Show help]'
+            ;;
+        catalog)
+            _arguments \
+                '(-p --profile)'{-p,--profile}'[Filter by profile]:profile:(development hosting audit)' \
+                '--json[Output JSON]' \
+                '--help[Show help]'
+            ;;
+        create)
+            _arguments \
+                '(-t --template)'{-t,--template}'[Starter template]:template:(rust python web compose)' \
+                '--help[Show help]' \
+                '1:new project directory:_directories'
+            ;;
+        aur)
+            if (( CURRENT == 3 )); then
+                _values 'action' \
+                    'status[Show AUR opt-in and TTY status]' \
+                    'opt-in[Record per-user AUR opt-in]' \
+                    'opt-out[Remove per-user AUR opt-in]' \
+                    'review[Fetch and display a PKGBUILD for manual review]'
+            elif [[ "${words[3]}" == "review" ]]; then
+                _arguments '--opt-in[Explicit one-shot opt-in]' '--help[Show help]' '1:aur package name:'
+            elif [[ "${words[3]}" == "status" ]]; then
+                _arguments '--json[Output JSON]'
+            fi
+            ;;
+    esac
+}
+
+_nautical-workbench "$@"

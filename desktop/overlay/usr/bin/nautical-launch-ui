@@ -1,0 +1,28 @@
+#!/usr/bin/env sh
+# Nautical OS — Graceful launcher wrapper for external /usr/bin/nautical-ui
+# Supported flags: --sidebar, --float, --settings, --diagnostics, --voice, --welcome, --welcome-once, or no args.
+
+set -eu
+
+UI_BIN="/usr/bin/nautical-ui"
+
+if [ -x "$UI_BIN" ]; then
+    exec "$UI_BIN" "$@"
+fi
+
+# Silent no-op for background first-login welcome probes
+case "${1:-}" in
+    --welcome|--welcome-once)
+        exit 0
+        ;;
+esac
+
+if command -v notify-send >/dev/null 2>&1; then
+    notify-send \
+        -a "Nautical OS" \
+        -i "nautical-os" \
+        "Nautical UI unavailable" \
+        "External binary /usr/bin/nautical-ui is not installed on this system."
+fi
+
+exit 0

@@ -1,0 +1,147 @@
+# Nautical OS — Canonical keyboard shortcuts reference
+# Displayed via /usr/bin/nautical-shortcuts (SUPER + / or SUPER + F1)
+
+[[shortcut]]
+category = "Apps"
+keys = "SUPER + Space / D"
+description = "Open application launcher (Fuzzel)"
+
+[[shortcut]]
+category = "Apps"
+keys = "SUPER + Return"
+description = "Open terminal (Kitty)"
+
+[[shortcut]]
+category = "Apps"
+keys = "SUPER + E"
+description = "Open file manager (Thunar)"
+
+[[shortcut]]
+category = "Apps"
+keys = "SUPER + / or F1"
+description = "Show searchable keyboard shortcuts"
+
+[[shortcut]]
+category = "Nautical UI"
+keys = "SUPER + A"
+description = "Open Nautical UI (full window)"
+
+[[shortcut]]
+category = "Nautical UI"
+keys = "SUPER + S"
+description = "Open Nautical UI sidebar"
+
+[[shortcut]]
+category = "Nautical UI"
+keys = "SUPER + Shift + Space"
+description = "Open Nautical UI floating panel"
+
+[[shortcut]]
+category = "Nautical UI"
+keys = "SUPER + ,"
+description = "Open Nautical Control Center (nautical-settings)"
+
+[[shortcut]]
+category = "Nautical UI"
+keys = "SUPER + Shift + ,"
+description = "Open Nautical Assistant Settings (nautical-ui --settings)"
+
+[[shortcut]]
+category = "Nautical UI"
+keys = "SUPER + Shift + D"
+description = "Open Nautical Diagnostics"
+
+[[shortcut]]
+category = "Nautical UI"
+keys = "SUPER + Shift + V"
+description = "Trigger Nautical Voice"
+
+[[shortcut]]
+category = "Desktop"
+keys = "SUPER + T"
+description = "Toggle Light / Twilight theme"
+
+[[shortcut]]
+category = "Desktop"
+keys = "SUPER + N"
+description = "Toggle notification center (SwayNC)"
+
+[[shortcut]]
+category = "Desktop"
+keys = "SUPER + V"
+description = "Open clipboard history (cliphist)"
+
+[[shortcut]]
+category = "Desktop"
+keys = "SUPER + L"
+description = "Lock screen (Hyprlock)"
+
+[[shortcut]]
+category = "Desktop"
+keys = "SUPER + Escape"
+description = "Open power and session menu"
+
+[[shortcut]]
+category = "Screenshots"
+keys = "Print"
+description = "Screenshot selected region"
+
+[[shortcut]]
+category = "Screenshots"
+keys = "Shift + Print"
+description = "Screenshot full screen"
+
+[[shortcut]]
+category = "Screenshots"
+keys = "SUPER + Print"
+description = "Screenshot active window"
+
+[[shortcut]]
+category = "Windows"
+keys = "SUPER + Q"
+description = "Close active window"
+
+[[shortcut]]
+category = "Windows"
+keys = "SUPER + F"
+description = "Toggle fullscreen"
+
+[[shortcut]]
+category = "Windows"
+keys = "SUPER + Shift + F"
+description = "Toggle floating window"
+
+[[shortcut]]
+category = "Windows"
+keys = "SUPER + Arrows"
+description = "Move window focus (also SUPER + Alt + H/J/K/L)"
+
+[[shortcut]]
+category = "Windows"
+keys = "SUPER + Shift + Arrows"
+description = "Move active window"
+
+[[shortcut]]
+category = "Windows"
+keys = "SUPER + Ctrl + Arrows"
+description = "Resize active window"
+
+[[shortcut]]
+category = "Workspaces"
+keys = "SUPER + 1..9"
+description = "Switch to workspace 1-9"
+
+[[shortcut]]
+category = "Workspaces"
+keys = "SUPER + Shift + 1..9"
+description = "Move active window to workspace 1-9"
+
+[[shortcut]]
+category = "Workspaces"
+keys = "SUPER + Tab"
+description = "Next workspace (Shift + Tab for previous)"
+
+[[shortcut]]
+category = "Workspaces"
+keys = "SUPER + `"
+description = "Toggle scratchpad workspace"

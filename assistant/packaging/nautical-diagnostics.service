@@ -1,0 +1,15 @@
+[Unit]
+Description=Nautical local diagnostics
+Documentation=man:nautical(1)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/nautical diagnose --quick --save
+StandardOutput=null
+UMask=0077
+TimeoutStartSec=45s
+NoNewPrivileges=true
+RestrictSUIDSGID=true
+LockPersonality=true
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+PrivateTmp=true

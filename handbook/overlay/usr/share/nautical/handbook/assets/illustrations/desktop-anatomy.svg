@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 360" width="820" height="360" role="img" aria-label="Nautical OS Hyprland desktop anatomy showing Waybar top bar, tiled Kitty terminal, code editor, and Nautical UI sidebar">
+  <defs>
+    <linearGradient id="wallLight" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#DBEAFE"/>
+      <stop offset="55%" stop-color="#EFF6FF"/>
+      <stop offset="100%" stop-color="#BFDBFE"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="816" height="356" rx="14" fill="url(#wallLight)" stroke="#93C5FD" stroke-width="2"/>
+
+  <!-- Subtle horizon wave -->
+  <path d="M 10 265 Q 220 240 420 262 T 810 255 L 810 356 L 10 356 Z" fill="#93C5FD" opacity="0.24"/>
+
+  <!-- Waybar -->
+  <rect x="18" y="14" width="784" height="34" rx="9" fill="#F8FBFF" fill-opacity="0.92" stroke="#93C5FD" stroke-width="1.5"/>
+  <rect x="28" y="21" width="26" height="20" rx="6" fill="#2563EB"/>
+  <text x="41" y="35" text-anchor="middle" font-family="Inter, sans-serif" font-size="12" font-weight="700" fill="#FFFFFF">✦</text>
+  <rect x="62" y="21" width="96" height="20" rx="6" fill="#DBEAFE"/>
+  <text x="110" y="35" text-anchor="middle" font-family="Inter, sans-serif" font-size="11" font-weight="600" fill="#1D4ED8">1  2  3  4</text>
+  <text x="172" y="35" font-family="Inter, sans-serif" font-size="11" fill="#475569">Active Window Title</text>
+  <text x="410" y="35" text-anchor="middle" font-family="Inter, sans-serif" font-size="11.5" font-weight="600" fill="#0F172A">Tue Dec 15  13:30</text>
+  <text x="786" y="35" text-anchor="end" font-family="Inter, sans-serif" font-size="10.5" fill="#334155">Clip · Audio · Net · Bat · Theme · UI · Bell · Power</text>
+
+  <!-- Left tiled window: Kitty -->
+  <rect x="18" y="60" width="320" height="248" rx="10" fill="#091426" fill-opacity="0.93" stroke="#2563EB" stroke-width="2"/>
+  <text x="32" y="82" font-family="monospace" font-size="11.5" font-weight="700" fill="#38BDF8">kitty — SUPER + Return</text>
+  <text x="32" y="108" font-family="monospace" font-size="11" fill="#E6F1FC">$ nautical-theme status</text>
+  <text x="32" y="126" font-family="monospace" font-size="11" fill="#2DD4BF">light</text>
+  <text x="32" y="150" font-family="monospace" font-size="11" fill="#E6F1FC">$ nautical-recovery status</text>
+  <text x="32" y="168" font-family="monospace" font-size="11" fill="#94AFCB">Root filesystem : btrfs</text>
+  <text x="32" y="184" font-family="monospace" font-size="11" fill="#94AFCB">Snapper root    : READY</text>
+  <text x="32" y="200" font-family="monospace" font-size="11" fill="#94AFCB">linux-lts=yes, GRUB=yes</text>
+  <text x="32" y="226" font-family="monospace" font-size="11" fill="#E6F1FC">$ nautical-model status</text>
+  <text x="32" y="244" font-family="monospace" font-size="11" fill="#FBBF24">stopped (no-ai)</text>
+
+  <!-- Middle tiled window: Editor / Browser -->
+  <rect x="350" y="60" width="248" height="248" rx="10" fill="#F8FBFF" fill-opacity="0.94" stroke="#CBD5E1" stroke-width="1.5"/>
+  <text x="364" y="82" font-family="Inter, sans-serif" font-size="12" font-weight="700" fill="#0F172A">Tiled Workspace Window</text>
+  <text x="364" y="102" font-family="Inter, sans-serif" font-size="11" fill="#475569">Neovim, Firefox, or Thunar</text>
+  <rect x="364" y="116" width="220" height="72" rx="8" fill="#E6F0FA" stroke="#93C5FD"/>
+  <text x="376" y="138" font-family="Inter, sans-serif" font-size="11" font-weight="600" fill="#1D4ED8">Launcher: SUPER + Space</text>
+  <text x="376" y="156" font-family="Inter, sans-serif" font-size="10.5" fill="#334155">Fuzzel quick app search</text>
+  <text x="376" y="174" font-family="Inter, sans-serif" font-size="10.5" fill="#334155">Shortcuts: SUPER + / or F1</text>
+  <rect x="364" y="200" width="220" height="92" rx="8" fill="#FFFFFF" stroke="#CBD5E1"/>
+  <text x="376" y="222" font-family="Inter, sans-serif" font-size="11" font-weight="600" fill="#0F172A">Window Navigation</text>
+  <text x="376" y="240" font-family="monospace" font-size="10.5" fill="#475569">SUPER + Arrows : Focus</text>
+  <text x="376" y="257" font-family="monospace" font-size="10.5" fill="#475569">SUPER + Shift  : Move</text>
+  <text x="376" y="274" font-family="monospace" font-size="10.5" fill="#475569">SUPER + Q / F  : Close / Full</text>
+
+  <!-- Right sidebar: Nautical UI / SwayNC -->
+  <rect x="610" y="60" width="192" height="248" rx="10" fill="#F8FBFF" fill-opacity="0.92" stroke="#0EA5E9" stroke-width="2"/>
+  <text x="624" y="82" font-family="Inter, sans-serif" font-size="12" font-weight="700" fill="#0284C7">Nautical Sidebar</text>
+  <text x="624" y="100" font-family="monospace" font-size="10.5" fill="#475569">SUPER + S / SUPER + A</text>
+  <rect x="624" y="114" width="164" height="52" rx="7" fill="#DBEAFE"/>
+  <text x="634" y="135" font-family="Inter, sans-serif" font-size="11" font-weight="600" fill="#1E3A8A">Theme: SUPER + T</text>
+  <text x="634" y="153" font-family="Inter, sans-serif" font-size="10" fill="#1D4ED8">Light ↔ Twilight live</text>
+  <rect x="624" y="176" width="164" height="52" rx="7" fill="#E0F2FE"/>
+  <text x="634" y="197" font-family="Inter, sans-serif" font-size="11" font-weight="600" fill="#0369A1">SwayNC: SUPER + N</text>
+  <text x="634" y="215" font-family="Inter, sans-serif" font-size="10" fill="#0369A1">Notifications &amp; DND</text>
+  <rect x="624" y="238" width="164" height="54" rx="7" fill="#F1F5F9" stroke="#CBD5E1"/>
+  <text x="634" y="259" font-family="Inter, sans-serif" font-size="11" font-weight="600" fill="#0F172A">Fallback Session</text>
+  <text x="634" y="277" font-family="Inter, sans-serif" font-size="10" fill="#475569">SDDM F1 → Openbox X11</text>
+
+  <!-- Caption strip -->
+  <text x="410" y="338" text-anchor="middle" font-family="Inter, sans-serif" font-size="11.5" fill="#1E3A8A">Hyprland Wayland (default) · Press F1 at SDDM login for Openbox X11 fallback</text>
+</svg>

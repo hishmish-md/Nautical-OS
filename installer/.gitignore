@@ -1,0 +1,7 @@
+.research/
+__pycache__/
+*.pyc
+package/pkg/
+package/src/
+package/*.tar.*
+package/*.log

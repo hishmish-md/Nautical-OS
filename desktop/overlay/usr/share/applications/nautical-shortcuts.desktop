@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Keyboard Shortcuts
+GenericName=Shortcuts Reference
+Comment=Browse and search Nautical OS keyboard shortcuts
+Exec=/usr/bin/nautical-shortcuts
+Icon=nautical-star
+Terminal=false
+Categories=Utility;Documentation;
+Keywords=shortcuts;hotkeys;keybindings;help;

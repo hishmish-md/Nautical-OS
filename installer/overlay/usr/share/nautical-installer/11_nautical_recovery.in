@@ -1,0 +1,14 @@
+#!/bin/sh
+# LTS with a regular console login when the graphical session cannot start.
+# The microcode hook puts CPU updates into the LTS initramfs.
+if [ -s /boot/vmlinuz-linux-lts ] && [ -s /boot/initramfs-linux-lts.img ]; then
+    cat <<'NAUTICAL_ENTRY'
+menuentry 'Nautical Linux LTS - Text recovery' --class gnu-linux --id nautical-text-recovery {
+    insmod part_gpt
+    insmod ext2
+    search --no-floppy --fs-uuid --set=root @BOOT_UUID@
+    linux /vmlinuz-linux-lts root=@ROOT_DEVICE@ rw rootflags=subvol=/@ @UNLOCK@ systemd.unit=multi-user.target nomodeset
+    initrd /initramfs-linux-lts.img
+}
+NAUTICAL_ENTRY
+fi

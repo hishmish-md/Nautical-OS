@@ -1,0 +1,92 @@
+#!/usr/bin/env python3
+"""Nautical OS searchable keyboard shortcuts viewer (Fuzzel dmenu or terminal)."""
+
+from __future__ import annotations
+
+import argparse
+import os
+import shutil
+import subprocess
+import sys
+import tomllib
+from pathlib import Path
+
+DEFAULT_SHORTCUTS = Path("/usr/share/nautical/shortcuts.toml")
+
+
+def load_shortcuts(path: Path) -> list[dict[str, str]]:
+    with path.open("rb") as fh:
+        data = tomllib.load(fh)
+    entries = data.get("shortcut", [])
+    return [item for item in entries if isinstance(item, dict)]
+
+
+def format_lines(entries: list[dict[str, str]]) -> list[str]:
+    lines: list[str] = []
+    for item in entries:
+        category = str(item.get("category", "General")).ljust(12)
+        keys = str(item.get("keys", "")).ljust(22)
+        desc = str(item.get("description", ""))
+        lines.append(f"[{category}]  {keys}  {desc}")
+    return lines
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="nautical-shortcuts",
+        description="Display Nautical OS keyboard shortcuts.",
+    )
+    parser.add_argument(
+        "--file",
+        type=Path,
+        default=DEFAULT_SHORTCUTS,
+        help="Path to shortcuts.toml",
+    )
+    parser.add_argument(
+        "--print",
+        dest="print_only",
+        action="store_true",
+        help="Print shortcuts to stdout instead of launching Fuzzel.",
+    )
+    args = parser.parse_args(argv)
+
+    if not args.file.is_file():
+        print(f"nautical-shortcuts: file not found: {args.file}", file=sys.stderr)
+        return 1
+
+    lines = format_lines(load_shortcuts(args.file))
+    output = "\n".join(lines) + "\n"
+
+    if args.print_only:
+        sys.stdout.write(output)
+        return 0
+
+    if os.environ.get("WAYLAND_DISPLAY") and shutil.which("fuzzel"):
+        subprocess.run(
+            [
+                "fuzzel",
+                "--dmenu",
+                "--prompt=✦ Shortcuts: ",
+                "--width=72",
+                "--lines=16",
+            ],
+            input=output,
+            text=True,
+            check=False,
+        )
+        return 0
+
+    if os.environ.get("DISPLAY") and shutil.which("rofi"):
+        rofi_cmd = ["rofi", "-dmenu", "-i", "-p", "Shortcuts"]
+        rasi = Path(os.environ.get("XDG_CONFIG_HOME") or (Path.home() / ".config")) / "nautical" / "generated" / "rofi-theme.rasi"
+        if rasi.is_file():
+            rofi_cmd.extend(["-theme", str(rasi)])
+        subprocess.run(rofi_cmd, input=output, text=True, check=False)
+        return 0
+
+    sys.stdout.write(output)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

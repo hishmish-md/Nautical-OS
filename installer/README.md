@@ -1,0 +1,76 @@
+# Nautical installer
+
+Start with a disposable x86-64 UEFI guest and an empty virtual disk. Keep physical disks out of the guest. A passing fixture suite alone cannot establish hardware support.
+
+## Install from the live desktop
+
+1. Verify the ISO signature against a trusted project fingerprint and check its SHA-256 digest before booting. Leave the installation medium connected throughout setup.
+2. Choose **Install Nautical** or run `nautical-install`. Preview has no install payload. Desktop supports No model. Complete can offer all three choices depending on disk capacity and the available files.
+3. Select language, time zone, keyboard and model. The model page shows graphics hardware and RAM. It makes no assumptions about available VRAM. Full identifies the upstream Qwen 7B Instruct fallback when metadata declares `fine_tuned: false`.
+4. Select the dedicated, empty drive. Verify its name and size before choosing **Erase disk**. Optional LUKS2 protects the system, home and application data. The EFI and boot filesystems remain readable before you enter the passphrase.
+5. Create the initial user. This account can use sudo with its own password. Root login and automatic login are disabled. Review the disk preview and confirm only after checking the exact target.
+6. After setup finishes, remove the media and select the new disk from the firmware boot menu. Nautical preserves the existing UEFI boot order. GRUB offers current Linux first, Linux LTS and an LTS text recovery entry.
+
+| Selection | Minimum drive size | Offline payload |
+|---|---:|---|
+| No model | 35 GiB | Desktop and tools with future model import |
+| Light | 80 GiB | Desktop, Light weights, optional GGUF and local runtime |
+| Full | 80 GiB | Desktop, Full weights, optional GGUF and local runtime |
+
+The selection is recorded in `/etc/nautical/model-profile`. Start the selected runtime from the assistant after signing in. No model server starts during installation or login.
+
+## Disk and boot boundaries
+
+Setup requires 64-bit UEFI. It refuses detected Secure Boot and leaves firmware settings unchanged. This release supports a separate internal SSD or an isolated virtual disk. Shared drives, partition resizing, removable and USB targets, manual partitioning, LVM and BIOS boot are excluded.
+
+The live shell exposes one argument-free sudo entry. The launcher records eligible disk fingerprints in a root-only session. The patched [Calamares](https://codeberg.org/Calamares/calamares) partition module passes only those disks to KPMcore. It skips OS probing and global mount or volume cleanup. A missing guard or session blocks installation.
+
+The guard checks device path, device number, disk sequence, capacity and identifiers. It rejects holders, children, mount points, known filesystems, partition signatures and nonzero data in the first or last MiB. Unrecognized raw data could still exist elsewhere on a disk that passes. Use an intentionally empty disk. Keep a verified backup and access to any BitLocker recovery key before physical testing.
+
+After confirmation, the installer checks the selected payload before partitioning, rechecks the drive and permits one target per session. Failure after partitioning can leave the new disk partially installed.
+
+| Partition | Filesystem | Use |
+|---|---|---|
+| 1 | FAT32, 512 MiB | New EFI partition at `/boot/efi` |
+| 2 | ext4, 2 GiB | Kernels, initramfs and GRUB at `/boot` |
+| 3 | Btrfs, remaining space | Root, home, logs, cache, Docker and model subvolumes, optionally inside LUKS2 |
+
+GRUB installs with `--no-nvram`. The fallback loader is `EFI/BOOT/BOOTX64.EFI`. GRUB's OS discovery and BootNext helper are disabled. The initramfs handles LUKS2 unlock with `sd-encrypt`. No unlock key is copied into the plaintext boot files. Text recovery uses Linux LTS, basic graphics and a regular console login.
+
+Snapper creates an initial root snapshot. The package database stays inside it. Keep independent backups of user and application data, matching kernels, initramfs and EFI files. Restoring only a root snapshot cannot restore these separate filesystems.
+
+## Build and integration
+
+Use an unprivileged account in a clean Arch build environment. From the repository root, run `(cd installer/package && makepkg --syncdeps --cleanbuild)`. Set `NAUTICAL_BUILD_JOBS` to adjust the default of three compiler jobs. The recipe pins [Calamares 3.4.3](https://codeberg.org/Calamares/calamares/releases/tag/v3.4.3) and the disk guard patch by SHA-256. It uses Arch's pybind11. Upstream partition sources modified by the patch are GPL-3.0-or-later.
+
+The release tarball's detached signature was checked against the maintainer key with primary fingerprint `00ACD15E25A79FEE028B0EE57FEA3DA6169C77D6`. Verify the upstream signature and source digest again before changing the pin. The project build signs the resulting local package and repository.
+
+`build/image.sh` uses `installer/apply-overlay.sh` to stage the live configuration and copy the shared navigation mark from the desktop package. Keep the launcher and both privileged helpers executable and the sudoers file at mode 0440 in Archiso's file permissions. Keep `copytoram=n` on both installer boot entries so Archiso retains the mounted medium.
+
+| Location | Responsibility |
+|---|---|
+| `package/` | Pinned package, C++ disk guard and required module checks |
+| `overlay/etc/calamares/` | Step order, storage policy, account rules, locale and branding |
+| `overlay/usr/share/nautical-installer/` | Model chooser and text recovery template |
+| `overlay/usr/lib/nautical-installer/` | Launcher, disk validation, deployment and boot setup |
+| `overlay/usr/lib/calamares/modules/` | Three Calamares job adapters |
+| `diagnostics/` | [Offline recovery audit](diagnostics/README.md) |
+| `tests/` | Filesystem fixtures, upstream schema checks and a synthetic GPT image |
+
+The medium is mounted at `/run/archiso/bootmnt/nautical`. Every installation requires `x86_64/target.sfs` and `x86_64/target.sfs.sha256`. AI profiles additionally need `runtime/runtime.sfs` and its adjacent `.sha256`. Image checksums name the image basename. The target expands into the mounted root and the runtime into `/opt/nautical/runtime`.
+
+Each `models/<profile>.sha256` lists files relative to the models directory. Entries belong to `<profile>/` or name its optional `<profile>.gguf` sibling. Only regular model files are accepted. Runtime symlinks belong inside the SquashFS image. Checksums detect media corruption. Authenticity comes from verifying the complete signed ISO before boot.
+
+## Verification
+
+On Linux, install Python, PyYAML, jsonschema, util-linux and squashfs-tools. Set `CALAMARES_SOURCE` to the unpacked pinned release to include its configuration schemas.
+
+```sh
+CALAMARES_SOURCE=/path/to/calamares-3.4.3 python3 -B -m unittest discover -s installer/tests -v
+```
+
+The checks use generated files and a memory-backed synthetic disk. They perform no partitioning or mounting. To add a QEMU witness, create a new sparse file on Linux with `python3 installer/tests/windows_fixture.py /path/to/witness.img`. Pass `--witness /path/to/witness.img` to the boot action in `qa/guest.py`. The fixture contains GPT entries and synthetic FAT and NTFS sectors. It contains no bootable Windows installation.
+
+Confirm only the empty scratch drive is offered. Before closing QEMU, inspect the witness block statistics for writes, discards and write-zero operations. Snapshot mode protects its backing file, so a matching file digest alone cannot establish that the guest made no writes.
+
+Repeat the offline installation for each model and with LUKS2. Boot current Linux, LTS and text recovery without the ISO. Check the chosen model, keyboard, encrypted unlock and desktop login. A real Windows coexistence test, NVIDIA hardware qualification and a complete snapshot restore remain separate release checks.

@@ -1,0 +1,14 @@
+/* nautical-managed: true */
+/* Default pre-seeded Light SwayNC palette */
+
+@define-color cc-bg rgba(248, 251, 255, 0.84);
+@define-color noti-bg rgba(248, 251, 255, 0.88);
+@define-color noti-bg-hover rgba(234, 243, 252, 0.94);
+@define-color noti-bg-focus rgba(216, 234, 252, 0.95);
+@define-color noti-border-color rgba(147, 197, 253, 0.42);
+@define-color text-color #0F172A;
+@define-color text-color-disabled #475569;
+@define-color accent-color #2563EB;
+@define-color accent-fg #FFFFFF;
+@define-color accent-soft rgba(219, 234, 254, 0.85);
+@define-color danger-color #DC2626;

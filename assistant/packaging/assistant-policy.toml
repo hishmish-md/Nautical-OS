@@ -1,0 +1,15 @@
+# /etc/nautical/assistant-policy.toml
+# Install as root:root, mode 0644. The assistant reads this on each invocation.
+# Operation ids come from "nautical operations".
+disabled_operations = []
+
+# Only active system services with exact names can be restarted. systemd/polkit
+# still decides whether the caller is authorized after explicit confirmation.
+restart_services = ["bluetooth.service", "cups.service"]
+
+# Optional interactive package commands use sudo and pacman's own final prompt.
+# Only the command-line operator can initiate an installation, removal or upgrade.
+package_actions = true
+
+# "nautical docs fetch" is always explicit. Model tools have no web transport.
+allow_online_manuals = true

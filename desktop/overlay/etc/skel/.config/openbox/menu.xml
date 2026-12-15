@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<openbox_menu xmlns="http://openbox.org/3.4/menu">
+  <menu id="root-menu" label="Nautical OS (X11 Fallback)">
+    <item label="Application Launcher">
+      <action name="Execute"><command>rofi -show drun -theme ~/.config/nautical/generated/rofi-theme.rasi</command></action>
+    </item>
+    <item label="Terminal">
+      <action name="Execute"><command>nautical-fallback-terminal</command></action>
+    </item>
+    <item label="File Manager (Thunar)">
+      <action name="Execute"><command>thunar</command></action>
+    </item>
+    <item label="Nautical Control Center">
+      <action name="Execute"><command>nautical-settings</command></action>
+    </item>
+    <separator/>
+    <item label="Desktop &amp; GPU Diagnostics">
+      <action name="Execute"><command>nautical-fallback-diagnostics</command></action>
+    </item>
+    <item label="Keyboard Shortcuts">
+      <action name="Execute"><command>nautical-shortcuts</command></action>
+    </item>
+    <item label="Toggle Light / Twilight Theme">
+      <action name="Execute"><command>nautical-theme toggle</command></action>
+    </item>
+    <separator/>
+    <item label="Power &amp; Session Menu">
+      <action name="Execute"><command>nautical-power-menu</command></action>
+    </item>
+    <item label="Log Out">
+      <action name="Exit"><prompt>yes</prompt></action>
+    </item>
+  </menu>
+</openbox_menu>

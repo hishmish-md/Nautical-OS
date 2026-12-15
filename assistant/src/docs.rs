@@ -1,0 +1,637 @@
+//! Manual ingestion never invokes the indexed program. Network access is an explicit
+//! CLI command, not part of the model's operation vocabulary.
+use crate::{
+    config::{Policy, digest, limit, read_limited, sanitize},
+    host::Host,
+    protocol,
+    store::{Doc, Source, Store},
+};
+use anyhow::{Context, Result, bail, ensure};
+use flate2::read::GzDecoder;
+use regex::Regex;
+use serde_json::{Value, json};
+use std::{
+    fs,
+    io::Read,
+    path::{Path, PathBuf},
+    sync::LazyLock,
+};
+use url::Url;
+
+const LIMIT: usize = 2 * 1024 * 1024;
+const ORIGINS: &[&str] = &[
+    "man.archlinux.org",
+    "wiki.archlinux.org",
+    "archlinux.org",
+    "docs.docker.com",
+    "www.freedesktop.org",
+    "www.kernel.org",
+    "docs.kernel.org",
+    "wiki.hypr.land",
+    "doc.rust-lang.org",
+    "docs.python.org",
+    "docs.vllm.ai",
+    "docs.nvidia.com",
+    "git-scm.com",
+];
+static TAG: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?s)<[^>]*>").unwrap());
+static BREAK: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)</?(?:br|div|p|pre|li|h[1-6]|section|tr|table)\b[^>]*>").unwrap()
+});
+static SCRIPT: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?is)<(?:head|script|style|nav|svg)\b[^>]*>.*?</(?:head|script|style|nav|svg)>")
+        .unwrap()
+});
+static FONT: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\\f(?:\[[^\]]+\]|[A-Za-z0-9])").unwrap());
+
+fn html(s: &str) -> String {
+    let a = SCRIPT.replace_all(s, " ");
+    let b = BREAK.replace_all(&a, "\n");
+    TAG.replace_all(&b, " ")
+        .replace("&amp;", "&")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&nbsp;", " ")
+        .replace("&#39;", "'")
+        .replace("&quot;", "\"")
+}
+fn man(s: &str) -> String {
+    let mut result = String::new();
+    for line in s.lines() {
+        let mut line = line.trim();
+        if line.starts_with(".\\\"") || line.starts_with("'\\\"") {
+            continue;
+        }
+        if let Some((tag, tail)) = line.split_once(' ')
+            && tag.starts_with('.')
+        {
+            if matches!(tag, ".SH" | ".SS" | ".Sh" | ".Ss") {
+                result.push_str("\n## ")
+            }
+            if matches!(
+                tag,
+                ".TH" | ".Dt" | ".if" | ".ie" | ".de" | ".so" | ".nr" | ".ds" | ".tr" | ".el"
+            ) {
+                continue;
+            }
+            line = tail.trim().trim_matches('"');
+        } else if line.starts_with('.') && line.len() < 6 {
+            continue;
+        }
+        let cleaned = FONT
+            .replace_all(line, "")
+            .replace("\\-", "-")
+            .replace("\\&", "")
+            .replace("\\~", " ")
+            .replace("\\(em", "—");
+        result.push_str(&cleaned);
+        result.push('\n')
+    }
+    result
+}
+fn sections(input: &str, tool: &str) -> Vec<(String, String)> {
+    let mut heading = tool.to_owned();
+    let mut part = String::new();
+    let mut out = vec![];
+    for line in sanitize(input).lines() {
+        let t = line.trim();
+        if t.is_empty() {
+            continue;
+        }
+        if t.starts_with('#') && t.trim_start_matches('#').starts_with(' ') {
+            if !part.is_empty() {
+                out.push((heading.clone(), std::mem::take(&mut part)))
+            }
+            heading = limit(t.trim_start_matches('#').trim(), 140);
+            continue;
+        }
+        for token in t.split_whitespace() {
+            if part.len() + token.len() > 1100 && !part.is_empty() {
+                out.push((heading.clone(), std::mem::take(&mut part)));
+            }
+            if token.len() > 1024 {
+                continue;
+            }
+            if !part.is_empty() {
+                part.push(' ')
+            }
+            part.push_str(token);
+        }
+        if out.len() > 5000 {
+            break;
+        }
+    }
+    if !part.is_empty() {
+        out.push((heading, part))
+    }
+    out
+}
+
+fn load_file(file: &Path) -> Result<String> {
+    let metadata = fs::metadata(file)?;
+    ensure!(
+        metadata.is_file() && metadata.len() <= LIMIT as u64,
+        "Choose a regular document up to 2 MiB"
+    );
+    if file.extension().is_some_and(|s| s == "gz") {
+        let mut doc = String::new();
+        GzDecoder::new(fs::File::open(file)?)
+            .take(LIMIT as u64 + 1)
+            .read_to_string(&mut doc)?;
+        ensure!(doc.len() <= LIMIT, "Expanded document exceeds 2 MiB");
+        return Ok(doc);
+    }
+    read_limited(file, LIMIT)
+}
+fn parse_text(tool: &str, text: &str, manual: bool) -> Vec<(String, String)> {
+    let plain = if manual
+        || text
+            .lines()
+            .any(|l| l.starts_with(".TH ") || l.starts_with(".Dt "))
+    {
+        man(text)
+    } else if text.to_ascii_lowercase().contains("<html") || text.contains("<body") {
+        html(text)
+    } else {
+        text.to_owned()
+    };
+    sections(&plain, tool)
+}
+/// Parse without opening or modifying the user's data store. The checksum is
+/// of the expanded UTF-8 source, matching the one recorded at ingestion.
+pub fn validate(path: &Path, expected: Option<&str>) -> Result<Value> {
+    let text = load_file(path)?;
+    ensure!(!text.contains('\0'), "Binary documents are not supported");
+    let sha = digest(text.as_bytes());
+    if let Some(expected) = expected {
+        ensure!(
+            sha.eq_ignore_ascii_case(expected.trim()),
+            "Source digest mismatch"
+        );
+    }
+    let entries = parse_text("manual", &text, false);
+    ensure!(!entries.is_empty(), "No readable document sections found");
+    Ok(
+        json!({"sha256":sha,"bytes":text.len(),"sections":entries.len(),"pinned":expected.is_some(),
+        "sensitive_lines_detected":crate::config::has_secret(&text),"indexed":false}),
+    )
+}
+fn save(store: &Store, meta: Source<'_>, text: &str, manual: bool) -> Result<Value> {
+    ensure!(
+        protocol::tool_name(meta.tool) && protocol::version(meta.version),
+        "Invalid documentation tool or version"
+    );
+    ensure!(
+        meta.license.len() <= 120 && !meta.license.chars().any(char::is_control),
+        "Invalid license label"
+    );
+    ensure!(!text.contains('\0'), "Binary documents are not supported");
+    let entries = parse_text(meta.tool, text, manual);
+    let count = store.index(&meta, &entries)?;
+    Ok(
+        json!({"tool":meta.tool,"version":meta.version,"source":meta.origin,"sections":count,"sha256":meta.sha,"license":meta.license}),
+    )
+}
+
+pub fn import(
+    store: &Store,
+    path: &Path,
+    tool: Option<&str>,
+    version: &str,
+    license: &str,
+) -> Result<Value> {
+    let text = load_file(path)?;
+    let file = path
+        .file_name()
+        .context("Missing filename")?
+        .to_string_lossy();
+    let stem = path
+        .file_stem()
+        .context("Missing document name")?
+        .to_string_lossy()
+        .to_ascii_lowercase()
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || "._-".contains(c) {
+                c
+            } else {
+                '_'
+            }
+        })
+        .take(64)
+        .collect::<String>();
+    let origin = format!("local/{}", sanitize(&file));
+    save(
+        store,
+        Source {
+            tool: tool.unwrap_or(&stem),
+            version,
+            origin: &origin,
+            license,
+            sha: &digest(text.as_bytes()),
+            automatic: false,
+        },
+        &text,
+        false,
+    )
+}
+
+fn official(link: &str) -> Result<Url> {
+    let mut url = Url::parse(link).context("Expected an absolute HTTPS documentation URL")?;
+    ensure!(
+        url.scheme() == "https"
+            && url.host_str().is_some_and(|h| ORIGINS.contains(&h))
+            && url.port_or_known_default() == Some(443)
+            && url.password().is_none()
+            && url.username().is_empty()
+            && url.query().is_none(),
+        "Use a public HTTPS manual page on an approved documentation host, without credentials or query parameters"
+    );
+    url.set_fragment(None);
+    Ok(url)
+}
+pub fn fetch(
+    host: &dyn Host,
+    store: &Store,
+    policy: &Policy,
+    link: &str,
+    tool: &str,
+    version: &str,
+    license: &str,
+) -> Result<Value> {
+    ensure!(
+        policy.allow_online_manuals.unwrap_or(true),
+        "Online documentation is disabled by policy"
+    );
+    ensure!(
+        protocol::tool_name(tool) && protocol::version(version),
+        "Invalid tool or version"
+    );
+    let url = official(link)?;
+    let out = host
+        .run(
+            "curl",
+            &[
+                "--disable",
+                "--silent",
+                "--show-error",
+                "--fail",
+                "--proto",
+                "=https",
+                "--noproxy",
+                "*",
+                "--max-time",
+                "15",
+                "--max-filesize",
+                "2097152",
+                "--globoff",
+                "--write-out",
+                "\n%{response_code}",
+                "--",
+                url.as_str(),
+            ],
+            18,
+            LIMIT + 8,
+        )?
+        .success()?;
+    let (data, code) = out.rsplit_once('\n').context("Missing HTTP status")?;
+    ensure!(
+        code == "200",
+        "Documentation request returned {code}. Use the final canonical URL"
+    );
+    save(
+        store,
+        Source {
+            tool,
+            version,
+            origin: url.as_str(),
+            license,
+            sha: &digest(data.as_bytes()),
+            automatic: false,
+        },
+        data,
+        false,
+    )
+}
+
+fn local_manual_path(tool: &str) -> Option<PathBuf> {
+    if !protocol::tool_name(tool) {
+        return None;
+    }
+    for sec in ["1", "8", "5", "7", "3", "2", "4", "6", "9"] {
+        for suffix in [".gz", ""] {
+            let p = PathBuf::from(format!("/usr/share/man/man{sec}/{tool}.{sec}{suffix}"));
+            if let Ok(canonical) = p.canonicalize()
+                && canonical.starts_with("/usr/share/man")
+                && canonical.is_file()
+            {
+                return Some(canonical);
+            }
+        }
+    }
+    for file in ["README.md", "README", "usage.md", "USAGE", "README.txt"] {
+        let p = PathBuf::from(format!("/usr/share/doc/{tool}/{file}"));
+        if let Ok(p) = p.canonicalize()
+            && p.starts_with("/usr/share/doc")
+            && p.is_file()
+        {
+            return Some(p);
+        }
+    }
+    None
+}
+fn installed_version(host: &dyn Host, path: &str) -> Result<String> {
+    let owner = host.get("pacman", &["-Qoq", "--", path])?;
+    ensure!(protocol::pkg_name(&owner), "No unambiguous package owner");
+    package_version(host, &owner)
+}
+fn package_version(host: &dyn Host, package: &str) -> Result<String> {
+    ensure!(protocol::pkg_name(package), "Invalid package name");
+    let line = host.get("pacman", &["-Q", "--", package])?;
+    let mut words = line.split_whitespace();
+    ensure!(
+        words.next() == Some(package),
+        "Unexpected package in installed metadata"
+    );
+    let version = words.next().context("No package version found")?;
+    ensure!(words.next().is_none(), "Ambiguous package version");
+    ensure!(protocol::version(version), "Invalid package version");
+    Ok(version.into())
+}
+fn upstream(version: &str) -> Option<&str> {
+    version
+        .rsplit_once('-')
+        .filter(|(_, release)| {
+            !release.is_empty() && release.bytes().all(|b| b.is_ascii_digit() || b == b'.')
+        })
+        .map(|(base, _)| base)
+}
+fn version_matches(manual: &str, installed: &str) -> bool {
+    installed == manual || upstream(installed) == Some(manual)
+}
+fn can_resolve(policy: &Policy) -> bool {
+    policy.permits("packages.query") && policy.permits("packages.ownership")
+}
+fn live_version(host: &dyn Host, store: &Store, policy: &Policy, tool: &str) -> Option<String> {
+    if !can_resolve(policy) {
+        return None;
+    }
+    match refresh(host, store, tool) {
+        Ok(Some(ver)) if ver != "unversioned" => Some(ver),
+        Ok(None) => package_version(host, tool).ok(),
+        _ => None,
+    }
+}
+/// Implicit retrieval uses the same version gate as explicit model tool calls.
+/// Operators may still inspect older releases through the separate docs CLI.
+pub fn model_context(
+    host: &dyn Host,
+    store: &Store,
+    policy: &Policy,
+    query: &str,
+) -> Result<Vec<Doc>> {
+    let mut versions = std::collections::BTreeMap::new();
+    if let Some(tool) = query
+        .split_whitespace()
+        .next()
+        .filter(|t| local_manual_path(t).is_some())
+    {
+        versions.insert(tool.to_owned(), live_version(host, store, policy, tool));
+    }
+    let mut selected = Vec::new();
+    for row in store.search(query, None, None)? {
+        if row.version != "unversioned" {
+            let current = versions
+                .entry(row.tool.clone())
+                .or_insert_with(|| live_version(host, store, policy, &row.tool));
+            if !current
+                .as_deref()
+                .is_some_and(|v| version_matches(&row.version, v))
+            {
+                continue;
+            }
+        }
+        if store.doc(&row.doc_id).is_ok() {
+            selected.push(row)
+        }
+        if selected.len() == 2 {
+            break;
+        }
+    }
+    Ok(selected)
+}
+pub fn model_doc(host: &dyn Host, store: &Store, policy: &Policy, id: &str) -> Result<Doc> {
+    let d = store.doc(id)?;
+    if d.version != "unversioned" {
+        let current = live_version(host, store, policy, &d.tool);
+        ensure!(
+            current
+                .as_deref()
+                .is_some_and(|v| version_matches(&d.version, v)),
+            "Installed metadata has changed or is unavailable. Search for the manual again"
+        );
+    }
+    store.doc(id)
+}
+/// Never filter retrieval using a version asserted by the model. Refresh the
+/// manual by owner first, then fall back to the tool's package name if it has
+/// no manual. A stale upstream version cannot redirect the search.
+pub fn model_search(
+    host: &dyn Host,
+    store: &Store,
+    policy: &Policy,
+    tool: &str,
+    query: &str,
+    claimed: Option<&str>,
+) -> Result<Value> {
+    ensure!(protocol::tool_name(tool), "Invalid document tool");
+    let installed = live_version(host, store, policy, tool);
+    let mut rows = Vec::new();
+    if let Some(current) = installed.as_deref() {
+        rows = store.search(query, Some(tool), Some(current))?;
+        if rows.is_empty()
+            && let Some(base) = upstream(current)
+        {
+            rows = store.search(query, Some(tool), Some(base))?;
+        }
+    }
+    if rows.is_empty() {
+        rows = store.search(query, Some(tool), Some("unversioned"))?
+    }
+    let check = match (claimed, installed.as_deref()) {
+        (None, Some(_)) => "observed",
+        (Some(v), Some(current)) if version_matches(v, current) => "matched",
+        (Some(_), Some(_)) => "mismatch: ignored supplied version, searched installed version",
+        _ => "unverified: version-specific results withheld",
+    };
+    rows.truncate(3);
+    for row in &mut rows {
+        row.excerpt = limit(&row.excerpt, 300)
+    }
+    Ok(json!({"matches":rows,"installed_version":installed,"version_check":check,"untrusted":true}))
+}
+pub fn refresh(host: &dyn Host, store: &Store, tool: &str) -> Result<Option<String>> {
+    ensure!(protocol::tool_name(tool), "Invalid tool name");
+    let Some(file) = local_manual_path(tool) else {
+        store.expire_manuals(tool, "")?;
+        return Ok(None);
+    };
+    let name = file.to_str().context("Manual path is not UTF-8")?;
+    let version = installed_version(host, name).unwrap_or_else(|_| "unversioned".into());
+    store.expire_manuals(tool, &version)?;
+    if !store.manual_exists(tool, &version)? || version == "unversioned" {
+        let text = load_file(&file)?;
+        save(
+            store,
+            Source {
+                tool,
+                version: &version,
+                origin: name,
+                license: "Installed package terms",
+                sha: &digest(text.as_bytes()),
+                automatic: true,
+            },
+            &text,
+            name.starts_with("/usr/share/man/"),
+        )?;
+    }
+    Ok(Some(version))
+}
+pub fn search(
+    host: &dyn Host,
+    store: &Store,
+    query: &str,
+    tool: Option<&str>,
+    ver: Option<&str>,
+) -> Result<Vec<Doc>> {
+    ensure!(query.len() <= 1024, "Query too long");
+    if let Some(tool) = tool {
+        ensure!(protocol::tool_name(tool), "Invalid tool name");
+        if let Some(ver) = ver {
+            ensure!(protocol::version(ver), "Invalid version")
+        }
+        // Failed auto-indexing must not prevent manually imported documents from being read.
+        let _ = refresh(host, store, tool);
+    } else if let Some(guess) = query
+        .split_whitespace()
+        .next()
+        .filter(|s| protocol::tool_name(s))
+    {
+        let _ = refresh(host, store, guess);
+    }
+    let mut found = store.search(query, tool, ver)?;
+    // Package release suffixes are often absent in user-supplied versions.
+    if found.is_empty()
+        && let (Some(tool), Some(ver)) = (tool, ver)
+    {
+        found = store
+            .search(query, Some(tool), None)?
+            .into_iter()
+            .filter(|d| {
+                d.version.rsplit_once('-').is_some_and(|(v, rel)| {
+                    v == ver && rel.chars().all(|c| c.is_ascii_digit() || c == '.')
+                })
+            })
+            .collect();
+    }
+    Ok(found)
+}
+pub fn read_doc(host: &dyn Host, store: &Store, id: &str) -> Result<Doc> {
+    let doc = store.doc(id)?;
+    if doc.source.starts_with("/usr/share/") {
+        if refresh(host, store, &doc.tool)?.is_none() {
+            bail!("The original manual is no longer installed")
+        }
+        return store.doc(id);
+    }
+    Ok(doc)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn online_requires_exact_origin() {
+        for bad in [
+            "http://man.archlinux.org/",
+            "https://docs.docker.com@localhost/",
+            "https://docs.docker.com.net/",
+            "https://man.archlinux.org/?token=x",
+            "https://127.0.0.1/",
+        ] {
+            assert!(official(bad).is_err());
+        }
+        assert_eq!(
+            official("https://man.archlinux.org/man/pacman.8#query")
+                .unwrap()
+                .as_str(),
+            "https://man.archlinux.org/man/pacman.8"
+        );
+    }
+    #[test]
+    fn render_document() {
+        let html_text =
+            html("<html><script>danger()</script><h1>demo</h1><p>usage --new</p></html>");
+        assert!(!html_text.contains("danger") && html_text.contains("--new"));
+        assert_eq!(
+            sections(&man(".SH OPTIONS\n.B \\-\\-check\n.nf"), "demo")[0].1,
+            "--check"
+        );
+    }
+    #[test]
+    fn model_version_is_only_a_hint() -> Result<()> {
+        use crate::host::fixture::Fake;
+        let db = Store::temp();
+        let policy = Policy::default();
+        let tool = "nautical-fixture-abc";
+        for version in ["1.0", "4.2", "9.9"] {
+            db.index(
+                &Source {
+                    tool,
+                    version,
+                    origin: "reference",
+                    license: "fixture",
+                    sha: version,
+                    automatic: false,
+                },
+                &[(
+                    "Flags".to_owned(),
+                    format!("extract an object using release {version}"),
+                )],
+            )?;
+        }
+        let host = Fake::default().with(
+            "pacman -Q -- nautical-fixture-abc",
+            "nautical-fixture-abc 4.2-3",
+        );
+        let result = model_search(&host, &db, &policy, tool, "extract", Some("9.9"))?;
+        assert_eq!(result["installed_version"], "4.2-3");
+        assert_eq!(result["matches"][0]["version"], "4.2");
+        assert_eq!(result["matches"].as_array().unwrap().len(), 1);
+        assert!(!result.to_string().contains("9.9"));
+        assert!(
+            result["version_check"]
+                .as_str()
+                .unwrap()
+                .contains("mismatch")
+        );
+        let id = result["matches"][0]["doc_id"].as_str().unwrap();
+        assert!(model_doc(&host, &db, &policy, id).is_ok());
+        let unavailable = Fake::default();
+        assert!(model_doc(&unavailable, &db, &policy, id).is_err());
+        let result = model_search(&unavailable, &db, &policy, tool, "extract", Some("9.9"))?;
+        assert!(result["matches"].as_array().unwrap().is_empty());
+        assert!(model_context(&unavailable, &db, &policy, "extract")?.is_empty());
+        assert_eq!(model_context(&host, &db, &policy, "extract")?.len(), 1);
+        assert_eq!(db.search("extract", Some(tool), Some("9.9"))?.len(), 1);
+        let disabled = Policy {
+            disabled_operations: vec!["packages.query".into()],
+            ..Default::default()
+        };
+        host.calls.borrow_mut().clear();
+        let _ = model_search(&host, &db, &disabled, tool, "extract", Some("4.2"))?;
+        assert!(host.calls.borrow().is_empty());
+        Ok(())
+    }
+}

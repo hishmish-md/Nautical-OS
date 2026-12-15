@@ -1,0 +1,33 @@
+[Desktop Entry]
+Type=Application
+Name=Nautical
+GenericName=Local assistant
+Comment=Ask the local assistant and manage this computer
+Icon=org.nautical.Assistant
+Exec=nautical-ui
+TryExec=nautical-ui
+Terminal=false
+Categories=System;
+Keywords=Assistant;Linux;Model;Diagnostics;Memory;Voice;Documentation;
+StartupNotify=true
+Actions=Sidebar;Float;Diagnostics;Settings;Welcome;
+
+[Desktop Action Sidebar]
+Name=Open sidebar
+Exec=nautical-ui --sidebar
+
+[Desktop Action Float]
+Name=Open floating assistant
+Exec=nautical-ui --float
+
+[Desktop Action Diagnostics]
+Name=Run diagnostics
+Exec=nautical-ui --diagnostics
+
+[Desktop Action Settings]
+Name=Assistant settings
+Exec=nautical-ui --settings
+
+[Desktop Action Welcome]
+Name=Welcome guide
+Exec=nautical-ui --welcome
