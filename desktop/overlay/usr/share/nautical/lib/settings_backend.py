@@ -1,27 +1,20 @@
-"""Pure-Python backend for Nautical OS Control Center (nautical-settings).
-
-No root privileges required. Operates strictly on user-owned XDG paths
-without overwriting unrelated user configuration files.
-"""
+"""Local settings, service checks and session-appropriate desktop launchers."""
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
 import subprocess
+import tempfile
+import time
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
 
 DEFAULT_SHORTCUTS_PATH = Path("/usr/share/nautical/shortcuts.toml")
 DEFAULT_THEMES_DIR = Path("/usr/share/nautical/themes")
-
-
-def xdg_config_home() -> Path:
-    raw = os.environ.get("XDG_CONFIG_HOME", "").strip()
-    return Path(raw).expanduser() if raw else Path.home() / ".config"
 
 
 @dataclass(frozen=True)
@@ -34,7 +27,7 @@ class VisualSettings:
 @dataclass(frozen=True)
 class ClipboardSettings:
     enabled: bool = False
-    mode: str = "session"  # "session" ($XDG_RUNTIME_DIR 0700) or "persistent" ($XDG_STATE_HOME 0700)
+    mode: str = "session"
     record_images: bool = False
 
 
@@ -48,411 +41,365 @@ class ToolAction:
     category: str
 
 
+def xdg_config_home() -> Path:
+    raw = os.environ.get("XDG_CONFIG_HOME", "")
+    return Path(raw) if raw.startswith("/") else Path.home() / ".config"
+
+
 def desktop_settings_path(config_dir: Path | None = None) -> Path:
-    base = config_dir if config_dir is not None else xdg_config_home()
-    return base / "nautical" / "desktop-settings.toml"
+    return (config_dir or xdg_config_home()) / "nautical" / "desktop-settings.toml"
+
+
+def _read(path: Path) -> dict:
+    try:
+        with path.open("rb") as fh:
+            return tomllib.load(fh)
+    except (OSError, ValueError):
+        return {}
+
+
+def _boolean(section: dict, key: str, default: bool) -> bool:
+    value = section.get(key)
+    return value if isinstance(value, bool) else default
 
 
 def load_visual_settings(config_dir: Path | None = None) -> VisualSettings:
-    path = desktop_settings_path(config_dir)
-    if not path.is_file():
-        return VisualSettings()
-    try:
-        with path.open("rb") as fh:
-            data = tomllib.load(fh)
-    except (OSError, tomllib.TOMLDecodeError):
-        return VisualSettings()
-    visual = data.get("visual", {})
+    visual = _read(desktop_settings_path(config_dir)).get("visual")
     if not isinstance(visual, dict):
         return VisualSettings()
     return VisualSettings(
-        animations=bool(visual.get("animations", True)),
-        transparency=bool(visual.get("transparency", True)),
-        reduced_motion=bool(visual.get("reduced_motion", False)),
+        animations=_boolean(visual, "animations", True),
+        transparency=_boolean(visual, "transparency", True),
+        reduced_motion=_boolean(visual, "reduced_motion", False),
     )
-
-
-def save_visual_settings(settings: VisualSettings, config_dir: Path | None = None) -> Path:
-    """Persist visual toggles into ~/.config/nautical/desktop-settings.toml.
-
-    Preserves any unrelated sections or user comments in the file.
-    """
-    path = desktop_settings_path(config_dir)
-    path.parent.mkdir(parents=True, exist_ok=True)
-
-    bool_str = lambda v: "true" if v else "false"
-    desired = {
-        "animations": bool_str(settings.animations),
-        "transparency": bool_str(settings.transparency),
-        "reduced_motion": bool_str(settings.reduced_motion),
-    }
-
-    if not path.is_file():
-        content = (
-            "# Nautical OS — Per-user desktop visual settings\n"
-            "# Managed by nautical-settings (never overwrites unrelated user configs).\n\n"
-            "[visual]\n"
-            f"animations = {desired['animations']}\n"
-            f"transparency = {desired['transparency']}\n"
-            f"reduced_motion = {desired['reduced_motion']}\n"
-        )
-        path.write_text(content, encoding="utf-8", newline="\n")
-        return path
-
-    lines = path.read_text(encoding="utf-8").splitlines()
-    out: list[str] = []
-    in_visual = False
-    found_visual = False
-    written: set[str] = set()
-
-    section_re = re.compile(r"^\s*\[([^\]]+)\]\s*$")
-    key_re = re.compile(r"^\s*(animations|transparency|reduced_motion)\s*=")
-
-    for line in lines:
-        m_sec = section_re.match(line)
-        if m_sec:
-            if in_visual:
-                for k, v in desired.items():
-                    if k not in written:
-                        out.append(f"{k} = {v}")
-                        written.add(k)
-            sec_name = m_sec.group(1).strip()
-            in_visual = sec_name == "visual"
-            if in_visual:
-                found_visual = True
-            out.append(line)
-            continue
-
-        if in_visual:
-            m_key = key_re.match(line)
-            if m_key:
-                key = m_key.group(1)
-                if key not in written:
-                    out.append(f"{key} = {desired[key]}")
-                    written.add(key)
-                continue
-        out.append(line)
-
-    if in_visual:
-        for k, v in desired.items():
-            if k not in written:
-                out.append(f"{k} = {v}")
-                written.add(k)
-    elif not found_visual:
-        if out and out[-1].strip() != "":
-            out.append("")
-        out.append("[visual]")
-        for k, v in desired.items():
-            out.append(f"{k} = {v}")
-
-    path.write_text("\n".join(out) + "\n", encoding="utf-8", newline="\n")
-    return path
 
 
 def load_clipboard_settings(config_dir: Path | None = None) -> ClipboardSettings:
-    path = desktop_settings_path(config_dir)
-    if not path.is_file():
-        return ClipboardSettings()
-    try:
-        with path.open("rb") as fh:
-            data = tomllib.load(fh)
-    except (OSError, tomllib.TOMLDecodeError):
-        return ClipboardSettings()
-    clip = data.get("clipboard", {})
+    clip = _read(desktop_settings_path(config_dir)).get("clipboard")
     if not isinstance(clip, dict):
         return ClipboardSettings()
-    mode = str(clip.get("mode", "session")).strip().lower()
-    if mode not in ("session", "persistent"):
-        mode = "session"
+    mode = str(clip.get("mode", "")).strip().lower()
     return ClipboardSettings(
-        enabled=bool(clip.get("enabled", False)),
-        mode=mode,
-        record_images=bool(clip.get("record_images", False)),
+        enabled=_boolean(clip, "enabled", False),
+        mode=mode if mode in ("session", "persistent") else "session",
+        record_images=_boolean(clip, "record_images", False),
     )
-
-
-def save_clipboard_settings(settings: ClipboardSettings, config_dir: Path | None = None) -> Path:
-    """Persist [clipboard] toggles in ~/.config/nautical/desktop-settings.toml without clobbering other sections."""
-    path = desktop_settings_path(config_dir)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    mode = settings.mode if settings.mode in ("session", "persistent") else "session"
-    desired = {
-        "enabled": "true" if settings.enabled else "false",
-        "mode": f'"{mode}"',
-        "record_images": "true" if settings.record_images else "false",
-    }
-
-    if not path.is_file():
-        content = (
-            "# Nautical OS — Per-user desktop visual & privacy settings\n"
-            "# Managed by nautical-settings (never overwrites unrelated user configs).\n\n"
-            "[clipboard]\n"
-            f"enabled = {desired['enabled']}\n"
-            f"mode = {desired['mode']}\n"
-            f"record_images = {desired['record_images']}\n"
-        )
-        path.write_text(content, encoding="utf-8", newline="\n")
-        return path
-
-    lines = path.read_text(encoding="utf-8").splitlines()
-    out: list[str] = []
-    in_clip = False
-    found_clip = False
-    written: set[str] = set()
-    section_re = re.compile(r"^\s*\[([^\]]+)\]\s*$")
-    key_re = re.compile(r"^\s*(enabled|mode|record_images)\s*=")
-
-    for line in lines:
-        m_sec = section_re.match(line)
-        if m_sec:
-            if in_clip:
-                for k, v in desired.items():
-                    if k not in written:
-                        out.append(f"{k} = {v}")
-                        written.add(k)
-            sec_name = m_sec.group(1).strip()
-            in_clip = sec_name == "clipboard"
-            if in_clip:
-                found_clip = True
-            out.append(line)
-            continue
-
-        if in_clip:
-            m_key = key_re.match(line)
-            if m_key:
-                key = m_key.group(1)
-                if key not in written:
-                    out.append(f"{key} = {desired[key]}")
-                    written.add(key)
-                continue
-        out.append(line)
-
-    if in_clip:
-        for k, v in desired.items():
-            if k not in written:
-                out.append(f"{k} = {v}")
-                written.add(k)
-    elif not found_clip:
-        if out and out[-1].strip() != "":
-            out.append("")
-        out.append("[clipboard]")
-        for k, v in desired.items():
-            out.append(f"{k} = {v}")
-
-    path.write_text("\n".join(out) + "\n", encoding="utf-8", newline="\n")
-    return path
-
-
-def run_clipboard_service(action: str, *, service_bin: str = "nautical-clipboard-service") -> bool:
-    exe = shutil.which(service_bin) or (service_bin if Path(service_bin).is_file() else None)
-    if not exe:
-        return False
-    proc = subprocess.run([exe, action], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    return proc.returncode == 0
 
 
 def read_active_theme(config_dir: Path | None = None) -> str:
-    base = config_dir if config_dir is not None else xdg_config_home()
-    path = base / "nautical" / "theme.toml"
-    if not path.is_file():
-        return "light"
-    try:
-        with path.open("rb") as fh:
-            data = tomllib.load(fh)
-    except (OSError, tomllib.TOMLDecodeError):
-        return "light"
-    active = str(data.get("active", "light")).strip().lower()
-    return active if active in ("light", "twilight") else "light"
+    base = config_dir or xdg_config_home()
+    theme = _read(base / "nautical" / "theme.toml").get("active")
+    return theme if theme in ("light", "twilight") else "light"
 
 
-def apply_theme_command(action: str = "apply", *, nautical_theme_bin: str = "nautical-theme") -> bool:
-    exe = shutil.which(nautical_theme_bin) or (
-        nautical_theme_bin if Path(nautical_theme_bin).is_file() else None
-    )
-    if not exe:
-        return False
-    proc = subprocess.run([exe, action], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    return proc.returncode == 0
+def _save(path: Path, section: str, updates: dict[str, bool | str]) -> Path:
+    """Patch the managed keys and verify the rest of the document is unchanged."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.is_symlink() or (path.exists() and not path.is_file()):
+        raise ValueError("Expected a regular desktop-settings.toml")
+    original = path.read_text(encoding="utf-8") if path.exists() else ""
+    expected = tomllib.loads(original)
+    table = expected.setdefault(section, {})
+    if not isinstance(table, dict):
+        raise ValueError("Unsupported settings section")
+    table.update(updates)
+    remaining = dict(updates)
+    lines: list[str] = []
+    inside = False
+    found = False
+
+    def finish_table() -> None:
+        for name, value in remaining.items():
+            lines.append(f"{name} = {json.dumps(value)}")
+        remaining.clear()
+
+    for line in original.splitlines():
+        if line.lstrip().startswith("["):
+            if inside:
+                finish_table()
+            inside = bool(re.fullmatch(rf"\s*\[\s*{section}\s*\]\s*(?:#.*)?", line))
+            found |= inside
+        elif inside:
+            match = re.match(r"^(\s*([a-z_]+)\s*=\s*)(.*?)(\s*(?:#.*)?)$", line)
+            if match and match[2] in remaining:
+                line = match[1] + json.dumps(remaining.pop(match[2])) + match[4]
+        lines.append(line)
+
+    if not found:
+        if lines and lines[-1]:
+            lines.append("")
+        lines.append(f"[{section}]")
+    finish_table()
+    content = "\n".join(lines) + "\n"
+    if tomllib.loads(content) != expected:
+        raise ValueError("Cannot safely update this settings layout")
+
+    with tempfile.NamedTemporaryFile(
+        mode="w", encoding="utf-8", newline="\n", dir=path.parent,
+        prefix=".desktop-settings.", delete=False,
+    ) as temp:
+        scratch = Path(temp.name)
+        try:
+            temp.write(content)
+            temp.flush()
+            os.fsync(temp.fileno())
+            temp.close()
+            os.replace(scratch, path)
+        finally:
+            scratch.unlink(missing_ok=True)
+    return path
+
+
+def save_visual_settings(settings: VisualSettings, config_dir: Path | None = None) -> Path:
+    return _save(desktop_settings_path(config_dir), "visual", {
+        "animations": settings.animations,
+        "transparency": settings.transparency,
+        "reduced_motion": settings.reduced_motion,
+    })
+
+
+def save_clipboard_settings(settings: ClipboardSettings, config_dir: Path | None = None) -> Path:
+    return _save(desktop_settings_path(config_dir), "clipboard", {
+        "enabled": settings.enabled,
+        "mode": "persistent" if settings.mode == "persistent" else "session",
+        "record_images": settings.record_images,
+    })
 
 
 def find_executable(name: str, search_path: str | None = None) -> str | None:
-    if "/" in name:
-        p = Path(name)
-        return str(p) if p.is_file() and os.access(p, os.X_OK) else None
-    return shutil.which(name, path=search_path)
+    """Resolve trusted package names. The optional search path is for isolated tests."""
+    return shutil.which(name, path="/usr/bin" if search_path is None else search_path)
+
+
+def _helper(program: str, action: str, timeout: float, *, capture: bool = False) -> bytes | None:
+    exe = find_executable(program)
+    if not exe:
+        return None
+    env = dict(os.environ, PATH="/usr/bin", PYTHONNOUSERSITE="1")
+    for name in ("PYTHONPATH", "PYTHONHOME"):
+        env.pop(name, None)
+    try:
+        result = subprocess.run(
+            [exe, action], stdin=subprocess.DEVNULL, timeout=timeout, check=False, env=env,
+            stdout=subprocess.PIPE if capture else subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL, cwd="/",
+        )
+        if result.returncode == 0:
+            return result.stdout or b""
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return None
+
+
+def apply_theme_command(action: str = "apply", *, nautical_theme_bin: str = "nautical-theme") -> bool:
+    return action in ("apply", "light", "twilight") and _helper(nautical_theme_bin, action, 40) is not None
+
+
+def run_clipboard_service(action: str, *, service_bin: str = "nautical-clipboard-service") -> bool:
+    return action in ("sync", "stop", "status", "clear") and _helper(service_bin, action, 6) is not None
+
+
+def clipboard_watchers() -> int | None:
+    """Check only the number of active watchers. Never read clipboard contents."""
+    result = _helper("nautical-clipboard-service", "status", 4, capture=True)
+    if not result or len(result) > 16384:
+        return None
+    try:
+        pids = json.loads(result)["running_pids"]
+        if isinstance(pids, list) and all(type(item) is int and item > 1 for item in pids):
+            return len(pids)
+    except (ValueError, KeyError, TypeError):
+        pass
+    return None
+
+
+def session_name(session_type: str | None = None) -> str:
+    raw = (session_type or os.environ.get("XDG_SESSION_TYPE", "")).casefold()
+    if raw in ("x11", "wayland"):
+        return raw
+    if os.environ.get("WAYLAND_DISPLAY"):
+        return "wayland"
+    return "x11" if os.environ.get("DISPLAY") else "unknown"
+
+
+def clipboard_unavailable() -> str:
+    if not find_executable("nautical-clipboard-service"):
+        return "The clipboard service is unavailable. Recording and clearing history need this helper."
+    if session_name() != "wayland" or not os.environ.get("WAYLAND_DISPLAY"):
+        return "Recording needs a Hyprland session. You can still clear saved history here."
+    runtime = os.environ.get("XDG_RUNTIME_DIR", "")
+    if not runtime.startswith("/") or not Path(runtime).is_dir():
+        return "A private session directory is unavailable. Sign in again to retry."
+    missing = [name for name in ("wl-paste", "wl-copy", "cliphist")
+               if not find_executable(name)]
+    if missing:
+        return "Recording is unavailable. Missing " + ", ".join(missing) + "."
+    return ""
+
+
+def configure_clipboard(prefs: ClipboardSettings) -> tuple[bool, str]:
+    """Persist the explicit choice. Leave recording off if startup fails."""
+    if prefs.enabled and (reason := clipboard_unavailable()):
+        return False, reason
+    save_clipboard_settings(prefs)
+    synced = run_clipboard_service("sync")
+    if synced:
+        # The helper returns after spawning wl-paste. Allow the watcher to
+        # initialize or fail before accepting the helper's status as current.
+        time.sleep(0.20)
+        count = clipboard_watchers()
+        expected = (1 + int(prefs.record_images)) if prefs.enabled else 0
+        if count == expected:
+            return True, "Recording is active." if prefs.enabled else "Recording is off. Saved entries are unchanged."
+    stopped = run_clipboard_service("stop") and clipboard_watchers() == 0
+    if prefs.enabled:
+        try:
+            save_clipboard_settings(ClipboardSettings(False, prefs.mode, prefs.record_images))
+        except (ValueError, OSError):
+            return False, "Could not save the off setting. Verify clipboard preferences before copying anything sensitive."
+    if not stopped:
+        return False, "Saved as off. Could not verify the recorder stopped. Sign out before copying sensitive text."
+    return False, "Recording is off. Check the clipboard tools in your Wayland session and try again."
+
+
+def clear_history() -> bool:
+    if not run_clipboard_service("clear"):
+        return False
+    runtime = os.environ.get("XDG_RUNTIME_DIR", "")
+    state = os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state"
+    if not runtime.startswith("/") or not Path(state).is_absolute():
+        return False
+    for root in (runtime, state):
+        try:
+            (Path(root) / "nautical/cliphist/db").lstat()
+        except FileNotFoundError:
+            continue
+        except OSError:
+            return False
+        return False
+    return True
 
 
 def discover_display_tool(session_type: str | None = None, search_path: str | None = None) -> tuple[str, ...]:
-    sess = (session_type or os.environ.get("XDG_SESSION_TYPE", "")).lower()
-    if sess == "x11":
-        candidates = ("arandr", "nwg-displays", "wdisplays")
-    else:
-        candidates = ("nwg-displays", "wdisplays", "arandr")
-    for tool in candidates:
-        found = find_executable(tool, search_path=search_path)
-        if found:
-            return (found,)
+    candidates = {
+        "x11": ("arandr",),
+        "wayland": ("nwg-displays", "wdisplays"),
+    }
+    for name in candidates.get(session_name(session_type), ()):
+        if exe := find_executable(name, search_path):
+            return (exe,)
     return ()
 
 
-def discover_tools(
-    *,
-    session_type: str | None = None,
-    search_path: str | None = None,
-) -> list[ToolAction]:
-    """Discover installed tools only — never expose broken commands."""
-    display_cmd = discover_display_tool(session_type=session_type, search_path=search_path)
-    pavu = find_executable("pavucontrol", search_path=search_path)
-    nm = find_executable("nm-connection-editor", search_path=search_path)
-    bt = find_executable("blueman-manager", search_path=search_path)
-    printers = find_executable("system-config-printer", search_path=search_path)
-    nautical_ui = find_executable("nautical-ui", search_path=search_path) or find_executable(
-        "/usr/bin/nautical-ui"
-    )
-    recovery = find_executable("nautical-recovery", search_path=search_path) or find_executable(
-        "/usr/bin/nautical-recovery"
-    )
-    handbook = find_executable("nautical-handbook", search_path=search_path) or find_executable(
-        "/usr/bin/nautical-handbook"
-    )
-    fallback_diag = find_executable("nautical-fallback-diagnostics", search_path=search_path) or find_executable(
-        "/usr/bin/nautical-fallback-diagnostics"
-    )
+def discover_tools(*, session_type: str | None = None, search_path: str | None = None) -> list[ToolAction]:
+    """Use a local graphical launcher or a visible terminal for each tool."""
+    session = session_name(session_type)
+    x11 = session == "x11"
+    items: list[ToolAction] = []
 
-    diag_cmd: tuple[str, ...] = ()
-    diag_sub = "Inspect graphics, audio, and session health"
-    if nautical_ui:
-        diag_cmd = (nautical_ui, "--diagnostics")
-        diag_sub = "Open Nautical Diagnostics (nautical-ui --diagnostics)"
-    elif fallback_diag:
-        diag_cmd = (fallback_diag,)
-        diag_sub = "Open terminal desktop and GPU diagnostics"
+    def cmd(name: str, *args: str) -> tuple[str, ...]:
+        exe = find_executable(name, search_path)
+        return (exe, *args) if exe else ()
 
-    return [
-        ToolAction(
-            key="displays",
-            title="Displays & Scaling",
-            subtitle=f"Configure monitors and HiDPI ({Path(display_cmd[0]).name})" if display_cmd else "Install nwg-displays, wdisplays, or arandr",
-            command=display_cmd,
-            available=bool(display_cmd),
-            category="devices",
-        ),
-        ToolAction(
-            key="audio",
-            title="Sound & PipeWire",
-            subtitle="Output devices, microphones, and per-app volume (pavucontrol)",
-            command=(pavu,) if pavu else (),
-            available=bool(pavu),
-            category="devices",
-        ),
-        ToolAction(
-            key="network",
-            title="Network & Wi-Fi",
-            subtitle="Manage Wi-Fi, Ethernet, and VPN connections (nm-connection-editor)",
-            command=(nm,) if nm else (),
-            available=bool(nm),
-            category="connectivity",
-        ),
-        ToolAction(
-            key="bluetooth",
-            title="Bluetooth",
-            subtitle="Pair headsets, keyboards, and peripherals (blueman-manager)",
-            command=(bt,) if bt else (),
-            available=bool(bt),
-            category="connectivity",
-        ),
-        ToolAction(
-            key="printers",
-            title="Printers",
-            subtitle="Configure local and network CUPS printers (system-config-printer)",
-            command=(printers,) if printers else (),
-            available=bool(printers),
-            category="connectivity",
-        ),
-        ToolAction(
-            key="assistant",
-            title="Assistant Settings",
-            subtitle="Configure Nautical Assistant preferences (nautical-ui --settings)" if nautical_ui else "Optional nautical-ui binary not installed",
-            command=(nautical_ui, "--settings") if nautical_ui else (),
-            available=bool(nautical_ui),
-            category="nautical",
-        ),
-        ToolAction(
-            key="recovery",
-            title="System Recovery",
-            subtitle="Launch Nautical Recovery tools (nautical-recovery)" if recovery else "Optional nautical-recovery tool not installed",
-            command=(recovery,) if recovery else (),
-            available=bool(recovery),
-            category="nautical",
-        ),
-        ToolAction(
-            key="handbook",
-            title="Nautical Handbook",
-            subtitle="Read offline system documentation (nautical-handbook)" if handbook else "Optional nautical-handbook not installed",
-            command=(handbook,) if handbook else (),
-            available=bool(handbook),
-            category="nautical",
-        ),
-        ToolAction(
-            key="diagnostics",
-            title="System Diagnostics",
-            subtitle=diag_sub,
-            command=diag_cmd,
-            available=bool(diag_cmd),
-            category="nautical",
-        ),
-    ]
+    def terminal(name: str, *args: str) -> tuple[str, ...]:
+        target = cmd(name, *args)
+        if not target:
+            return ()
+        return cmd("xterm", "-e", *target) if x11 else cmd("kitty", *target)
+
+    def add(key: str, category: str, title: str, detail: str, command: tuple[str, ...], missing: str) -> None:
+        items.append(ToolAction(key, title, detail if command else missing, command, bool(command), category))
+
+    display = discover_display_tool(session, search_path)
+    add("displays", "devices", "Displays", "Arrange monitors and choose resolutions.", display,
+        "ARandR is unavailable for this X11 session." if x11 else "No Wayland display editor is installed.")
+    add("audio", "devices", "Sound and microphones", "Choose input, output and per-app volume.",
+        cmd("pavucontrol"), "The pavucontrol mixer is unavailable.")
+    connection = terminal("nmtui")
+    profiles = cmd("nm-connection-editor")
+    if connection:
+        add("wifi", "connectivity", "Connect to a network", "Choose Activate a connection in NetworkManager.",
+            connection, "")
+    if profiles or not connection:
+        add("network", "connectivity", "Network profiles", "Edit Ethernet, Wi-Fi and VPN profiles.",
+            profiles, "NetworkManager’s connection editor is unavailable.")
+    add("bluetooth", "connectivity", "Bluetooth", "Pair a headset, keyboard or other device.",
+        cmd("blueman-manager"), "The Blueman device manager is unavailable.")
+    add("printers", "connectivity", "Printers", "Manage printers and print queues.",
+        cmd("system-config-printer"), "The system-config-printer tool is unavailable.")
+
+    diagnostic = cmd("nautical-ui", "--diagnostics")
+    add("diagnostics", "nautical", "Diagnostics",
+        "Check hardware and services without a model." if diagnostic else "Check graphics and desktop health in a terminal.",
+        diagnostic or cmd("nautical-fallback-diagnostics"), "The diagnostics tools are unavailable.")
+    add("host", "nautical", "Host overview", "Review service health, resource use and container status.",
+        cmd("nautical-host"), "This profile does not include Nautical Host.")
+    add("assistant", "nautical", "Assistant settings", "Edit prompts, voice options and memory controls.",
+        cmd("nautical-ui", "--settings"), "The optional assistant is not installed.")
+    if cmd("nautical-ui"):
+        add("models", "nautical", "Local models", "Manage inference or read the Complete media guide.",
+            cmd("nautical-ui", "--models"), "")
+    add("recovery", "nautical", "Recovery", "Review snapshots, backups and restore options.",
+        cmd("nautical-recovery", "--gui"), "Nautical Recovery is unavailable.")
+    add("handbook", "nautical", "Offline handbook", "Read the desktop, developer and recovery guides.",
+        cmd("nautical-handbook"), "The offline handbook is unavailable.")
+    return items
+
+
+def get_session_summary() -> dict[str, str]:
+    """Do not infer a default application or running daemon from its installation."""
+    kind = session_name()
+    desktop = os.environ.get("XDG_CURRENT_DESKTOP", "").split(":")[0]
+    if desktop.casefold() not in ("openbox", "hyprland"):
+        desktop = "Desktop"
+    return {
+        "session_type": {"x11": "X11", "wayland": "Wayland"}.get(kind, "Local"),
+        "desktop": desktop,
+    }
+
+
+# The shared shortcuts.toml documents Hyprland. Openbox has its own defaults
+# in /etc/skel/.config/openbox/rc.xml and only four workspaces.
+OPENBOX_KEYS = (
+    ("Apps", "Super + Space / D", "Open the application launcher"),
+    ("Apps", "Super + Return", "Open a terminal"),
+    ("Apps", "Ctrl + Alt + T", "Open a terminal"),
+    ("Apps", "Super + E", "Open the file manager"),
+    ("Apps", "Alt + F1", "Open the desktop menu"),
+    ("Desktop", "Super + ,", "Open Nautical Settings"),
+    ("Desktop", "Super + / or F1", "Show keyboard shortcuts in Settings"),
+    ("Desktop", "Super + T", "Switch between Light and Twilight"),
+    ("Desktop", "Super + V", "Open clipboard privacy settings"),
+    ("Desktop", "Super + L", "Lock the screen"),
+    ("Desktop", "Super + Escape", "Open the session menu"),
+    ("Nautical", "Super + A", "Open the assistant"),
+    ("Nautical", "Super + S", "Open the assistant sidebar"),
+    ("Nautical", "Super + Shift + Space", "Open the floating assistant"),
+    ("Nautical", "Super + Shift + D", "Open desktop diagnostics"),
+    ("Nautical", "Super + Shift + H", "Open the offline handbook"),
+    ("Nautical", "Super + Shift + R", "Open Recovery"),
+    ("Nautical", "Super + Shift + O", "Open Host overview"),
+    ("Nautical", "Super + Shift + W", "Show Workbench status"),
+    ("Windows", "Super + Q / Alt + F4", "Close the active window"),
+    ("Windows", "Super + F / F11", "Toggle fullscreen"),
+    ("Windows", "Super + M", "Toggle maximize"),
+    ("Windows", "Super + H", "Minimize the window"),
+    ("Windows", "Alt + Tab", "Switch windows. Add Shift to go back."),
+    ("Workspaces", "Super + 1..4", "Switch workspace"),
+    ("Workspaces", "Super + Shift + 1..4", "Send the window to another workspace"),
+    ("Workspaces", "Super + Tab", "Next workspace. Add Shift to go back."),
+)
 
 
 def load_shortcuts(path: Path = DEFAULT_SHORTCUTS_PATH) -> list[dict[str, str]]:
-    if not path.is_file():
+    entries = _read(path).get("shortcut", [])
+    if not isinstance(entries, list):
         return []
-    try:
-        with path.open("rb") as fh:
-            data = tomllib.load(fh)
-    except (OSError, tomllib.TOMLDecodeError):
-        return []
-    entries = data.get("shortcut", [])
-    return [item for item in entries if isinstance(item, dict)]
+    return [row for row in entries if isinstance(row, dict) and
+            all(isinstance(row.get(k), str) and row[k].strip() for k in ("keys", "description", "category"))]
 
 
-def launch_detached(command: tuple[str, ...]) -> bool:
-    if not command:
-        return False
-    try:
-        subprocess.Popen(
-            list(command),
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            start_new_session=True,
-        )
-        return True
-    except OSError:
-        return False
-
-
-def get_session_summary() -> dict[str, Any]:
-    default_browser = "firefox.desktop"
-    xdg_settings = shutil.which("xdg-settings")
-    if xdg_settings:
-        try:
-            proc = subprocess.run(
-                [xdg_settings, "get", "default-web-browser"],
-                capture_output=True,
-                text=True,
-                timeout=2,
-                check=False,
-            )
-            if proc.returncode == 0 and proc.stdout.strip():
-                default_browser = proc.stdout.strip()
-        except (OSError, subprocess.SubprocessError):
-            pass
-
-    return {
-        "session_type": os.environ.get("XDG_SESSION_TYPE", "wayland"),
-        "desktop": os.environ.get("XDG_CURRENT_DESKTOP", "Hyprland"),
-        "file_manager": "Thunar" if shutil.which("thunar") else "Unavailable",
-        "browser": default_browser.replace(".desktop", ""),
-        "lock_screen": "Hyprlock" if shutil.which("hyprlock") else ("i3lock" if shutil.which("i3lock") else "loginctl"),
-        "notifications": "SwayNC" if shutil.which("swaync") else ("Dunst" if shutil.which("dunst") else "None"),
-    }
+def session_shortcuts() -> list[dict[str, str]]:
+    if session_name() == "x11":
+        return [dict(category=category, keys=keys, description=text) for category, keys, text in OPENBOX_KEYS]
+    return load_shortcuts()

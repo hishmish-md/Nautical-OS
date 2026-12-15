@@ -1,6 +1,7 @@
 pub mod aur;
 pub mod catalog;
 pub mod cli;
+pub mod docker;
 pub mod json;
 pub mod status;
 pub mod templates;
@@ -9,6 +10,7 @@ use std::path::Path;
 
 use crate::aur::AurContext;
 use crate::cli::Command;
+use crate::docker::RealDockerEnv;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -66,6 +68,57 @@ pub fn execute(cmd: Command) -> Result<String, String> {
         } => {
             let ctx = AurContext::detect();
             aur::review_pkg(&ctx, &package, opt_in_flag)
+        }
+        Command::DockerStatus { json } => {
+            let env = RealDockerEnv::new();
+            let report = docker::collect_status(&env);
+            if json {
+                Ok(docker::render_status_json(&report))
+            } else {
+                Ok(docker::render_status_text(&report))
+            }
+        }
+        Command::DockerPreflight { json } => {
+            let env = RealDockerEnv::new();
+            let report = docker::collect_preflight(&env);
+            if json {
+                Ok(docker::render_preflight_json(&report))
+            } else {
+                Ok(docker::render_preflight_text(&report))
+            }
+        }
+        Command::DockerStart { json } => {
+            let env = RealDockerEnv::new();
+            let res = docker::start_session(&env)?;
+            if json {
+                Ok(docker::render_lifecycle_json(&res))
+            } else {
+                Ok(docker::render_lifecycle_text(&res))
+            }
+        }
+        Command::DockerStop { json } => {
+            let env = RealDockerEnv::new();
+            let res = docker::stop_session(&env)?;
+            if json {
+                Ok(docker::render_lifecycle_json(&res))
+            } else {
+                Ok(docker::render_lifecycle_text(&res))
+            }
+        }
+        Command::DockerVerify { json } => {
+            let env = RealDockerEnv::new();
+            let report = docker::verify_session(&env);
+            if json {
+                Ok(docker::render_verify_json(&report))
+            } else if report.verified {
+                Ok(docker::render_verify_text(&report))
+            } else {
+                Err(format!(
+                    "rootless Docker verification failed: {}\n\n{}",
+                    report.detail,
+                    docker::render_verify_text(&report)
+                ))
+            }
         }
     }
 }

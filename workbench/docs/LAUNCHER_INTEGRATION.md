@@ -13,6 +13,8 @@ JSON endpoints directly without a terminal:
 nautical-workbench status --json
 nautical-workbench catalog --json
 nautical-workbench catalog --profile development --json
+nautical-workbench docker status --json
+nautical-workbench docker preflight --json
 nautical-workbench aur status --json
 ```
 
@@ -39,7 +41,7 @@ Example desktop/launcher command lines:
 - **Scaffold a new starter project (prompting for a new empty directory):**
   ```sh
   kitty --title "Create Nautical Starter" sh -c '
-    read -r -p "Template (rust|python|web|compose): " tpl
+    read -r -p "Template (rust|python|web|compose|host-demo): " tpl
     read -r -p "New empty directory path: " dir
     nautical-workbench create --template "$tpl" "$dir"
     read -r -p "Press Enter to close..." _

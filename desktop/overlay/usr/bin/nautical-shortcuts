@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Nautical OS searchable keyboard shortcuts viewer (Fuzzel dmenu or terminal)."""
+"""Show shortcuts for the active desktop or display an explicit TOML file."""
 
 from __future__ import annotations
 
@@ -39,29 +39,39 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--file",
         type=Path,
-        default=DEFAULT_SHORTCUTS,
-        help="Path to shortcuts.toml",
+        help="Use this shortcut list instead of the desktop default.",
     )
     parser.add_argument(
         "--print",
         dest="print_only",
         action="store_true",
-        help="Print shortcuts to stdout instead of launching Fuzzel.",
+        help="Print the selected file to stdout without opening a window.",
     )
     args = parser.parse_args(argv)
 
-    if not args.file.is_file():
-        print(f"nautical-shortcuts: file not found: {args.file}", file=sys.stderr)
+    # The default file describes Hyprland. Use the four-workspace Openbox
+    # list in Settings on X11. Keep --print and custom files independent.
+    x11 = os.environ.get("XDG_SESSION_TYPE") == "x11" or not os.environ.get("WAYLAND_DISPLAY")
+    if x11 and os.environ.get("DISPLAY") and args.file is None and not args.print_only:
+        settings = shutil.which("nautical-settings")
+        if settings is None:
+            print("Openbox shortcuts require Nautical Settings.", file=sys.stderr)
+            return 1
+        os.execv(settings, [settings, "--page", "hotkeys"])
+
+    source = args.file or DEFAULT_SHORTCUTS
+    if not source.is_file():
+        print(f"nautical-shortcuts: file not found: {source}", file=sys.stderr)
         return 1
 
-    lines = format_lines(load_shortcuts(args.file))
+    lines = format_lines(load_shortcuts(source))
     output = "\n".join(lines) + "\n"
 
     if args.print_only:
         sys.stdout.write(output)
         return 0
 
-    if os.environ.get("WAYLAND_DISPLAY") and shutil.which("fuzzel"):
+    if not x11 and shutil.which("fuzzel"):
         subprocess.run(
             [
                 "fuzzel",

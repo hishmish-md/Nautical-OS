@@ -38,6 +38,8 @@ cat config/packages/{base,live,live-extra}.txt live/packages.txt | \
 rsync -a --chmod=D755,F644 --exclude=__pycache__ --exclude='*.pyc' live/overlay/ "$live/"
 bash installer/apply-overlay.sh "$live"
 install -Dm755 installer/diagnostics/nautical-recovery-check "$live/usr/bin/nautical-recovery-check"
+install -Dm755 qa/hardware/nautical-hardware-check "$live/usr/bin/nautical-hardware-check"
+install -Dm644 qa/hardware/README.md "$live/usr/share/doc/nautical-hardware-check/README.md"
 install -Dm755 installer/rescue/nautical-rescue "$live/usr/bin/nautical-rescue"
 install -Dm644 installer/rescue/README.md "$live/usr/share/doc/nautical-rescue/README.md"
 install -Dm644 desktop/overlay/usr/share/themes/Nautical-Light/openbox-3/themerc \
@@ -69,7 +71,20 @@ fi
 if [[ $flavour == complete ]]; then
     cp -al "$PAYLOAD/models" "$PAYLOAD/runtime" "$staging/"
 fi
-if [[ -d "$PAYLOAD/notices" ]]; then cp -al "$PAYLOAD/notices" "$staging/"; fi
+if [[ $flavour == complete ]]; then
+    for profile_name in light full; do
+        install -Dm644 "$PAYLOAD/notices/$profile_name-LICENSE" "$staging/notices/$profile_name-LICENSE"
+    done
+fi
+revision=${NAUTICAL_REVISION:-unversioned}
+[[ $revision == unversioned || $revision =~ ^[a-f0-9]{40}$ ]]
+jq -n --arg revision "$revision" --arg version "$V" --arg edition "$flavour" \
+    --arg profile "$NAUTICAL_PROFILE" --arg signer "$KEY" \
+    --arg archiso "$(pacman -Q archiso | cut -d' ' -f2)" \
+    --arg built "$(date -u '+%FT%TZ')" \
+    '{schema:1, version:$version, edition:$edition, profile:$profile, source:$revision,
+      archiso:$archiso, built_utc:$built, signing_key:$signer}' > "$staging/release.json"
+install -Dm644 "$staging/release.json" "$live/usr/share/nautical/release.json"
 mkarchiso -v -w "$job/work" -o "$job" "$profile"
 name=nautical-$V-$flavour-x86_64.iso
 test -s "$job/$name"

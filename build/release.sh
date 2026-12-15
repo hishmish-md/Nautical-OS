@@ -10,6 +10,9 @@ case "$mode" in
 esac
 export BUILD_USER=${BUILD_USER:-shipyard}
 export NAUTICAL_PKGREL=${NAUTICAL_PKGREL:-1}
+if [[ -z ${NAUTICAL_REVISION:-} && -e .git ]] && git diff --quiet HEAD && [[ -z $(git ls-files --others --exclude-standard) ]]; then
+    export NAUTICAL_REVISION=$(git rev-parse HEAD)
+fi
 [[ $NAUTICAL_PKGREL =~ ^[1-9][0-9]*$ && $(id -u "$BUILD_USER") != 0 ]]
 mkdir -p "$WORK"
 exec 9>"$WORK/release.lock"

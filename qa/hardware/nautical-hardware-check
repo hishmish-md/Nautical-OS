@@ -1,0 +1,589 @@
+#!/usr/bin/python -ISB
+"""Offline readiness evidence for Nautical Linux. Run in the session being tested."""
+import argparse
+from collections import Counter
+import csv
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import stat
+import subprocess
+import sys
+import textwrap
+
+MIB = 1024**2
+BOOT_MEDIA = "/run/archiso/bootmnt/nautical"
+MODEL_ROOT = "/var/lib/nautical/models"
+RELEASE = r"[0-9]{1,2}(?:\.[0-9]{1,3}){1,3}-(?:arch[0-9]+-[0-9]+|[0-9]+-lts)"
+DRIVER = r"[0-9]{3,4}\.[0-9]{1,4}(?:\.[0-9]{1,4})?"
+PACKAGES = (
+    "linux", "linux-lts", "linux-firmware", "amd-ucode", "intel-ucode", "systemd", "mkinitcpio",
+    "grub", "snapper", "nvidia-open", "nvidia-open-lts", "nvidia-utils", "mesa", "libva-nvidia-driver",
+    "hyprland", "openbox", "sddm", "waybar", "xorg-xwayland", "xdg-desktop-portal",
+    "xdg-desktop-portal-hyprland", "xdg-desktop-portal-gtk", "pipewire", "pipewire-pulse",
+    "wireplumber", "networkmanager", "nautical-calamares", "nautical-identity", "nautical-desktop",
+    "nautical-model", "nautical-assistant", "nautical-ui", "nautical-recovery", "llama-cpp",
+)
+SERVICES = ("pipewire", "pipewire-pulse", "wireplumber", "nautical-model")
+PORTALS = {"broker": "org.freedesktop.portal.Desktop",
+           "hyprland": "org.freedesktop.impl.portal.desktop.hyprland",
+           "gtk": "org.freedesktop.impl.portal.desktop.gtk"}
+MANUAL = ("current-and-lts-boot", "fallback-and-unlock", "monitor-vrr-video", "audio-and-screen-share",
+          "lock-and-resume", "offline-model-and-cuda", "peak-vram-and-desktop", "unload-and-no-model")
+
+
+class Local:
+    """Public system metadata only. No home directories, logs, package refresh or privileged actions."""
+
+    def __init__(self):
+        self.uid = os.geteuid()
+        self.session = "/run/user/" + str(self.uid)
+        self.env = {key: os.environ.get(key, "") for key in (
+            "XDG_SESSION_TYPE", "XDG_CURRENT_DESKTOP", "WAYLAND_DISPLAY", "DISPLAY",
+            "HYPRLAND_INSTANCE_SIGNATURE", "LIBGL_ALWAYS_SOFTWARE", "WLR_RENDERER")}
+
+    def kind(self, path):
+        try:
+            item = os.stat(path, follow_symlinks=False)
+        except FileNotFoundError:
+            return "missing"
+        except OSError:
+            return "unavailable"
+        for test, value in ((stat.S_ISDIR, "dir"), (stat.S_ISSOCK, "socket"),
+                            (stat.S_ISCHR, "char"), (stat.S_ISLNK, "link")):
+            if test(item.st_mode):
+                return value
+        if stat.S_ISREG(item.st_mode):
+            return "file" if item.st_size else "empty"
+        return "other"
+
+    def names(self, path):
+        try:
+            return sorted(os.listdir(path))
+        except OSError:
+            return None
+
+    def driver(self, path):
+        try:
+            return os.path.basename(os.readlink(path + "/driver"))
+        except OSError:
+            return None
+
+    def raw(self, path, limit):
+        try:
+            with os.fdopen(os.open(path, os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as f:
+                if stat.S_ISREG(os.fstat(f.fileno()).st_mode):
+                    return f.read(limit)
+        except OSError:
+            pass
+        return None
+
+    def digest(self, path):
+        try:
+            with os.fdopen(os.open(path, os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as f:
+                info = os.fstat(f.fileno())
+                if stat.S_ISREG(info.st_mode) and MIB <= info.st_size <= 256 * MIB:
+                    return hashlib.file_digest(f, "sha256").digest()
+        except OSError:
+            pass
+        return None
+
+    def query(self, *args):
+        # Commands and arguments are constructed by the checks, never supplied by the operator.
+        env = {"PATH": "/usr/bin", "HOME": "/nonexistent", "LC_ALL": "C", "SYSTEMD_COLORS": "0",
+               "SYSTEMD_PAGER": "cat", "XDG_RUNTIME_DIR": self.session,
+               "DBUS_SESSION_BUS_ADDRESS": "unix:path=" + self.session + "/bus"}
+        try:
+            result = subprocess.run(["/usr/bin/" + args[0], *args[1:]], stdin=subprocess.DEVNULL,
+                                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env,
+                                    cwd="/", timeout=5, check=False)
+        except (OSError, subprocess.SubprocessError):
+            return None
+        if len(result.stdout) > MIB:
+            return None
+        # A subset of this package list is expected on the live image.
+        if result.returncode == 0 or (args[0] == "pacman" and result.returncode == 1 and result.stdout):
+            return result.stdout.decode("utf-8", "replace")
+        return None
+
+
+def text(host, path, limit=8192):
+    data = host.raw(path, limit + 1)
+    if data is None or len(data) > limit:
+        return ""
+    return data.decode("utf-8", "replace").strip()
+
+
+def allowed(value, pattern):
+    return value if re.fullmatch(pattern, value) else None
+
+
+def flag(value):
+    return {"1": True, "0": False, "Y": True, "N": False}.get(value)
+
+
+def efi_flag(host, name):
+    path = f"/sys/firmware/efi/efivars/{name}-8be4df61-93ca-11d2-aa0d-00e098032b8c"
+    data = host.raw(path, 6)
+    return bool(data[4]) if data and len(data) == 5 and data[4] in (0, 1) else None
+
+
+def versions(output):
+    values = {item: None for item in PACKAGES}
+    for line in (output or "").splitlines():
+        pair = line.split()
+        if len(pair) == 2 and pair[0] in values:
+            # Accept public Arch package release formats, never arbitrary labels or command output.
+            pattern = (r"(?:[0-9]{1,3}:)?[0-9][0-9._+~]*(?:(?:arch|git|stable|beta|rc|alpha|r|v|p)"
+                       r"[0-9._+~]*|g[0-9a-f]{7,16}){0,4}-[0-9]{1,5}(?:\.[0-9]{1,4})?")
+            values[pair[0]] = allowed(pair[1], pattern) if len(pair[1]) < 64 else None
+    return values
+
+
+def nvidia_rows(output, with_capability):
+    devices = []
+    try:
+        for row in csv.reader((output or "").splitlines(), strict=True):
+            if len(row) != (5 if with_capability else 4):
+                continue
+            name, driver, total, free, *extra = [part.strip() for part in row]
+            if not all(re.fullmatch(r"[0-9]{1,7}", item) for item in (total, free)):
+                continue
+            full, available = int(total), int(free)
+            if not 0 <= available <= full or not full:
+                continue
+            family = re.fullmatch(r"(?:NVIDIA )?(?:GeForce )?((?:RTX|GTX) [0-9]{3,4}"
+                                  r"(?: Ti)?(?: SUPER)?(?: Laptop GPU)?)", name)
+            cap = allowed(extra[0], r"[0-9]{1,2}\.[0-9]") if extra else None
+            # Match runtime/src/provider.rs. These are memory gates, not actual inference results.
+            budget = max(0, available - 1024)
+            devices.append({"model": family.group(1) if family else "other NVIDIA",
+                            "driver": allowed(driver, DRIVER), "compute_capability": cap,
+                            "total_mib": full, "free_mib": available, "after_desktop_reserve_mib": budget,
+                            "light_memory_gate": budget >= 3840, "full_memory_gate": budget >= 7168})
+    except csv.Error:
+        return []
+    return devices
+
+
+def model(host, profile):
+    folder = MODEL_ROOT + "/" + profile
+    names = (host.names(folder) or []) if host.kind(folder) == "dir" else []
+    header = host.raw(folder + ".gguf", 8) if host.kind(folder + ".gguf") == "file" else None
+    gguf = bool(header and len(header) == 8 and header[:4] == b"GGUF"
+                and int.from_bytes(header[4:], "little") in (2, 3))
+    metadata = None
+    if "nautical-model.json" in names:
+        try:
+            data = json.loads(text(host, folder + "/nautical-model.json", 256 * 1024))
+            if isinstance(data, dict) and type(data.get("fine_tuned")) is bool:
+                metadata = data["fine_tuned"]
+        except (ValueError, RecursionError):
+            pass
+    shards = [name for name in names if re.fullmatch(r"model-[0-9]{5}-of-[0-9]{5}\.safetensors", name)]
+    weights = host.kind(folder + "/model.safetensors") == "file" if "model.safetensors" in names else False
+    if shards and len(shards) <= 256 and host.kind(folder + "/model.safetensors.index.json") == "file":
+        expected = {f"model-{index:05d}-of-{len(shards):05d}.safetensors" for index in range(1, len(shards)+1)}
+        weights |= set(shards) == expected and all(host.kind(folder + "/" + n) == "file" for n in expected)
+    hf = weights and all(host.kind(folder + "/" + n) == "file" for n in ("config.json", "tokenizer.json"))
+    return {"hf_files": bool(hf), "gguf_header": gguf, "fine_tuned": metadata,
+            "manifest_present": "SHA256SUMS" in names and host.kind(folder + "/SHA256SUMS") == "file",
+            "detected": host.kind(folder) != "missing" or host.kind(folder + ".gguf") != "missing"}
+
+
+class Report:
+    def __init__(self, host, query_gpu):
+        self.h = host
+        self.query_gpu = query_gpu
+        self.checks = {}
+        self.mode = "unknown"
+        self.current = None
+        self.releases = {}
+        self.packages = {}
+        self.basic = False
+        self.graphics = False
+        self.has_nvidia = False
+        self.driver = None
+        self.units = None
+
+    def note(self, name, status, message, **evidence):
+        self.checks[name] = dict(status=status, message=message, evidence=evidence)
+
+    def environment(self):
+        host = self.h
+        release = text(host, "/usr/share/nautical/os-release")
+        if (host.kind(BOOT_MEDIA) == "dir" and
+                text(host, "/usr/lib/calamares/nautical-disk-guard").startswith("dedicated-disk-v")):
+            self.mode = "live"
+        elif re.search(r'(?m)^ID="?nautical"?$', release):
+            self.mode = "installed"
+        self.current = allowed(text(host, "/proc/sys/kernel/osrelease"), RELEASE)
+        self.note("system", "pass" if self.mode != "unknown" else "fail",
+                  "Nautical environment detected." if self.mode != "unknown" else "Use Nautical or its live ISO.",
+                  mode=self.mode, running_kernel=self.current)
+        if self.mode == "unknown":
+            return
+        cpu = text(host, "/proc/cpuinfo", 512 * 1024)
+        ram = re.search(r"(?m)^MemTotal:\s+([0-9]{1,12}) kB", text(host, "/proc/meminfo"))
+        reference = bool(re.search(r"\bAMD Ryzen 5 9600X\b", cpu)) if cpu else None
+        self.note("system.reference", "skip" if not cpu or not ram else "pass" if reference else "warn",
+                  "Reference CPU and usable memory.", ryzen_5_9600x=reference,
+                  usable_memory_mib=int(ram[1]) // 1024 if ram else None)
+        out = host.query("pacman", "-Q", "--", *PACKAGES)
+        self.packages = versions(out)
+        required = ["linux", "systemd", "mkinitcpio"]
+        if self.mode == "installed":
+            required.extend(("linux-lts", "grub", "hyprland", "sddm", "pipewire", "wireplumber",
+                             "xdg-desktop-portal", "xdg-desktop-portal-hyprland", "xdg-desktop-portal-gtk"))
+        absent = [pkg for pkg in required if not self.packages[pkg]]
+        self.note("packages", "skip" if not out else "warn" if absent else "pass",
+                  "Selected revisions from the local package database." if out else "Package query unavailable.",
+                  missing_or_unrecognized=absent if out else [])
+
+    def firmware(self):
+        host = self.h
+        efi = host.kind("/sys/firmware/efi") == "dir"
+        bits = allowed(text(host, "/sys/firmware/efi/fw_platform_size"), r"32|64")
+        secure = efi_flag(host, "SecureBoot")
+        setup = efi_flag(host, "SetupMode")
+        lockdown = re.search(r"\[(none|integrity|confidentiality)\]", text(host, "/sys/kernel/security/lockdown"))
+        self.note("boot.uefi", "pass" if bits == "64" else "warn" if efi and not bits else "fail",
+                  "The installer requires 64-bit UEFI.", uefi=efi, bits=int(bits) if bits else None)
+        self.note("boot.secure_boot", "skip" if secure is None else "fail" if secure else "pass",
+                  "Secure Boot state unavailable." if secure is None else
+                  "Secure Boot is unsupported by this image." if secure else "Secure Boot is off.",
+                  secure_boot=secure, setup_mode=setup, lockdown=lockdown[1] if lockdown else None)
+        words = text(host, "/proc/cmdline").split()
+        self.basic = "nomodeset" in words
+        self.note("boot.flags", "skip" if not words else "warn" if self.basic else "pass",
+                  "Basic graphics selected." if self.basic else "Boot option summary.",
+                  nomodeset=self.basic, text_recovery="systemd.unit=multi-user.target" in words,
+                  luks_argument=any(v.startswith("rd.luks.name=") for v in words) if words else None)
+
+
+    def video(self):
+        host = self.h
+        pci = "/sys/bus/pci/devices"
+        devices = host.names(pci)
+        adapters, power = [], []
+        for address in devices or []:
+            if not re.fullmatch(r"[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-7]", address):
+                continue
+            path = pci + "/" + address
+            if not re.fullmatch(r"0x03[0-9a-f]{4}", text(host, path + "/class")):
+                continue
+            vendor = {"0x10de": "NVIDIA", "0x1002": "AMD", "0x8086": "Intel",
+                      "0x1af4": "virtio"}.get(text(host, path + "/vendor"), "other")
+            driver = host.driver(path)
+            if driver not in ("nvidia", "nouveau", "i915", "xe", "amdgpu", "virtio-pci", "vfio-pci"):
+                driver = "other" if driver else "unbound"
+            adapters.append({"vendor": vendor, "driver": driver})
+            if vendor == "NVIDIA":
+                power.append(text(host, path + "/power/runtime_status"))
+        self.has_nvidia = bool(power)
+        self.note("graphics.adapters", "pass" if adapters else "skip",
+                  "Display adapters and bound drivers." if adapters else "No display adapter identified.",
+                  adapters=adapters)
+        drm = "/sys/class/drm"
+        nodes = host.names(drm) or []
+        connectors = [drm + "/" + name for name in nodes if re.fullmatch(r"card[0-9]+-[A-Za-z0-9-]+", name)]
+        status = [text(host, name + "/status") for name in connectors]
+        enabled = [text(host, name + "/enabled") for name in connectors]
+        renders = sum(bool(re.fullmatch(r"renderD[0-9]+", name)) for name in nodes)
+        self.note("graphics.outputs", "skip" if not any(status) else "pass" if "connected" in status else "warn",
+                  "Kernel display inventory. Verify actual scan-out manually.",
+                  connected=status.count("connected"), enabled=enabled.count("enabled"), render_nodes=renders)
+        if not self.has_nvidia:
+            self.note("nvidia.driver", "skip", "No NVIDIA display adapter detected.")
+            self.note("nvidia.telemetry", "skip", "No NVIDIA adapter to query.")
+            return
+        loaded = host.kind("/sys/module/nvidia") == "dir"
+        bound = any(d["driver"] == "nvidia" for d in adapters)
+        self.driver = allowed(text(host, "/sys/module/nvidia/version"), DRIVER)
+        modeset = flag(text(host, "/sys/module/nvidia_drm/parameters/modeset"))
+        fbdev = flag(text(host, "/sys/module/nvidia_drm/parameters/fbdev"))
+        packaged = (self.packages["nvidia-utils"] or "").split("-")[0].split(":")[-1]
+        mismatch = bool(packaged and self.driver and packaged != self.driver)
+        ready = loaded and bound and not mismatch and modeset is not False
+        state = "pass" if ready else "skip" if self.mode == "live" else "warn" if self.basic else "fail"
+        self.note("nvidia.driver", state,
+                  "NVIDIA kernel driver is bound." if ready else
+                  "Live media uses its own graphics stack." if self.mode == "live" else
+                  "Review loaded driver, package revision and modesetting.",
+                  loaded=loaded, bound=bound, driver=self.driver, modeset=modeset, fbdev=fbdev,
+                  package_mismatch=mismatch)
+        reasons = ((not self.query_gpu, "GPU query disabled by operator."),
+                   (host.uid == 0, "GPU query requires a regular desktop user."),
+                   (not loaded or not bound, "NVIDIA driver is not already active."),
+                   (any(p in ("suspended", "suspending", "resuming") for p in power),
+                    "GPU power transition or sleep detected. Query skipped."),
+                   (host.kind("/dev/nvidiactl") != "char" or host.kind("/dev/nvidia0") != "char",
+                    "NVIDIA device nodes are unavailable."))
+        for condition, reason in reasons:
+            if condition:
+                self.note("nvidia.telemetry", "skip", reason)
+                return
+        rows = []
+        for cap in (True, False):
+            fields = "name,driver_version,memory.total,memory.free" + (",compute_cap" if cap else "")
+            output = host.query("nvidia-smi", "--query-gpu=" + fields, "--format=csv,noheader,nounits")
+            rows = nvidia_rows(output, cap)
+            if rows:
+                break
+        if not rows:
+            self.note("nvidia.telemetry", "skip", "NVIDIA telemetry unavailable to this user.")
+            return
+        mismatch = any(self.driver and gpu["driver"] and self.driver != gpu["driver"] for gpu in rows)
+        self.note("nvidia.telemetry", "fail" if mismatch else "pass",
+                  "Management and kernel drivers differ." if mismatch else "Point-in-time NVIDIA memory and capability.",
+                  rtx_5060_ti=any(gpu["model"] == "RTX 5060 Ti" for gpu in rows), gpus=rows)
+
+    def kernels(self):
+        host = self.h
+        names = host.names("/usr/lib/modules")
+        for base in ("linux", "linux-lts"):
+            key = "kernel." + base
+            if self.mode == "live" and base == "linux-lts":
+                self.note(key, "skip", "Use the installed LTS boot for this check.")
+                self.note(key + ".nvidia", "skip", "No installed LTS tree on live media.")
+                continue
+            matched = [n for n in names or [] if allowed(n, RELEASE)
+                       and text(host, "/usr/lib/modules/" + n + "/pkgbase", 64) == base]
+            if len(matched) != 1:
+                self.note(key, "skip" if names is None else "fail", "Expected one packaged module tree.",
+                          matching_trees=len(matched))
+                self.note(key + ".nvidia", "skip", "No unique module tree to check.")
+                continue
+            version = matched[0]
+            self.releases[base] = version
+            folder = "/usr/lib/modules/" + version
+            deps = text(host, folder + "/modules.dep", 16 * MIB)
+            builtin = text(host, folder + "/modules.builtin", 2 * MIB)
+            btrfs = "btrfs.ko" in deps + builtin
+            boot = BOOT_MEDIA + "/boot/x86_64" if self.mode == "live" else "/boot"
+            kernel, initrd = boot + "/vmlinuz-" + base, boot + "/initramfs-" + base + ".img"
+            paths = (kernel, initrd, folder + "/vmlinuz")
+            missing = any(host.kind(path) in ("missing", "empty") for path in paths)
+            archive = host.raw(initrd, 8)
+            init_ok = None if archive is None else archive.startswith(
+                (b"070701", b"070702", b"\x28\xb5\x2f\xfd", b"\x1f\x8b", b"\xfd7zXZ",
+                 b"\x04\x22\x4d\x18", b"\x02\x21\x4c\x18"))
+            header = host.raw(kernel, 518)
+            image_ok = header[514:] == b"HdrS" if header is not None else None
+            disk, packaged = host.digest(kernel), host.digest(folder + "/vmlinuz")
+            identical = bool(disk == packaged) if disk and packaged else None
+            support = btrfs if deps and builtin else None
+            checks = [image_ok, init_ok, identical, support]
+            status = "fail" if missing or False in checks else "skip" if None in checks else "pass"
+            if self.mode == "live" and missing and False not in checks:
+                status = "skip"
+            self.note(key, status, "Boot image matches the module tree." if status == "pass" else
+                      "Boot or module evidence is unavailable." if status == "skip" else
+                      "Missing or inconsistent boot and module files.",
+                      release=version, running=version == self.current, kernel_header=image_ok,
+                      initramfs_header=init_ok, kernel_digest_matches=identical, btrfs=support)
+            self.module_check(key, version, deps)
+        self.note("kernel.running", "skip" if not self.current or not self.releases else
+                  "pass" if self.current in self.releases.values() else "fail",
+                  "Running kernel compared with available module trees.",
+                  current_match=self.current in self.releases.values() if self.current else None)
+        if self.mode == "live":
+            self.note("boot.menu", "skip", "Installed GRUB menu is outside this live session.")
+            return
+        config = text(host, "/boot/grub/grub.cfg", MIB)
+        if not config:
+            self.note("boot.menu", "fail" if host.kind("/boot/grub/grub.cfg") == "missing" else "skip",
+                      "GRUB configuration missing or unreadable. Check the menu on reboot.")
+            return
+        order = re.findall(r"(?m)^\s*linux\s+\S*/vmlinuz-(linux(?:-lts)?)\s+", config)
+        correct = bool(order and order[0] == "linux" and order.count("linux-lts") >= 2
+                       and "nautical-text-recovery" in config)
+        self.note("boot.menu", "pass" if correct else "fail", "Current, LTS and text recovery entries.",
+                  expected_entries=correct)
+
+    def module_check(self, key, version, deps):
+        if self.mode == "live" or not self.has_nvidia:
+            self.note(key + ".nvidia", "skip", "Requires the installed NVIDIA test system.")
+            return
+        modules = ("nvidia", "nvidia_drm", "nvidia_modeset", "nvidia_uvm")
+        names = {line.partition(":")[0].rsplit("/", 1)[-1].partition(".ko")[0].replace("-", "_")
+                 for line in deps.splitlines() if ".ko" in line}
+        absent = sorted(set(modules) - names)
+        vermagic = [self.h.query("modinfo", "-k", version, "-F", "vermagic", module) for module in modules]
+        exact = all(out.split()[:1] == [version] for out in vermagic) if all(vermagic) else None
+        data = self.h.query("modinfo", "-k", version, "-F", "version", "nvidia")
+        installed = allowed((data or "").strip(), DRIVER)
+        mismatch = bool(installed and self.driver and self.driver != installed)
+        status = ("fail" if (deps and absent) or exact is False or mismatch else
+                  "skip" if not deps or exact is None or not installed else "pass")
+        self.note(key + ".nvidia", status, "NVIDIA module metadata compared with this kernel.",
+                  missing=absent if deps else [], vermagic_matches=exact, version=installed,
+                  differs_from_running_driver=mismatch)
+
+
+    def desktop(self):
+        host, env = self.h, self.h.env
+        typ = env["XDG_SESSION_TYPE"].lower()
+        desktops = env["XDG_CURRENT_DESKTOP"].lower().split(":")
+        display = env["WAYLAND_DISPLAY"]
+        wayland = bool(re.fullmatch(r"wayland-[0-9]+", display)
+                       and host.kind(host.session + "/" + display) == "socket")
+        x11 = bool(re.fullmatch(r":[0-9]+(?:\.[0-9]+)?", env["DISPLAY"]))
+        hypr = wayland and ("hyprland" in desktops or bool(env["HYPRLAND_INSTANCE_SIGNATURE"]))
+        session = ("Hyprland" if hypr else "Wayland" if wayland else "Openbox" if x11 and "openbox" in desktops
+                   else "X11" if x11 else "console" if typ == "tty" or self.basic else "unknown")
+        self.graphics = wayland or x11
+        software = env["LIBGL_ALWAYS_SOFTWARE"].lower() in ("true", "1", "yes") or env["WLR_RENDERER"] == "pixman"
+        status = ("skip" if not self.graphics else "warn" if software or self.basic or
+                  (self.mode == "installed" and not hypr) else "pass")
+        self.note("desktop.session", status, "Session indicators only. Verify acceleration and motion manually.",
+                  session=session, software_override=software)
+        bus = host.uid != 0 and host.kind(host.session + "/bus") == "socket"
+        if bus:
+            output = host.query("systemctl", "--user", "--all", "--no-legend", "--plain", "--no-pager",
+                                "list-units", *(unit + ".service" for unit in SERVICES))
+            if output is not None:
+                self.units = {unit: "not-loaded" for unit in SERVICES}
+                for row in output.splitlines():
+                    fields = row.split()
+                    if len(fields) < 3:
+                        continue
+                    key = fields[0].removesuffix(".service")
+                    if key in self.units:
+                        self.units[key] = allowed(fields[2], r"active|inactive|failed|activating|deactivating") or "other"
+        if not self.graphics or not bus or self.mode == "live":
+            self.note("desktop.portals", "skip", "Use the installed graphical session with its local user bus.")
+            self.note("desktop.audio", "skip", "Use the installed graphical session to check audio services.")
+            return
+        owners = {}
+        for name, target in PORTALS.items():
+            raw = host.query("busctl", "--user", "--no-pager", "--timeout=2", "call",
+                             "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+                             "NameHasOwner", "s", target)
+            owners[name] = {"b true": True, "b false": False}.get((raw or "").strip())
+        expected = ["broker", "gtk"] + (["hyprland"] if hypr else [])
+        present = [owners[name] for name in expected]
+        self.note("desktop.portals", "skip" if None in present else "pass" if all(present) else "warn",
+                  "Current portal bus owners. Lazy backends may appear only after use.", **owners)
+        if self.units is None:
+            self.note("desktop.audio", "skip", "The user service manager is unavailable.")
+            return
+        state = {name: self.units[name] for name in ("pipewire", "pipewire-pulse", "wireplumber")}
+        socket = host.kind(host.session + "/pipewire-0") == "socket"
+        self.note("desktop.audio", "fail" if "failed" in state.values() else
+                  "pass" if all(v == "active" for v in state.values()) and socket else "warn",
+                  "User services and PipeWire socket. Test audio separately.", **state, socket=socket)
+
+    def sleep(self):
+        host = self.h
+        states = text(host, "/sys/power/state").split()
+        selected = re.search(r"\[(s2idle|shallow|deep)\]", text(host, "/sys/power/mem_sleep"))
+        advertised = "mem" in states
+        self.note("power.suspend", "skip" if not states else "pass" if advertised else "warn",
+                  "Kernel advertises suspend." if advertised else "Suspend support was not established.",
+                  mem=advertised if states else None, sleep_mode=selected[1] if selected else None)
+        if self.mode == "live" or not self.has_nvidia:
+            self.note("power.nvidia", "skip", "Check the installed NVIDIA system.")
+            return
+        params = text(host, "/proc/driver/nvidia/params", 65536)
+        preserve = re.search(r"(?m)^PreserveVideoMemoryAllocations:\s*([01])\s*$", params)
+        services = {name: host.kind("/usr/lib/systemd/system/nvidia-" + name + ".service") in ("file", "link")
+                    for name in ("suspend", "resume")}
+        self.note("power.nvidia", "pass" if preserve or any(services.values()) else "skip",
+                  "Driver policy evidence only. No power transition was requested.",
+                  preserve_video_memory=flag(preserve[1]) if preserve else None, unit_files=services)
+
+    def models(self):
+        host = self.h
+        if self.mode != "installed":
+            self.note("models.install", "skip", "Bundled profiles are checked after installation.")
+            self.note("models.service", "skip", "No installed user model service expected.")
+            return
+        if host.kind(MODEL_ROOT) not in ("dir", "missing"):
+            self.note("models.install", "skip", "The bundled model directory is linked or inaccessible.")
+            self.note("models.service", "skip", "Model directory checks were skipped.")
+            return
+        profile = allowed(text(host, "/etc/nautical/model-profile", 64), r"none|light|full")
+        available = {name: model(host, name) for name in ("light", "full")}
+        gpu = host.kind("/opt/nautical/runtime/gpu/bin/vllm") in ("file", "link")
+        cpu = host.kind("/usr/bin/llama-server") in ("file", "link")
+        status = "pass" if profile else "warn"
+        detail = "Installer choice and local file presence. No model was loaded."
+        if not profile:
+            detail = "Installer choice unavailable."
+        elif profile != "none":
+            info = available[profile]
+            if not ((info["hf_files"] and gpu) or (info["gguf_header"] and cpu)):
+                status = "fail"
+                detail = "The selected profile lacks a matching local payload and provider."
+            elif not (info["hf_files"] and info["manifest_present"] and gpu):
+                status = "warn"
+                detail = "Review the selected model's GPU files, runtime and manifest."
+        self.note("models.install", status, detail, profile=profile, gpu_entry=gpu, cpu_entry=cpu)
+        for name, info in available.items():
+            ok = info["hf_files"] or info["gguf_header"]
+            label = ("Upstream Qwen 7B Instruct, not fine-tuned." if name == "full" and info["fine_tuned"] is False
+                     else "Bundled model file indicators." if info["detected"] else "No bundled payload detected.")
+            self.note("models." + name, "pass" if ok else "warn" if info["detected"] else "skip", label, **info)
+        service = self.units["nautical-model"] if self.units is not None else None
+        self.note("models.service", "skip" if service is None else "warn" if service == "failed" else "pass",
+                  "Current user unit only. A stopped model is valid.", state=service)
+
+    def run(self):
+        self.environment()
+        if self.mode != "unknown":
+            for check in (self.firmware, self.video, self.kernels, self.desktop, self.sleep, self.models):
+                check()
+        counts = Counter(item["status"] for item in self.checks.values())
+        result = "fail" if counts["fail"] else "warn" if counts["warn"] else "partial" if counts["skip"] else "pass"
+        return {"schema": "nautical-hardware-v1", "mode": self.mode, "result": result,
+                "counts": {k: counts[k] for k in ("pass", "warn", "fail", "skip")},
+                "checks": self.checks, "packages": self.packages,
+                "manual": {item: "not_run" for item in MANUAL}}
+
+
+def human(report):
+    def label(value):
+        if value is None:
+            return "unknown"
+        if isinstance(value, bool):
+            return "yes" if value else "no"
+        if isinstance(value, dict):
+            return ", ".join(f"{k}={label(v)}" for k, v in value.items())
+        if isinstance(value, list):
+            return " / ".join(label(v) for v in value) or "none"
+        return str(value)
+
+    print(f"Nautical hardware check    {report['mode']}    {report['result'].upper()}")
+    for key, check in report["checks"].items():
+        print(f"{check['status'].upper():<5} {key:<26} {check['message']}")
+        if check["evidence"] and check["status"] != "skip":
+            print(textwrap.fill(label(check["evidence"]), width=100, initial_indent="      ",
+                                subsequent_indent="      ", break_on_hyphens=False))
+    if report["packages"]:
+        print("\nLocal package revisions")
+        pairs = "  ".join(f"{name}={v}" for name, v in report["packages"].items() if v)
+        print(textwrap.fill(pairs or "Unavailable", width=100, break_on_hyphens=False))
+    print("\n" + label(report["counts"]))
+    print("Manual acceptance is pending. See /usr/share/doc/nautical-hardware-check/README.md")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument("--json", action="store_true", help="Print stable, sanitized JSON to standard output")
+    parser.add_argument("--no-gpu-query", action="store_true", help="Skip nvidia-smi and read only driver metadata")
+    args = parser.parse_args()
+    if sys.platform != "linux":
+        parser.error("Run this on Nautical Linux.")
+    report = Report(Local(), not args.no_gpu_query).run()
+    if args.json:
+        print(json.dumps(report, sort_keys=True, separators=(",", ":"), allow_nan=False))
+    else:
+        human(report)
+    return 1 if report["result"] == "fail" else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

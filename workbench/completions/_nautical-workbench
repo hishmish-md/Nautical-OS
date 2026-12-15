@@ -7,6 +7,7 @@ _nautical-workbench() {
         'status:Offline toolchain and service status check'
         'catalog:Curated development, hosting, and defensive audit profiles'
         'create:Scaffold a local loopback-only starter project in an empty directory'
+        'docker:Opt-in user-session rootless Docker manager'
         'aur:Manual opt-in read-only AUR PKGBUILD review helper'
         'version:Show version'
     )
@@ -18,7 +19,7 @@ _nautical-workbench() {
 
     case "${words[2]}" in
         help)
-            _values 'topic' status catalog create aur
+            _values 'topic' status catalog create docker aur
             ;;
         status)
             _arguments '--json[Output JSON]' '--help[Show help]'
@@ -31,9 +32,21 @@ _nautical-workbench() {
             ;;
         create)
             _arguments \
-                '(-t --template)'{-t,--template}'[Starter template]:template:(rust python web compose)' \
+                '(-t --template)'{-t,--template}'[Starter template]:template:(rust python web compose host-demo)' \
                 '--help[Show help]' \
                 '1:new project directory:_directories'
+            ;;
+        docker)
+            if (( CURRENT == 3 )); then
+                _values 'action' \
+                    'status[Show rootless Docker user-session status]' \
+                    'preflight[Check subuid/subgid, wrapper, binaries, and user unit]' \
+                    'start[Start opt-in user-session docker.service]' \
+                    'stop[Stop opt-in user-session docker.service]' \
+                    'verify[Verify running rootless daemon via explicit DOCKER_HOST]'
+            else
+                _arguments '--json[Output JSON]' '--help[Show help]'
+            fi
             ;;
         aur)
             if (( CURRENT == 3 )); then

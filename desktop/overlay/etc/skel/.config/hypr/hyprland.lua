@@ -254,7 +254,7 @@ hl.window_rule({
     match = { class = "^org\\.nautical\\.Settings$" },
     float = true,
     center = true,
-    size = "920 640",
+    -- The GTK window uses the current monitor's available work area.
 })
 
 -- Standard utility dialogs
@@ -263,7 +263,6 @@ hl.window_rule({
     match = { class = "^(org\\.pulseaudio\\.pavucontrol|pavucontrol)$" },
     float = true,
     center = true,
-    size = "820 540",
 })
 
 hl.window_rule({

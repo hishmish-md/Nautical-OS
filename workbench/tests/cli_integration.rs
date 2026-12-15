@@ -69,6 +69,7 @@ fn create_templates_scaffold_into_new_or_empty_dirs_and_reject_non_empty() {
         ("python", "pyproject.toml", "requires-python"),
         ("web", "index.html", "127.0.0.1:8080"),
         ("compose", "compose.yaml", "127.0.0.1:8080:8080"),
+        ("host-demo", "server.py", "DEFAULT_HOST = \"127.0.0.1\""),
     ] {
         let dir = unique_temp_dir(tpl);
         let out = Command::new(bin)
@@ -155,4 +156,46 @@ fn aur_opt_in_state_and_fixture_review_work_safely() {
     aur::opt_out(&ctx).unwrap();
     assert!(!aur::is_opted_in_at(&state_file));
     let _ = fs::remove_dir_all(&temp);
+}
+
+#[test]
+fn cli_docker_status_preflight_and_unit_file_meet_rootless_contract() {
+    let bin = env!("CARGO_BIN_EXE_nautical-workbench");
+
+    let docker_help = Command::new(bin).args(["help", "docker"]).output().unwrap();
+    assert!(docker_help.status.success());
+    let help_txt = String::from_utf8_lossy(&docker_help.stdout);
+    assert!(help_txt.contains("DOCKER_HOST"));
+    assert!(help_txt.contains("systemctl --user"));
+
+    let docker_status = Command::new(bin)
+        .args(["docker", "status", "--json"])
+        .output()
+        .unwrap();
+    assert!(docker_status.status.success());
+    let status_json = String::from_utf8_lossy(&docker_status.stdout);
+    assert!(status_json.contains("\"unit\": \"docker.service\""));
+    assert!(status_json.contains("\"export_command\""));
+    assert!(status_json.contains("DOCKER_HOST"));
+
+    let docker_preflight = Command::new(bin)
+        .args(["docker", "preflight", "--json"])
+        .output()
+        .unwrap();
+    assert!(docker_preflight.status.success());
+    let preflight_json = String::from_utf8_lossy(&docker_preflight.stdout);
+    assert!(preflight_json.contains("\"rootless_wrapper\""));
+    assert!(preflight_json.contains("\"subuid\""));
+    assert!(preflight_json.contains("\"subgid\""));
+
+    let unit_path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("systemd/user/docker.service");
+    let unit = fs::read_to_string(unit_path).unwrap();
+    assert!(unit.contains("ExecStart=/usr/lib/nautical/dockerd-rootless.sh --host=unix://%t/docker.sock"));
+    assert!(unit.contains("Delegate=yes"));
+    assert!(unit.contains("Type=notify"));
+    assert!(unit.contains("NotifyAccess=all"));
+    assert!(unit.contains("KillMode=mixed"));
+    assert!(unit.contains("ConditionUser=!root"));
+    assert!(unit.contains("UMask=0077"));
+    assert!(!unit.contains("NoNewPrivileges=yes"));
 }

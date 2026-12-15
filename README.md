@@ -1,19 +1,66 @@
 # Nautical
 
-An independently built Arch-based workstation with a Hyprland desktop and an optional local administrator. Nautical twilight guides the light and dusk themes. The desktop and system diagnostics work independently of model installation.
+An Arch-based desktop for daily work, software development and running local services. A white daytime theme and a darker nautical twilight theme carry through login, the desktop and the assistant. Use Hyprland on supported graphics or choose Openbox at login.
 
-**Development build.** Use a disposable UEFI virtual machine until the release report explicitly qualifies a layout. Never point an experimental installer at a disk containing the only copy of your data.
+[Install in a VM](docs/try.md) · [Build the images](docs/build.md) · [Installer](installer/README.md) · [Model management](runtime/docs/CLI.md) · [Recovery](installer/rescue/README.md)
 
-## Components
+![The Nautical welcome page on Hyprland in an installed UEFI guest](docs/images/welcome.png)
 
-| Directory | Responsibility |
+**Private development release · x86-64 UEFI.** Test in a disposable VM. The installer only offers eligible empty, dedicated disks. Choosing an installation target erases that whole disk. Keep existing system disks disconnected for any future hardware trial. Native NVIDIA graphics, suspend, multiple monitors and physical Windows coexistence still need hardware qualification.
+
+## Pick an image
+
+| Image | Offline install choices | Minimum target disk |
+|---|---|---|
+| Desktop | No bundled model | 35 GiB |
+| Complete | No bundled model, Light or Full | 35 GiB without a model, 80 GiB with one |
+
+Both carry an independent live system, the installed desktop image, a signed local pacman repository and a rescue console. The standard desktop includes the assistant interface, offline speech recognition, development tools, Docker, recovery tools and a searchable handbook. The No model option leaves the inference environment and weights off disk. You can [add a model from signed media](installer/addons/README.md) or import a compatible local model later.
+
+**Light** uses a tuned Qwen2.5 3B with an 8 GB total VRAM target. **Full** uses Qwen2.5 7B with a 12 GB target. These are budgets for the whole graphical session. Actual usage depends on the GPU, context and other applications. NVIDIA serving uses vLLM. The optional GGUF path uses the CPU in a VM or when CUDA is unavailable. A model only starts on request.
+
+| Start here | Keyboard shortcut in Hyprland |
 |---|---|
-| build, packaging | Arch build, local packages, signed manifests and offline media |
-| installer | Graphical installation and target setup |
-| desktop | Hyprland session, Waybar and themes |
-| assistant | CLI, local observations, retrieval, memory and operation policy |
-| app | Desktop UI and voice |
-| runtime | Model discovery and local serving |
-| qa | Virtual machine and contract checks |
+| Application launcher | Super + Space |
+| Terminal | Super + Enter |
+| Full assistant or sidebar | Super + A or Super + S |
+| Floating chat | Super + Shift + Space |
+| Quick diagnostics | Super + Shift + D |
+| Desktop settings | Super + comma |
+| Toggle Light and Twilight | Super + T |
+| Lock session | Super + L |
+| Shortcut reference | Super + / |
 
-Weights, credentials, generated disk images, private notes and local histories stay outside source control. Nautical is independent of the Arch Linux project.
+| Local administration | Twilight |
+|---|---|
+| ![Host status and service overview](docs/images/host.png) | ![Floating chat on the Twilight desktop](docs/images/quick-chat.png) |
+
+Screenshots show working development builds in QEMU. Open **Nautical Handbook** for instructions that stay available offline.
+
+## Start without inference
+
+```sh
+nautical diagnose --quick
+nautical ask -- "How much RAM is available right now?"
+nautical docs search --tool pacman -- integrity
+nautical prompt init
+nautical-host --text
+nautical-workbench create --template rust ./tide
+nautical-recovery status
+```
+
+The [Rust assistant](assistant/README.md) combines a model, local documentation, measured system state and optional memory. The CLI and [desktop](app/README.md) share the backend. History, saved project knowledge, microphone use and scheduled diagnostics have separate controls. You can edit the master prompt. Permissions stay in the operation registry and policy. A model answer cannot authorize a package transaction or a service restart.
+
+## Change a component
+
+| Area | Start with |
+|---|---|
+| Distribution version, boot and inference defaults | [Project configuration](config/project.toml) |
+| Installed modules, optional package groups and dependencies | [Profiles](config/profiles.toml) and [package catalog](packaging/components.toml) |
+| Daily desktop, settings and keyboard controls | [Desktop](desktop/README.md) |
+| Boot, installation and recovery | [Build](build/), [live session](live/), [installer](installer/), [recovery](recovery/) |
+| Project templates, AUR review and local services | [Workbench](workbench/README.md) and [Host](host/README.md) |
+| Models, permissions and memory | [Runtime](runtime/README.md), [assistant](assistant/README.md) and [interfaces](contracts/interfaces.md) |
+| Offline documentation and evaluation | [Handbook](handbook/), [training](training/) and [VM checks](qa/) |
+
+Nautical is independent of the Arch Linux project. Source management is private. This repository excludes disk images, private notes, credentials, raw training data, model weights and signing secrets. Review third-party licenses and data provenance before redistributing any build.

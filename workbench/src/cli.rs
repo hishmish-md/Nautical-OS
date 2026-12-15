@@ -25,6 +25,21 @@ pub enum Command {
         package: String,
         opt_in_flag: bool,
     },
+    DockerStatus {
+        json: bool,
+    },
+    DockerPreflight {
+        json: bool,
+    },
+    DockerStart {
+        json: bool,
+    },
+    DockerStop {
+        json: bool,
+    },
+    DockerVerify {
+        json: bool,
+    },
 }
 
 pub fn parse_args<I, S>(args: I) -> Result<Command, String>
@@ -46,6 +61,7 @@ where
         "status" => parse_status(&items[1..]),
         "catalog" => parse_catalog(&items[1..]),
         "create" => parse_create(&items[1..]),
+        "docker" => parse_docker(&items[1..]),
         "aur" => parse_aur(&items[1..]),
         other => Err(format!(
             "unknown subcommand '{other}'. Run `nautical-workbench help` for usage."
@@ -126,21 +142,21 @@ fn parse_create(args: &[String]) -> Result<Command, String> {
             "--template" | "-t" => {
                 idx += 1;
                 let Some(val) = args.get(idx) else {
-                    return Err("missing value for `--template` (expected: rust, python, web, compose)".to_string());
+                    return Err("missing value for `--template` (expected: rust, python, web, compose, host-demo)".to_string());
                 };
                 template = Some(TemplateKind::parse(val).ok_or_else(|| {
-                    format!("unknown template '{val}' (expected: rust, python, web, compose)")
+                    format!("unknown template '{val}' (expected: rust, python, web, compose, host-demo)")
                 })?);
             }
             s if s.starts_with("--template=") => {
                 let val = &s["--template=".len()..];
                 template = Some(TemplateKind::parse(val).ok_or_else(|| {
-                    format!("unknown template '{val}' (expected: rust, python, web, compose)")
+                    format!("unknown template '{val}' (expected: rust, python, web, compose, host-demo)")
                 })?);
             }
             other if other.starts_with('-') => {
                 return Err(format!(
-                    "unexpected flag '{other}' for `create`. Usage: nautical-workbench create --template rust|python|web|compose <new-directory>"
+                    "unexpected flag '{other}' for `create`. Usage: nautical-workbench create --template rust|python|web|compose|host-demo <new-directory>"
                 ));
             }
             dir => {
@@ -156,7 +172,7 @@ fn parse_create(args: &[String]) -> Result<Command, String> {
     }
 
     let template = template.ok_or_else(|| {
-        "missing required `--template rust|python|web|compose` flag. Usage: nautical-workbench create --template <kind> <new-directory>".to_string()
+        "missing required `--template rust|python|web|compose|host-demo` flag. Usage: nautical-workbench create --template <kind> <new-directory>".to_string()
     })?;
     let directory = directory.ok_or_else(|| {
         "missing required <new-directory> argument. Usage: nautical-workbench create --template <kind> <new-directory>".to_string()
@@ -234,6 +250,41 @@ fn parse_aur(args: &[String]) -> Result<Command, String> {
     }
 }
 
+fn parse_docker(args: &[String]) -> Result<Command, String> {
+    if args.is_empty() {
+        return Ok(Command::Help(Some("docker".to_string())));
+    }
+
+    let action = args[0].as_str();
+    if matches!(action, "-h" | "--help" | "help") {
+        return Ok(Command::Help(Some("docker".to_string())));
+    }
+
+    let mut json = false;
+    for a in &args[1..] {
+        match a.as_str() {
+            "--json" => json = true,
+            "-h" | "--help" => return Ok(Command::Help(Some("docker".to_string()))),
+            other => {
+                return Err(format!(
+                    "unexpected argument '{other}' for `docker {action}`. Usage: nautical-workbench docker {action} [--json]"
+                ));
+            }
+        }
+    }
+
+    match action {
+        "status" => Ok(Command::DockerStatus { json }),
+        "preflight" => Ok(Command::DockerPreflight { json }),
+        "start" => Ok(Command::DockerStart { json }),
+        "stop" => Ok(Command::DockerStop { json }),
+        "verify" => Ok(Command::DockerVerify { json }),
+        other => Err(format!(
+            "unknown `docker` action '{other}' (expected: status, preflight, start, stop, verify)"
+        )),
+    }
+}
+
 pub fn render_help(topic: Option<&str>) -> String {
     match topic.map(|s| s.to_ascii_lowercase()).as_deref() {
         Some("status") => "\
@@ -266,12 +317,41 @@ PROFILES:
 nautical-workbench create — Scaffold an offline, loopback-only local starter project
 
 USAGE:
-  nautical-workbench create --template rust|python|web|compose <new-directory>
+  nautical-workbench create --template rust|python|web|compose|host-demo <new-directory>
+
+TEMPLATES:
+  rust        Zero-dependency loopback HTTP starter (127.0.0.1:8080)
+  python      Python stdlib loopback HTTP starter + unittest (127.0.0.1:8000)
+  web         Static HTML/CSS/JS starter with Python/Node loopback server
+  compose     Hardened loopback-only Containerfile + compose.yaml starter
+  host-demo   Offline loopback hosting demo with start/status/test/stop script (127.0.0.1:8088)
 
 SAFETY DEFAULTS:
   - Writes ONLY into a new or empty directory (never overwrites existing files)
   - Binds servers and container ports to 127.0.0.1 (loopback) by default
   - Zero telemetry, zero privilege escalation, non-root container defaults
+"
+        .to_string(),
+        Some("docker") => "\
+nautical-workbench docker — Opt-in user-session rootless Docker manager
+
+USAGE:
+  nautical-workbench docker status [--json]
+  nautical-workbench docker preflight [--json]
+  nautical-workbench docker start [--json]
+  nautical-workbench docker stop [--json]
+  nautical-workbench docker verify [--json]
+
+SAFETY GUARANTEES:
+  - Manages ONLY the user session unit `systemctl --user start|stop docker.service`
+  - Disabled by default; never auto-enabled
+  - Uses ONLY the user's own socket at `/run/user/<uid>/docker.sock`
+  - Refuses to start/stop if a pre-existing custom unit override or external unit is active
+  - NEVER touches system `docker.service`, `docker` group, root privileges,
+    config files, current Docker context, or host firewall
+
+EXPLICIT DOCKER_HOST USAGE:
+  export DOCKER_HOST=\"unix:///run/user/$(id -u)/docker.sock\"
 "
         .to_string(),
         Some("aur") => "\
@@ -304,7 +384,8 @@ COMMANDS:
   help [command]                                  Show help information
   status [--json]                                 Offline toolchain & service check
   catalog [--profile dev|hosting|audit] [--json]  Show curated distro profiles
-  create --template rust|python|web|compose <dir> Create local starter in empty dir
+  create --template rust|python|web|compose|host-demo <dir>  Create local starter in empty dir
+  docker status|preflight|start|stop|verify       Opt-in rootless Docker user manager
   aur status|opt-in|opt-out|review <pkg>          Manual opt-in AUR PKGBUILD review
   version                                         Show version
 
@@ -350,6 +431,39 @@ mod tests {
                 opt_in_flag: true
             }
         );
+        assert_eq!(
+            parse_args(["docker", "status", "--json"]).unwrap(),
+            Command::DockerStatus { json: true }
+        );
+        assert_eq!(
+            parse_args(["docker", "preflight"]).unwrap(),
+            Command::DockerPreflight { json: false }
+        );
+        assert_eq!(
+            parse_args(["docker", "start"]).unwrap(),
+            Command::DockerStart { json: false }
+        );
+        assert_eq!(
+            parse_args(["docker", "stop", "--json"]).unwrap(),
+            Command::DockerStop { json: true }
+        );
+        assert_eq!(
+            parse_args(["docker", "verify"]).unwrap(),
+            Command::DockerVerify { json: false }
+        );
+        assert_eq!(
+            parse_args(["create", "--template", "host-demo", "my-demo"]).unwrap(),
+            Command::Create {
+                template: TemplateKind::HostDemo,
+                directory: "my-demo".to_string()
+            }
+        );
+    }
+
+    #[test]
+    fn rejects_invalid_docker_actions() {
+        assert!(parse_args(["docker", "enable"]).is_err());
+        assert!(parse_args(["docker", "status", "--unknown"]).is_err());
     }
 
     #[test]

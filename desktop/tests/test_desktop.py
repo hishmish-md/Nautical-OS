@@ -42,12 +42,16 @@ def load_python_module_from_path(name: str, path: Path):
         sys.dont_write_bytecode = prev_bytecode
 
 
-def check_balanced_braces(text: str) -> bool:
+def check_balanced_braces(text: str, *, lua=False) -> bool:
     depth = 0
     in_string = False
     quote_char = ""
     escaped = False
-    for ch in text:
+    line_comment = False
+    for index, ch in enumerate(text):
+        if line_comment:
+            line_comment = ch != "\n"
+            continue
         if in_string:
             if escaped:
                 escaped = False
@@ -55,6 +59,9 @@ def check_balanced_braces(text: str) -> bool:
                 escaped = True
             elif ch == quote_char:
                 in_string = False
+            continue
+        if lua and text.startswith("--", index):
+            line_comment = True
             continue
         if ch in ('"', "'"):
             in_string = True
@@ -134,7 +141,7 @@ class TestNauticalDesktop(unittest.TestCase):
 
         # Welcome once
         self.assertIn("nautical-launch-ui --welcome-once", lua_text)
-        self.assertTrue(check_balanced_braces(lua_text))
+        self.assertTrue(check_balanced_braces(lua_text, lua=True))
 
     def test_privacy_first_clipboard_service_and_picker(self) -> None:
         clip_mod = load_python_module_from_path("nautical_clip_svc", BIN_DIR / "nautical-clipboard-service")
@@ -470,7 +477,7 @@ class TestNauticalDesktop(unittest.TestCase):
             + list(OVERLAY.rglob("*.conf"))
         ):
             with self.subTest(braces=str(path.relative_to(ROOT))):
-                self.assertTrue(check_balanced_braces(path.read_text(encoding="utf-8")))
+                self.assertTrue(check_balanced_braces(path.read_text(encoding="utf-8"), lua=path.suffix == ".lua"))
 
         for script in (
             BIN_DIR / "nautical-theme",
@@ -478,6 +485,7 @@ class TestNauticalDesktop(unittest.TestCase):
             BIN_DIR / "nautical-settings",
             BIN_DIR / "nautical-clipboard-service",
             LIB_DIR / "settings_backend.py",
+            LIB_DIR / "settings_style.py",
         ):
             with self.subTest(py=script.name):
                 with tempfile.TemporaryDirectory() as tmp:

@@ -1,0 +1,28 @@
+[Unit]
+Description=Docker Application Container Engine (Rootless)
+Documentation=https://docs.docker.com/go/rootless/
+ConditionUser=!root
+StartLimitBurst=3
+StartLimitIntervalSec=60s
+
+[Service]
+Environment=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+Environment=XDG_RUNTIME_DIR=%t
+Environment=DOCKER_HOST=unix://%t/docker.sock
+ExecStart=/usr/lib/nautical/dockerd-rootless.sh --host=unix://%t/docker.sock
+ExecReload=/bin/kill -s HUP $MAINPID
+TimeoutSec=0
+RestartSec=2
+Restart=on-failure
+LimitNOFILE=infinity
+LimitNPROC=infinity
+LimitCORE=infinity
+TasksMax=infinity
+Delegate=yes
+Type=notify
+NotifyAccess=all
+KillMode=mixed
+UMask=0077
+
+[Install]
+WantedBy=default.target

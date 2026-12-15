@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use crate::aur::{self, AurContext};
+use crate::docker::{self, DockerEnv, RealDockerEnv};
 use crate::json;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -68,6 +69,9 @@ pub struct StatusReport {
     pub aur_state_path: Option<PathBuf>,
     pub is_root: bool,
     pub is_local_tty: bool,
+    pub rootless_docker_unit_state: String,
+    pub rootless_docker_unit_origin: String,
+    pub rootless_docker_socket: String,
 }
 
 pub fn collect_status() -> StatusReport {
@@ -105,6 +109,10 @@ pub fn collect_status() -> StatusReport {
         .map(|p| aur::is_opted_in_at(p))
         .unwrap_or(false);
 
+    let docker_env = RealDockerEnv::new();
+    let rootless_unit = docker::inspect_user_unit(&docker_env);
+    let rootless_socket = docker::expected_socket_path(docker_env.uid());
+
     StatusReport {
         platform: env::consts::OS,
         tools,
@@ -113,6 +121,9 @@ pub fn collect_status() -> StatusReport {
         aur_state_path,
         is_root: ctx.is_root,
         is_local_tty: ctx.is_local_tty,
+        rootless_docker_unit_state: rootless_unit.active_state,
+        rootless_docker_unit_origin: rootless_unit.origin.as_str().to_string(),
+        rootless_docker_socket: rootless_socket,
     }
 }
 
@@ -322,6 +333,15 @@ pub fn render_text(report: &StatusReport) -> String {
         ));
     }
 
+    out.push_str("\nRootless Docker (user session, opt-in):\n");
+    out.push_str(&format!(
+        "  docker.service (user)  {} (origin: {}, socket: {})\n",
+        report.rootless_docker_unit_state,
+        report.rootless_docker_unit_origin,
+        report.rootless_docker_socket
+    ));
+    out.push_str("  Manage with: `nautical-workbench docker status|preflight|start|stop|verify`\n");
+
     out.push_str("\nSafety & AUR Review Context:\n");
     out.push_str(&format!(
         "  AUR opt-in:   {} ({})\n",
@@ -375,6 +395,21 @@ pub fn render_json(report: &StatusReport) -> String {
         ));
     }
     out.push_str("  ],\n");
+    out.push_str("  \"rootless_docker\": {\n");
+    out.push_str("    \"unit\": \"docker.service\",\n");
+    out.push_str(&format!(
+        "    \"active_state\": {},\n",
+        json::escape_str(&report.rootless_docker_unit_state)
+    ));
+    out.push_str(&format!(
+        "    \"origin\": {},\n",
+        json::escape_str(&report.rootless_docker_unit_origin)
+    ));
+    out.push_str(&format!(
+        "    \"socket_path\": {}\n",
+        json::escape_str(&report.rootless_docker_socket)
+    ));
+    out.push_str("  },\n");
     out.push_str("  \"aur\": {\n");
     out.push_str(&format!("    \"opted_in\": {},\n", report.aur_opted_in));
     out.push_str(&format!(

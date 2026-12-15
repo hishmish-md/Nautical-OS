@@ -5,7 +5,7 @@ _nautical_workbench() {
     cur="${COMP_WORDS[COMP_CWORD]}"
     prev="${COMP_WORDS[COMP_CWORD-1]}"
 
-    local commands="help status catalog create aur version"
+    local commands="help status catalog create docker aur version"
 
     if [[ ${COMP_CWORD} -eq 1 ]]; then
         COMPREPLY=( $(compgen -W "${commands}" -- "${cur}") )
@@ -14,7 +14,7 @@ _nautical_workbench() {
 
     case "${COMP_WORDS[1]}" in
         help)
-            COMPREPLY=( $(compgen -W "status catalog create aur" -- "${cur}") )
+            COMPREPLY=( $(compgen -W "status catalog create docker aur" -- "${cur}") )
             ;;
         status)
             COMPREPLY=( $(compgen -W "--json --help" -- "${cur}") )
@@ -28,11 +28,18 @@ _nautical_workbench() {
             ;;
         create)
             if [[ "${prev}" == "--template" || "${prev}" == "-t" ]]; then
-                COMPREPLY=( $(compgen -W "rust python web compose" -- "${cur}") )
+                COMPREPLY=( $(compgen -W "rust python web compose host-demo" -- "${cur}") )
             elif [[ "${cur}" == -* ]]; then
                 COMPREPLY=( $(compgen -W "--template --help" -- "${cur}") )
             else
                 COMPREPLY=( $(compgen -d -- "${cur}") )
+            fi
+            ;;
+        docker)
+            if [[ ${COMP_CWORD} -eq 2 ]]; then
+                COMPREPLY=( $(compgen -W "status preflight start stop verify help" -- "${cur}") )
+            else
+                COMPREPLY=( $(compgen -W "--json --help" -- "${cur}") )
             fi
             ;;
         aur)

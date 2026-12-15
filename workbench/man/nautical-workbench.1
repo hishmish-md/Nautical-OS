@@ -18,8 +18,12 @@ nautical-workbench \- offline-first developer, hosting, defensive audit, and opt
 .RB [ \-\-json ]
 .br
 .B nautical-workbench create \-\-template
-.IR rust | python | web | compose
+.IR rust | python | web | compose | host-demo
 .I new-directory
+.br
+.B nautical-workbench docker
+.IR status | preflight | start | stop | verify
+.RB [ \-\-json ]
 .br
 .B nautical-workbench aur
 .IR status | opt-in | opt-out
@@ -71,16 +75,50 @@ manifests. The
 profile contains strictly defensive local inspection tools and no offensive
 tooling.
 .TP
-.B create \-\-template \fIrust\fR|\fIpython\fR|\fIweb\fR|\fIcompose\fR \fInew-directory\fR
+.B create \-\-template \fIrust\fR|\fIpython\fR|\fIweb\fR|\fIcompose\fR|\fIhost-demo\fR \fInew-directory\fR
 Scaffold a usable, offline-ready starter project into a new or empty directory
 only. Existing non-empty directories and files are never overwritten.
 All templates bind to
 .B 127.0.0.1
 (loopback) by default, include zero telemetry, and require no elevated
 privileges. The
+.B host-demo
+template creates a 100% offline loopback hosting demonstration with a
+.I hostctl.sh
+controller supporting
+.BR start ,
+.BR status ,
+.BR test ,
+and
+.BR stop .
+The
 .B compose
 template ships both Podman Compose (rootless recommended) and Docker Compose
 instructions along with an explicit Docker privilege warning.
+.TP
+.B docker \fIstatus\fR|\fIpreflight\fR|\fIstart\fR|\fIstop\fR|\fIverify\fR [\fB\-\-json\fR]
+Manage Nautical's opt-in user-session rootless Docker unit
+.RB ( "systemctl \-\-user start|stop docker.service" ).
+Checks
+.IR /etc/subuid ,
+.IR /etc/subgid ,
+.IR /usr/lib/nautical/dockerd-rootless.sh ,
+and supporting binaries
+.RB ( docker ,
+.BR dockerd ,
+.BR rootlesskit ,
+.BR slirp4netns ,
+.BR fuse-overlayfs ,
+.BR newuidmap ,
+.BR newgidmap ).
+Disabled by default, uses only
+.IR /run/user/<uid>/docker.sock ,
+shows explicit
+.B DOCKER_HOST
+usage, refuses to interfere with pre-existing custom unit overrides or external
+package units, and never touches the system daemon,
+.I docker
+group, config files, Docker context, or firewall.
 .TP
 .B aur status \fR[\fB\-\-json\fR]
 Show per-user AUR opt-in state, current privilege level, and whether stdin/stdout

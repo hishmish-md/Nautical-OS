@@ -1,74 +1,54 @@
 #!/usr/bin/env sh
-# Nautical OS — Privacy-first clipboard picker (SUPER + V)
-# When clipboard history is disabled (default), offers a quick choice to open Nautical Settings.
-# When opted in, uses Nautical's private cliphist DB path without touching ~/.cache/cliphist/db.
-
+# Nautical OS — privacy-first Wayland clipboard picker (Super + V).
 set -eu
 
-menu_pick() {
-    PROMPT="$1"
-    WIDTH="$2"
-    LINES="$3"
-    if [ -n "${WAYLAND_DISPLAY:-}" ] && command -v fuzzel >/dev/null 2>&1; then
-        fuzzel --dmenu --prompt="$PROMPT" --width="$WIDTH" --lines="$LINES"
-    elif [ -n "${DISPLAY:-}" ] && command -v rofi >/dev/null 2>&1; then
-        RASI="${XDG_CONFIG_HOME:-$HOME/.config}/nautical/generated/rofi-theme.rasi"
-        if [ -f "$RASI" ]; then
-            rofi -dmenu -i -p "$PROMPT" -theme "$RASI"
-        else
-            rofi -dmenu -i -p "$PROMPT"
-        fi
-    else
-        return 1
-    fi
-}
-
-STATUS_JSON="$(nautical-clipboard-service status 2>/dev/null || printf '{"enabled": false}')"
-ENABLED="$(printf '%s' "$STATUS_JSON" | python3 -c 'import json,sys; print("1" if json.load(sys.stdin).get("enabled") else "0")' 2>/dev/null || echo 0)"
-
-if [ "$ENABLED" != "1" ]; then
-    CHOICE="$(printf '󰒓  Open Nautical Settings (Enable Clipboard History)\n󰍁  Keep Clipboard History Off (Private Default)\n' | menu_pick '✦ Clipboard (Off): ' 56 2)" || exit 0
-    case "$CHOICE" in
-        *"Open Nautical Settings"*)
-            exec nautical-settings --page privacy
-            ;;
-    esac
-    exit 0
+# X11 cannot start our wl-paste watcher or restore items with wl-copy.
+# Never display a persistent Wayland database in the fallback session.
+if [ "${XDG_SESSION_TYPE:-}" = x11 ] || [ -z "${WAYLAND_DISPLAY:-}" ]; then
+    [ -n "${DISPLAY:-}" ] || exit 0
+    exec nautical-settings --page privacy
 fi
 
-DB_PATH="$(nautical-clipboard-service db-path 2>/dev/null || true)"
-if [ -z "$DB_PATH" ] || ! command -v cliphist >/dev/null 2>&1; then
-    exit 0
-fi
+for tool in nautical-clipboard-service cliphist wl-copy fuzzel; do
+    command -v "$tool" >/dev/null 2>&1 || exec nautical-settings --page privacy
+done
 
-if [ ! -f "$DB_PATH" ]; then
-    CHOICE="$(printf '󰒓  Open Clipboard Privacy Settings\n󰋼  No clipboard items recorded in this session yet\n' | menu_pick '✦ Clipboard: ' 54 2)" || exit 0
-    case "$CHOICE" in
-        *"Open Clipboard Privacy Settings"*)
-            exec nautical-settings --page privacy
-            ;;
-    esac
-    exit 0
-fi
-
-ENTRIES="$(cliphist -db-path "$DB_PATH" list 2>/dev/null || true)"
-MENU_ITEMS="$(printf '󰃢  Clear Nautical Clipboard History\n󰒓  Clipboard Privacy Settings\n%s\n' "$ENTRIES")"
-CHOICE="$(printf '%s\n' "$MENU_ITEMS" | menu_pick '✦ Clipboard: ' 60 12)" || exit 0
-[ -n "$CHOICE" ] || exit 0
-
-case "$CHOICE" in
-    *"Clear Nautical Clipboard History"*)
-        nautical-clipboard-service clear
-        if command -v notify-send >/dev/null 2>&1; then
-            notify-send -a "Nautical OS" "Clipboard cleared" "Nautical clipboard history has been wiped."
-        fi
-        exit 0
-        ;;
-    *"Clipboard Privacy Settings"*)
+# Only an explicit boolean enables history. A missing or broken helper
+# must never cause a saved history to appear.
+if ! nautical-clipboard-service status 2>/dev/null | python3 -c '
+import json, sys
+sys.exit(0 if json.load(sys.stdin).get("enabled") is True else 1)
+' 2>/dev/null; then
+    open='Open Nautical Settings to enable history'
+    choice="$(printf '%s\n%s\n' "$open" 'Keep clipboard history off' |
+        fuzzel --dmenu --prompt='Clipboard (off): ' --width=52 --lines=2)" || exit 0
+    if [ "$choice" = "$open" ]; then
         exec nautical-settings --page privacy
-        ;;
-esac
-
-if [ -n "${WAYLAND_DISPLAY:-}" ] && command -v wl-copy >/dev/null 2>&1; then
-    printf '%s\n' "$CHOICE" | cliphist -db-path "$DB_PATH" decode | wl-copy
+    fi
+    exit 0
 fi
+
+db="$(nautical-clipboard-service db-path 2>/dev/null)" || exec nautical-settings --page privacy
+manage='Manage or clear clipboard history'
+if [ -f "$db" ]; then
+    choice="$({
+        printf '%s\n' "$manage"
+        cliphist -db-path "$db" list 2>/dev/null
+    } | fuzzel --dmenu --prompt='Clipboard: ' --width=60 --lines=12)" || exit 0
+else
+    choice="$(printf '%s\n%s\n' "$manage" 'No saved items yet' |
+        fuzzel --dmenu --prompt='Clipboard: ' --width=52 --lines=2)" || exit 0
+fi
+
+# Menu commands must match the full line. A copied text snippet can contain
+# any label. Clearing always requires confirmation inside Settings.
+if [ "$choice" = "$manage" ]; then
+    exec nautical-settings --page privacy
+fi
+
+# Only numbered cliphist rows may be decoded. Ignore typed search text.
+[ -f "$db" ] || exit 0
+case "${choice%%[[:space:]]*}" in
+    ''|*[!0-9]*) exit 0 ;;
+esac
+printf '%s\n' "$choice" | cliphist -db-path "$db" decode | wl-copy

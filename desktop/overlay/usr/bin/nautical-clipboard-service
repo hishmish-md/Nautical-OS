@@ -70,9 +70,9 @@ def load_clipboard_config(config_dir: Path | None = None) -> dict[str, object]:
     if mode not in ("session", "persistent"):
         mode = "session"
     return {
-        "enabled": bool(clip.get("enabled", False)),
+        "enabled": clip.get("enabled") is True,
         "mode": mode,
-        "record_images": bool(clip.get("record_images", False)),
+        "record_images": clip.get("record_images") is True,
     }
 
 

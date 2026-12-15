@@ -54,6 +54,10 @@ def stage(module, dest, compiled, keys, assets, version):
         profile = dest/'usr/share/nautical/profile.json'
         profile.write_text(json.dumps(manifest(PROFILE), indent=2) + "\n")
         profile.chmod(0o644)
+        revision = os.environ.get("NAUTICAL_REVISION", "unversioned")
+        if not re.fullmatch("unversioned|[a-f0-9]{40}", revision):
+            raise ValueError("NAUTICAL_REVISION must be a full git commit")
+        identity.with_name("source-revision").write_text(revision + "\n")
     elif module == 'voice':
         put(assets / 'ggml-base.en.bin', dest / 'usr/share/nautical/voice/ggml-base.en.bin')
         put(assets / 'WHISPER-LICENSE', dest / 'usr/share/licenses/nautical-voice-en/WHISPER-LICENSE')
@@ -77,6 +81,10 @@ def stage(module, dest, compiled, keys, assets, version):
         if module == 'recovery':
             put(PROJECT/'installer/diagnostics/nautical-recovery-check',
                 dest/'usr/bin/nautical-recovery-check', 0o755)
+            put(PROJECT/'qa/hardware/nautical-hardware-check',
+                dest/'usr/bin/nautical-hardware-check', 0o755)
+            put(PROJECT/'qa/hardware/README.md',
+                dest/'usr/share/doc/nautical-hardware-check/README.md')
         if module == 'art':
             subprocess.run(['bash', code / 'render.sh', dest], check=True)
     if not any(dest.rglob('*')):

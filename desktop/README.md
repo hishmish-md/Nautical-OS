@@ -10,32 +10,41 @@ Designed around white translucent frosted glass with cool blue accents (**Light*
 - **First-Login Welcome**: Both Hyprland (`hl.on("hyprland.start", ...)`) and Openbox (`autostart`) invoke `nautical-launch-ui --welcome-once` after startup (silent no-op if `/usr/bin/nautical-ui` is absent).
 - **Installed OS Cleanliness**: No `/usr/bin/nautical-install` launcher or installer desktop shortcut is shipped in the installed OS overlay, and no duplicate launcher for `org.nautical.Assistant` is created.
 
-## Privacy-First Clipboard History (Off by Default)
+## Nautical Control Center
 
-- Clipboard history recording is **disabled by default** so passwords and sensitive text are never stored automatically.
-- Pressing **`SUPER + V`** when disabled opens a helpful menu offering to launch **Nautical Settings → Clipboard & Privacy** (`nautical-settings --page privacy`).
-- When explicitly opted in from `nautical-settings`:
-  - **Session-only mode (default)**: stores `cliphist -db-path` strictly under `$XDG_RUNTIME_DIR/nautical/cliphist/db` (`0700` private directory), cleared automatically on logout/reboot.
-  - **Persistent mode (opt-in)**: stores under `$XDG_STATE_HOME/nautical/cliphist/db` (`0700`).
-  - **Never reads, modifies, or deletes** any existing user `~/.cache/cliphist/db`.
-  - Managed via `/usr/bin/nautical-clipboard-service` using exact tracked PIDs in `$XDG_RUNTIME_DIR/nautical/cliphist/pids.json` (no `killall` or wildcard process kills).
+Press **Super + ,** to open Settings or run `nautical-settings`. The Python GTK4 app runs as the signed-in user and works offline. Press **F1** to open the installed handbook. Use `--page` to open one of the pages below, including in an existing window.
 
-## Nautical Control Center (`nautical-settings`)
+| Page | Argument | What you can do |
+| --- | --- | --- |
+| Appearance | `--page appearance` | Switch between Light and Twilight, change transparency and turn on reduced motion. **Super + T** also changes theme. |
+| Clipboard | `--page privacy` | Review recording status, storage mode and image capture. Clear saved items after confirmation. |
+| Devices | `--page devices` | Configure displays, audio, network connections, Bluetooth and printers. Expand **Session details** to see the default browser and file manager. |
+| System tools | `--page nautical` | Open diagnostics, Host overview, assistant preferences, local model setup, Recovery or the offline handbook when installed. |
+| Shortcuts | `--page hotkeys` | Press **Ctrl + F** anywhere in Settings to search shortcuts. **Escape** clears an active search or closes Settings. |
 
-Launch with **`SUPER + ,`**, from Waybar, SwayNC, `tint2`, or Openbox menus (`org.nautical.Settings`). Built with Python 3 + GTK4 (`python-gobject`), offline, accessible, and requiring zero root privileges:
+To get online, choose **Devices → Connect to a network → Activate a connection**. This opens NetworkManager's `nmtui` in a visible terminal. Use **Network profiles** for the graphical editor if installed. The display editor is `nwg-displays` or `wdisplays` in Hyprland and `arandr` in Openbox. Sound, Bluetooth and printers use `pavucontrol`, `blueman-manager` and `system-config-printer`.
 
-- **Appearance & Motion**: Light/Twilight theme switch, **Animations**, **Transparency & Frosted Glass**, and **Reduced Motion** toggles persisted in user-owned `~/.config/nautical/desktop-settings.toml` (preserving unrelated user preferences) and applied live to `hypr-theme.lua` and `waybar-theme.css`.
-- **Clipboard & Privacy**: Privacy notice, explicit opt-in switch, session vs. persistent mode selector, image recording toggle, and one-click **Clear Clipboard History** action.
-- **Displays, Audio & Connectivity**: Launches available installed tools only — Displays (`nwg-displays` / `wdisplays` / `arandr`), Audio (`pavucontrol`), Network (`nm-connection-editor`), Bluetooth (`blueman-manager`), and Printers (`system-config-printer`).
-- **Nautical Services & Support**: Assistant Settings (`nautical-ui --settings`), System Recovery (`nautical-recovery`), Nautical Handbook (`nautical-handbook`), and System Diagnostics.
-- **Hotkeys Cheatsheet**: Built-in searchable shortcut reference loaded from `/usr/share/nautical/shortcuts.toml`.
+Nautical stores visual and clipboard preferences in `$XDG_CONFIG_HOME/nautical/desktop-settings.toml`, normally under `~/.config`. Theme selection lives in `nautical/theme.toml` in the same configuration root. Reduced motion preserves your previous animation setting.
+
+**Super + /** and **Super + F1** show the shortcut reference for your session. Hyprland uses `/usr/share/nautical/shortcuts.toml` with nine workspaces. Openbox opens the four-workspace list in Settings. In both sessions, **Super + Return** opens a terminal. Openbox also supports **Ctrl + Alt + T**. To print the Hyprland reference from a terminal, run `nautical-shortcuts --print`.
+
+## Clipboard history
+
+Recording is **off by default**. On Hyprland, press **Super + V** and open Settings to enable it. Review the confirmation carefully. History can include passwords or private text. Saving images and switching to persistent storage each require confirmation.
+
+- **Session only** stores items in `$XDG_RUNTIME_DIR/nautical/cliphist/db`. Session history lasts until the runtime directory is removed.
+- **Keep after restart** uses `$XDG_STATE_HOME/nautical/cliphist/db`, normally under `~/.local/state`. Items remain until cleared.
+- Turning off recording or switching modes leaves earlier entries in place. Choose **Manage or clear clipboard history → Clear history** and confirm to erase both Nautical stores. This leaves the current clipboard and any separate `~/.cache/cliphist/db` untouched.
+- Openbox lacks the Wayland clipboard recorder. **Super + V** opens Clipboard privacy directly, where you can turn off recording or clear saved entries. The picker does not load a saved Wayland history in Openbox.
+
+The service tracks its watchers in `$XDG_RUNTIME_DIR/nautical/cliphist/pids.json`. Settings checks the number of running watchers without reading their clipboard contents.
 
 ## Openbox X11 Fallback Session
 
 Selectable from SDDM (`F1`) as **Nautical Fallback (Openbox X11)**:
-- Preserves active `xcompmgr -n` compositing, `xset` blanking, `feh` sea-horizon wallpaper, `dunst` notifications, and `hyprpolkitagent`.
+- Preserves active `xcompmgr -n` compositing, `xset` blanking, `feh` sea-horizon wallpaper, `dunst` notifications, and the `polkit-gnome` authentication agent.
 - Polished `tint2` top bar with **Apps** button, quick launchers (Settings, Thunar, Terminal, Network Connections, Shortcuts), multi-desktop workspace switcher (1–4), system tray, battery, clock, and **Session (Power / Lock / Logout)** button.
-- Consistent `Nautical-Light` (and `Nautical-Twilight`) Openbox themes, complete desktop right-click menu (`menu.xml`), and mirrored hotkeys (`SUPER + ,` Settings, `SUPER + L` Lock via `i3lock`, `SUPER + V` Clipboard, `SUPER + Return` Terminal, `SUPER + Space` Rofi, `SUPER + E` Thunar, `SUPER + /` Shortcuts, `SUPER + Esc` Power Menu).
+- Consistent `Nautical-Light` (and `Nautical-Twilight`) Openbox themes, complete desktop right-click menu (`menu.xml`), and mirrored hotkeys (`SUPER + ,` Settings, `SUPER + L` Lock via `i3lock`, `SUPER + V` Clipboard privacy, `SUPER + Return` Terminal, `SUPER + Space` Rofi, `SUPER + E` Thunar, `SUPER + /` Shortcuts, `SUPER + Esc` Power Menu).
 
 ## Running Offline Validation
 

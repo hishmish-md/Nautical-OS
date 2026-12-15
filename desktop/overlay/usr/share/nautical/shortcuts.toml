@@ -8,8 +8,8 @@ description = "Open application launcher (Fuzzel)"
 
 [[shortcut]]
 category = "Apps"
-keys = "SUPER + Return / Ctrl+Alt+T"
-description = "Open terminal (Kitty / themed fallback terminal)"
+keys = "SUPER + Return"
+description = "Open terminal (Kitty)"
 
 [[shortcut]]
 category = "Apps"

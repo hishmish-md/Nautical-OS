@@ -15,6 +15,7 @@ file_permissions=(
   ["/etc/gshadow"]="0:0:400"
   ["/root"]="0:0:750"
   ["/usr/bin/nautical-recovery-check"]="0:0:755"
+  ["/usr/bin/nautical-hardware-check"]="0:0:755"
   ["/usr/bin/nautical-rescue"]="0:0:755"
   ["/usr/bin/nautical-live-session"]="0:0:755"
   ["/usr/bin/nautical-welcome"]="0:0:755"

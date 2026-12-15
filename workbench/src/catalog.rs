@@ -86,11 +86,11 @@ const DEV_ENTRIES: &[CatalogEntry] = &[
 
 const HOSTING_ENTRIES: &[CatalogEntry] = &[
     CatalogEntry {
-        name: "Docker & Compose",
-        arch_packages: &["docker", "docker-compose", "docker-buildx"],
+        name: "Docker & Compose (Rootless User Session)",
+        arch_packages: &["docker", "docker-compose", "docker-buildx", "rootlesskit", "slirp4netns", "fuse-overlayfs"],
         distro_layer: "target",
-        purpose: "Local container builds and multi-service stacks",
-        safety_note: "WARNING: `dockerd` runs as root; `docker` group membership is root-equivalent. Bind ports to 127.0.0.1 and avoid mounting /var/run/docker.sock.",
+        purpose: "Opt-in user-session rootless containers via `nautical-workbench docker start|stop|verify`",
+        safety_note: "WARNING: system `dockerd` runs as root (`docker` group is root-equivalent). Prefer Nautical's opt-in rootless user unit (`DOCKER_HOST=unix:///run/user/<uid>/docker.sock`) and bind ports to 127.0.0.1.",
     },
     CatalogEntry {
         name: "Podman (Optional Rootless Alternative)",
@@ -152,7 +152,7 @@ pub const PROFILES: &[CatalogProfile] = &[
         title: "Development Profile",
         summary: "Offline-capable compilers, runtimes, and editors shipped in Nautical Arch Linux (config/packages/base.txt & target.txt).",
         guidance: &[
-            "Use `nautical-workbench create --template rust|python|web|compose <dir>` for loopback-only starters.",
+            "Use `nautical-workbench create --template rust|python|web|compose|host-demo <dir>` for loopback-only starters.",
             "All starters disable telemetry and run without elevated privileges.",
         ],
         entries: DEV_ENTRIES,
@@ -163,8 +163,10 @@ pub const PROFILES: &[CatalogProfile] = &[
         summary: "Loopback-first container and service tooling with explicit least-privilege warnings.",
         guidance: &[
             "Always publish local dev containers on 127.0.0.1:<port>:<port>, never 0.0.0.0 by default.",
+            "Try the 100% offline hosting demo with `nautical-workbench create --template host-demo <dir>`.",
+            "Use `nautical-workbench docker preflight|start|verify|stop` for opt-in user-session rootless Docker (disabled by default; explicit DOCKER_HOST).",
             "Docker privilege warning: adding a user to the `docker` group grants root-equivalent access on the host.",
-            "Prefer rootless Podman where available, or keep docker.service disabled when not actively needed.",
+            "Prefer rootless user-session Docker or rootless Podman, and keep system docker.service disabled.",
         ],
         entries: HOSTING_ENTRIES,
     },

@@ -5,18 +5,21 @@
 set -eu
 
 TOOL="${1:-}"
-if [ -z "$TOOL" ]; then
-    printf 'Usage: nautical-open-tool <binary> [args...]\n' >&2
-    exit 2
-fi
-shift
-
-if command -v "$TOOL" >/dev/null 2>&1; then
-    exec "$TOOL" "$@"
-fi
+[ "$#" = 1 ] || exit 2
+case "$TOOL" in
+    nautical-handbook|nautical-recovery|nautical-host|nautical-workbench) ;;
+    *) echo 'Select a Nautical desktop tool.' >&2; exit 2 ;;
+esac
 
 if [ -x "/usr/bin/$TOOL" ]; then
-    exec "/usr/bin/$TOOL" "$@"
+    # Keep the read-only status visible when launched from a desktop menu.
+    if [ "$TOOL" = nautical-workbench ]; then
+        if [ -n "${WAYLAND_DISPLAY:-}" ]; then
+            exec /usr/bin/kitty --hold /usr/bin/nautical-workbench status
+        fi
+        exec /usr/bin/xterm -hold -T "Nautical Workbench" -e /usr/bin/nautical-workbench status
+    fi
+    exec "/usr/bin/$TOOL"
 fi
 
 if command -v notify-send >/dev/null 2>&1; then

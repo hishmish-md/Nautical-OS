@@ -21,6 +21,11 @@ mount -t iso9660 -o loop,ro,nodev,noexec,nosuid "$iso" "$dir"
 media="$dir/nautical"
 test -s "$dir/EFI/BOOT/BOOTx64.EFI" || test -s "$dir/EFI/BOOT/BOOTX64.EFI"
 cmp "$WORK/signing-fingerprint.txt" "$media/signing-fingerprint.txt"
+jq -e --arg flavour "$flavour" --arg signer "$(cat "$WORK/signing-fingerprint.txt")" \
+    '.schema == 1 and .edition == $flavour and .signing_key == $signer' "$media/release.json" >/dev/null
+if [[ -n ${NAUTICAL_REVISION:-} ]]; then
+    jq -e --arg source "$NAUTICAL_REVISION" '.source == $source' "$media/release.json" >/dev/null
+fi
 gpgv --keyring "$key" "$media/repo/nautical.db.sig" "$media/repo/nautical.db"
 for f in "$media/repo/"*.pkg.tar.zst; do
     gpgv --keyring "$key" "$f.sig" "$f"
@@ -29,7 +34,11 @@ live="$media/x86_64/airootfs.sfs"
 root="$media/x86_64/target.sfs"
 unsquashfs -cat "$live" usr/lib/calamares/nautical-disk-guard | grep -Fx 'dedicated-disk-v2'
 unsquashfs -cat "$live" usr/share/pacman/keyrings/nautical.gpg | cmp - "$key"
+unsquashfs -cat "$live" usr/share/nautical/release.json | cmp - "$media/release.json"
+unsquashfs -cat "$live" usr/bin/nautical-hardware-check | python -IB -c \
+    'import sys; source = sys.stdin.buffer.read(); assert source; compile(source, "nautical-hardware-check", "exec")'
 unsquashfs -cat "$root" usr/share/nautical/profile.json | cmp - "$media/x86_64/profile.json"
+unsquashfs -cat "$root" usr/share/nautical/source-revision | cmp - <(jq -r '.source' "$media/release.json")
 unsquashfs -cat "$root" etc/passwd | awk -F: '$1=="live" || $1=="shipyard" {bad=1} $1=="root"{seen=1} END{exit bad || !seen}'
 python -IB "$SRC/qa/verify-payloads.py" "$media" "$flavour" "$key"
 printf 'Authenticated %s (%s bytes)\n' "${iso##*/}" "$(stat -c %s "$iso")"

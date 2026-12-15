@@ -62,7 +62,7 @@ description = "Local service and container status for development and hosting"
 depends = ["glibc", "gcc-libs", "systemd", "gtk4", "adwaita-icon-theme"]
 
 [recovery]
-programs = ["nautical-recovery", "nautical-recovery-check"]
+programs = ["nautical-recovery", "nautical-recovery-check", "nautical-hardware-check"]
 name = "nautical-recovery"
 description = "Snapshot checks, local file backup and restore"
 depends = ["python", "python-gobject", "gtk4", "rsync", "snapper", "btrfs-progs", "polkit"]
