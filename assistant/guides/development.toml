@@ -115,12 +115,14 @@ Git’s index holds the snapshot prepared for the next ordinary commit. A plain 
 [[topic]]
 id = "cargo-lockfile"
 title = "Understand Cargo.toml and Cargo.lock"
-source = "The Cargo Book"
+source = "The Cargo Book · Cargo.toml vs Cargo.lock"
 groups = [["cargo", "rust", "cargo.toml"], ["cargo.lock", "lockfile", "lock file"]]
 avoid = ["delete", "remove", "regenerate", "update", "conflict"]
 example = "What is the difference between Cargo.toml and Cargo.lock in Rust?"
 body = '''
-`Cargo.toml` describes the package and the dependency versions it accepts. `Cargo.lock` records the exact dependency versions Cargo selected, including indirect dependencies. If two developers have the same manifest but different lockfiles, their builds can use different versions. Compare both files when investigating a dependency change.
+`Cargo.toml` describes the package and the dependency versions it accepts. `Cargo.lock` records the exact versions Cargo selected, including indirect dependencies. Committing the lockfile lets teammates and CI use the same dependency resolution and review changes together.
+
+The Cargo Book recommends checking it into version control when in doubt. A workspace normally shares one lockfile at its root. A published library's lockfile does not force downstream applications to use those versions. Toolchains and system libraries can still affect a build.
 '''
 
 [[topic]]

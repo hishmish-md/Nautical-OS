@@ -194,7 +194,7 @@ The CLI and desktop use `~/.config/nautical/ui.json` and `~/.local/state/nautica
 
 ## Browse the quick reference
 
-Open **Documentation → Quick reference** or use a terminal. No inference, database or network connection is required to browse the built-in notes.
+Open **Documentation → Quick reference** or use a terminal. Search the 87 topics by title, keyword or text. The separate manual search looks up software installed on this machine. No inference, database or network connection is required to browse the built-in notes.
 
 ```sh
 nautical guide
@@ -203,9 +203,9 @@ nautical guide docker-running
 nautical --json guide
 ```
 
-The JSON payload includes a schema number and an array of topics with IDs, titles, sources and plain text bodies. The TOML files in `guides/` are compiled into the CLI. Each entry includes a representative question and groups of alternative phrases. Add a group to narrow a match, an alternative to broaden it or an exclusion to reject an irrelevant reading. The tests check that each example resolves to just its own entry.
+The JSON payload includes a schema number and an array of topics with IDs, titles, search keywords, sources and plain text bodies. The TOML files in `guides/` are compiled into the CLI. Each entry includes a representative question and groups of alternative phrases. Add a group to narrow a match, an alternative to broaden it or an exclusion to reject an irrelevant reading. The tests check that each example resolves to just its own entry.
 
-In assistant mode, a short educational question with one clear match can receive a direct reference answer when local documentation access is enabled. For a single literal flag definition, the assistant can return the matching local manual text. A missing option prompts a clarification. Consult the installed manual for behavior specific to a package version.
+In assistant mode, independent questions can start with fresh context, while a follow-up can reuse earlier turns. A short educational question with one clear match can receive a direct reference answer when local documentation access is enabled. For a single literal flag definition, the assistant can return the matching local manual text. A missing option prompts a clarification. Consult the installed manual for behavior specific to a package version.
 
 ## Teach it a tool
 

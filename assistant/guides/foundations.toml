@@ -1,0 +1,241 @@
+[[topic]]
+id = "shell-pipe-redirect"
+title = "Distinguish piping output from redirecting to a file"
+source = "bash(1) · Pipelines and Redirections"
+groups = [["pipe", "pipes", "piping", "pipeline", "pipelines"], ["redirect", "redirects", "redirection", "redirecting"], ["stdout", "standard output", "output", "file", "shell", "bash", "linux", "difference", "different", "differ", "compare", "vs", "versus"]]
+avoid = ["stderr", "merge", "broken", "fifo", "named", "pipefail", "script that", "network", "append", "overwrite"]
+example = "What is the difference between piping stdout and a file redirect in Linux?"
+body = '''
+A pipe connects the standard output of one command to the standard input of another. Redirecting standard output to a file sends those bytes to the file instead. For example, a listing can feed a line counter through a pipe or go to a report file through redirection. Standard error stays separate unless redirected.
+'''
+
+[[topic]]
+id = "shell-foreground-background"
+title = "Compare foreground and background jobs"
+source = "bash(1) · Job Control"
+groups = [["foreground"], ["background"], ["job", "jobs", "process", "processes", "shell", "bash", "linux", "terminal", "difference", "different", "differ", "compare", "vs", "versus"]]
+avoid = ["systemd", "service", "daemon", "kill", "wallpaper", "image", "color", "theme", "window", "opacity", "opaque", "transparency", "css"]
+example = "What is the difference between foreground and background jobs in a shell?"
+body = '''
+In an interactive shell with job control, the shell waits for a foreground job to finish or stop. A background job lets you use the prompt while it runs. An interactive editor usually needs the foreground. A compression task can run in the background. A background job that tries to read from its controlling terminal normally stops.
+'''
+
+[[topic]]
+id = "shell-env-local-vars"
+title = "Compare environment variables and shell-local variables"
+source = "environ(7) and bash(1)"
+groups = [["environment variable", "environment variables", "env variable", "env variables", "exported variable", "exported variables"], ["shell variable", "shell variables", "local variable", "local variables", "shell local"], ["difference", "different", "differ", "compare", "vs", "versus", "export", "child", "subshell", "bash", "shell", "linux"]]
+avoid = ["password", "secret", "token", "key", "api", "docker", "systemd", "python", "bashrc", "profile", "set permanently"]
+example = "What is the difference between environment variables and shell-local variables?"
+body = '''
+A shell variable holds a value in the shell. Export marks a variable for inclusion in the environment of programs that the shell starts. A counter can stay local to a script while an exported LANG passes to its child processes. Changes made by a child to its own environment leave the parent's copy alone.
+'''
+
+[[topic]]
+id = "shell-path-order"
+title = "Understand how PATH directory order selects commands"
+source = "environ(7) and execvp(3)"
+groups = [["path", "path variable", "search path"], ["order", "ordering", "precedence", "first", "earlier", "priority"], ["directory", "directories", "command", "commands", "executable", "executables", "linux", "shell", "bash", "matter", "matters", "affect", "affects", "work", "works"]]
+avoid = ["python", "venv", "change", "edit", "modify", "add", "export", "bashrc", "windows", "absolute", "relative", "dotfile"]
+example = "How does PATH directory order affect which command runs on Linux?"
+body = '''
+PATH is an ordered list of directories. When Bash needs to find an external command by name, it searches those directories from left to right. A matching executable in an earlier directory takes precedence. Shell functions, built-ins and cached command locations can also affect which command runs. A name containing a slash supplies its own path.
+'''
+
+[[topic]]
+id = "files-dotfiles"
+title = "Understand hidden dotfiles and relative dot entries"
+source = "ls(1) and path_resolution(7)"
+groups = [["dotfile", "dotfiles", "dot file", "dot files", "hidden file", "hidden files"], ["dot", "leading dot", "relative", "linux", "directory", "directories", "shell", "ls", "hide", "hidden", "what", "why", "how"]]
+avoid = ["git", "backup", "sync", "manager", "symlink", "stow", "delete", "remove", "absolute path"]
+example = "What are dotfiles and how do they relate to relative dot entries in Linux?"
+body = '''
+A dotfile has a name that begins with a period. Ordinary directory listings and Bash wildcards usually skip these names. A leading dot is a naming convention with no access restriction. In a path, a single dot denotes the current directory and two dots denote its parent.
+'''
+
+[[topic]]
+id = "files-owner-group"
+title = "Distinguish file owner from file group"
+source = "inode(7) and ls(1)"
+groups = [["owner", "user owner", "file owner"], ["group", "group owner", "file group"], ["file", "files", "directory", "directories", "linux", "ownership", "difference", "different", "differ", "compare", "vs", "versus"]]
+avoid = ["pacman", "package", "chown", "chgrp", "change", "set", "fix", "sudo", "root", "acl", "rwx", "permission bits"]
+example = "What is the difference between a file owner and a file group in Linux?"
+body = '''
+A file records an owning user and an owning group. Under ordinary Unix permission checks, the owner uses the owner bits. Other members of the owning group use the group bits. Remaining users use the other bits. Access control lists and privileges can affect the result.
+'''
+
+[[topic]]
+id = "files-dir-execute"
+title = "Compare read and execute permissions on a directory"
+source = "inode(7) and path_resolution(7)"
+groups = [["directory", "directories", "folder", "folders"], ["execute", "search", "traverse", "traversal"], ["read", "list", "listing", "permission", "permissions"]]
+avoid = ["chmod", "chown", "change", "set", "grant", "fix", "recursive", "sudo", "acl", "umask", "default"]
+example = "What is the difference between execute and read permission on a Linux directory?"
+body = '''
+Read permission on a directory lets you list names. Execute permission on a directory means search permission. It lets you traverse that directory and look up a known name. Reaching a file still requires search permission on the path to it, and reading its contents requires access to the file itself.
+'''
+
+[[topic]]
+id = "files-umask"
+title = "Understand default permissions and umask"
+source = "umask(2)"
+groups = [["umask", "file creation mask", "creation mask"], ["permission", "permissions", "default", "defaults", "new file", "new files", "directory", "directories", "mask", "work", "works", "affect", "affects", "shape", "shapes", "what", "how"]]
+avoid = ["chmod", "chown", "change", "set", "configure", "bashrc", "profile", "systemd", "acl", "sudo"]
+example = "How does umask shape default permissions on new files in Linux?"
+body = '''
+The umask clears permission bits on newly created files and directories. For example, if a program requests mode 0666 and the mask is 0022, the usual result is 0644. For a directory requested as 0777, the same mask gives 0755. A parent directory's default access control list can change how the final mode is derived.
+'''
+
+[[topic]]
+id = "storage-disk-apparent-size"
+title = "Compare disk space used and apparent file size"
+source = "du(1) and stat(2)"
+groups = [["apparent size", "logical size", "file size"], ["disk space", "disk usage", "allocated space", "allocated blocks", "block size", "blocks", "actual size", "size on disk", "sparse"]]
+avoid = ["delete", "remove", "clean", "free up", "inode", "inodes", "quota", "compression", "compress", "archive"]
+example = "What is the difference between disk space used and apparent size in Linux?"
+body = '''
+Apparent size is a file’s logical length in bytes. Allocated size counts storage used for its data. For example, a sparse virtual disk can have a logical length of 128 GiB while using only a few MiB. Compression and shared extents can also make allocated size differ from the space you would free by deleting the file.
+'''
+
+[[topic]]
+id = "storage-mountpoint-partition"
+title = "Distinguish a mount point from a partition"
+source = "mount(8) and lsblk(8)"
+groups = [["mount point", "mountpoint", "mount points", "mountpoints"], ["partition", "partitions", "block device", "disk partition"], ["difference", "different", "differ", "compare", "vs", "versus", "linux", "filesystem", "file system", "directory", "explain", "what"]]
+avoid = ["format", "erase", "create", "resize", "delete", "unmount", "fstab", "encrypt", "lvm", "raid", "boot", "uefi", "efi", "bind"]
+example = "What is the difference between a mount point and a partition in Linux?"
+body = '''
+A partition is a region of a storage device. A mount point is a path where a filesystem becomes accessible. For example, an ext4 filesystem on a second partition can be mounted at the home directory. The filesystem’s files remain on that partition after it is unmounted.
+'''
+
+[[topic]]
+id = "storage-bind-mount"
+title = "Compare a bind mount with a filesystem mount"
+source = "mount(8)"
+groups = [["bind mount", "bind mounts"], ["filesystem mount", "regular mount", "normal mount", "device mount", "standard mount", "filesystem", "file system", "mount", "linux", "difference", "different", "differ", "compare", "vs", "versus", "what", "how"]]
+avoid = ["docker", "compose", "container", "containers", "volume", "volumes", "fstab", "unmount", "create", "remove", "sudo", "root", "partition"]
+example = "What is the difference between a bind mount and a filesystem mount in Linux?"
+body = '''
+An ordinary mount makes a filesystem available at a path. A bind mount makes an existing directory tree or file available at another path too. Changes to a file through either path affect the same file. The two views can have different mount restrictions.
+'''
+
+[[topic]]
+id = "memory-swap-ram"
+title = "Compare swap space and RAM"
+source = "swapon(8) and proc_meminfo(5)"
+groups = [["swap", "swap space", "swapfile", "swap file", "swap partition"], ["ram", "physical memory", "main memory", "memory"], ["difference", "different", "differ", "compare", "vs", "versus", "linux", "work", "works", "purpose", "role", "what"]]
+avoid = ["free", "available", "memavailable", "create", "add", "resize", "delete", "remove", "swappiness", "tune", "hibernate", "suspend", "gpu", "vram"]
+example = "What is the difference between swap space and RAM on Linux?"
+body = '''
+RAM holds pages the CPU can access directly. Swap provides a place to move eligible memory pages, including inactive application data, so RAM is available for other work. Linux can use a disk partition, a file or a compressed RAM device for swap. Repeatedly bringing pages back from slow storage can make applications sluggish.
+'''
+
+[[topic]]
+id = "kernel-user-space"
+title = "Distinguish user space from kernel space"
+source = "syscalls(2) and intro(2)"
+groups = [["user space", "userspace", "user mode"], ["kernel space", "kernelspace", "kernel mode", "kernel"], ["difference", "different", "differ", "compare", "vs", "versus", "linux", "syscall", "system call", "boundary", "explain", "what"]]
+avoid = ["compile", "build", "module", "driver", "panic", "crash", "grub", "boot", "lts", "upgrade", "version", "install"]
+example = "What is the difference between user space and kernel space in Linux?"
+body = '''
+User space is where applications and shells run. Kernel space is where the operating system manages resources such as memory, processes and devices. For example, when a text editor saves a file it requests filesystem operations through system calls. The kernel checks access and arranges the write.
+'''
+
+[[topic]]
+id = "process-nice"
+title = "Understand process nice values and CPU scheduling"
+source = "nice(1) and sched(7)"
+groups = [["nice", "niceness", "nice value", "nice values", "renice"], ["priority", "priorities", "scheduling", "scheduler", "cpu", "process", "processes", "linux", "lower", "higher", "what", "how"]]
+avoid = ["set", "change", "increase", "decrease", "root", "sudo", "realtime", "real time", "ionice", "cgroup", "kill"]
+example = "How does a Linux nice value affect process CPU scheduling?"
+body = '''
+Linux nice values range from −20 to 19. For competing tasks in the usual fair scheduling class and group, a higher nice value gives a task less weight. A background indexing job at nice 10 can still use an idle CPU. Its share usually falls when a task at nice 0 competes for the same resources.
+'''
+
+[[topic]]
+id = "process-pid-program"
+title = "Distinguish a PID from a running program"
+source = "ps(1) and fork(2)"
+groups = [["pid", "process id", "process identifier"], ["program", "executable", "binary", "running program", "process", "processes"], ["difference", "different", "differ", "compare", "vs", "versus", "relationship", "same", "multiple", "reuse", "reused", "linux"]]
+avoid = ["systemd", "service", "unit", "process group", "pgid", "ppid", "kill", "signal", "find", "list", "show", "check", "pid of", "pidfile"]
+example = "What is the difference between a PID and a running program in Linux?"
+body = '''
+A program is a set of instructions. A process is a running instance with a process ID, or PID. Two copies of the same program can run at once under different PIDs. The kernel may reuse an ID after the old process has exited and been reaped.
+'''
+
+[[topic]]
+id = "systemd-start-enable"
+title = "Compare starting and enabling a systemd service"
+source = "systemctl(1)"
+groups = [["start", "starting"], ["enable", "enabling"], ["systemd", "systemctl", "service", "services", "unit", "units"]]
+avoid = ["disable", "stop", "mask", "status", "failed", "logs", "journal", "timer", "timers", "user service", "user services", "reload", "daemon reload", "restart", "sudo", "root"]
+example = "How do starting and enabling a systemd service differ?"
+body = '''
+Starting a service requests activation now. Enabling it sets up its installation links, often so that a boot target pulls it in later. A running service can be disabled, and an enabled service can be inactive. Some services are activated by other units without an enable step.
+'''
+
+[[topic]]
+id = "systemd-daemon-service-reload"
+title = "Compare daemon-reload and service reload in systemd"
+source = "systemctl(1)"
+groups = [["daemon reload", "daemon-reload"], ["service reload", "unit reload", "reload a service", "reloading a service", "reload command", "restart", "difference", "different", "differ", "compare", "vs", "versus"], ["systemd", "systemctl", "service", "unit", "configuration", "config", "reload"]]
+avoid = ["failed", "logs", "journal", "status", "timer", "timers", "user service", "enable", "disable", "sudo", "root"]
+example = "How do systemctl daemon-reload and service reload differ?"
+body = '''
+A systemd daemon reload makes the manager reread unit files and rebuild its dependency graph. A service reload asks a running application to refresh its own configuration, if it supports that operation. Reloading the manager alone does not restart a program with newly edited environment settings.
+'''
+
+[[topic]]
+id = "files-archive-compression"
+title = "Distinguish an archive from compression"
+source = "tar(1) and gzip(1)"
+groups = [["archive", "archives", "archiving", "tar", "tarball"], ["compression", "compress", "compressing", "compressed", "gzip", "zstd", "xz"], ["difference", "different", "differ", "compare", "vs", "versus", "linux", "file", "files", "bundle", "size", "separate"]]
+avoid = ["pacman", "package cache", "repository", "extract", "unpack", "unzip", "delete", "password", "encrypt", "backup", "snapshot"]
+example = "What is the difference between an archive and compression in Linux?"
+body = '''
+Archiving bundles files and their metadata into one stream. Compression encodes data to reduce its size when possible. For example, tar can collect a source tree into a single archive and zstd can compress the result. A compressed stream can also hold a single file without an archive.
+'''
+
+[[topic]]
+id = "python-venv-system"
+title = "Compare a Python virtual environment with system Python"
+source = "Python standard library · venv"
+groups = [["venv", "virtualenv", "virtual environment", "virtual environments"], ["system python", "global python", "host python", "system packages", "os python", "system interpreter"], ["python", "difference", "different", "differ", "compare", "vs", "versus", "project", "packages", "isolated", "isolation", "linux"]]
+avoid = ["externally managed", "pep 668", "which", "path", "selected", "resolve", "active", "activate", "create", "install", "upgrade", "remove", "delete", "bypass", "override", "force"]
+example = "What is the difference between a virtual environment and system Python?"
+body = '''
+System Python is maintained with the operating system. A virtual environment gives a project its own site-packages directory and an interpreter tied to a base Python installation. Two projects can use different library versions in different environments. A virtual environment isolates package selection and still runs code with your account’s permissions.
+'''
+
+[[topic]]
+id = "package-signature-checksum"
+title = "Compare a package signature with a checksum"
+source = "sha256sum(1) and gpg(1)"
+groups = [["signature", "signatures", "pgp signature", "gpg signature", "cryptographic signature"], ["checksum", "checksums", "hash", "hashes", "digest", "sha256"], ["package", "packages", "file", "files", "download", "verify", "verification", "difference", "different", "differ", "compare", "vs", "versus", "linux"]]
+avoid = ["pacman", "package integrity", "backup file", "altered", "aur", "pkgbuild", "iso", "media", "import key", "trust", "sign", "generate", "bypass", "disable", "skip"]
+example = "What is the difference between a package signature and a checksum?"
+body = '''
+Comparing a SHA-256 digest against an independently trusted value checks the file’s contents. A valid signature also ties the signed bytes to a specific signing key. Trust in the publisher depends on verifying that key independently. Someone who replaces a file can also replace an unauthenticated checksum beside it.
+'''
+
+[[topic]]
+id = "package-dep-optional"
+title = "Compare required and optional package dependencies"
+source = "pacman(8) and PKGBUILD(5)"
+groups = [["optional", "optdepend", "optdepends", "recommended", "recommends"], ["dependency", "dependencies", "optdepend", "optdepends"], ["package", "packages", "required", "hard", "difference", "different", "differ", "compare", "vs", "versus", "linux"]]
+avoid = ["systemd", "systemctl", "unit", "service", "cargo", "rust", "python", "pip", "npm", "install", "remove", "orphan", "ignore", "force", "aur", "pkgbuild"]
+example = "What is the difference between a required and an optional package dependency?"
+body = '''
+A required dependency supplies a package’s core functionality. Pacman normally installs a suitable provider as part of the transaction. An optional dependency supplies an extra feature, such as support for another document format. It may already be present because a different package needs it.
+'''
+
+[[topic]]
+id = "linux-man-sections"
+title = "Understand Linux manual page sections"
+source = "man(1) and man-pages(7)"
+groups = [["man page", "man pages", "manual page", "manual pages", "man"], ["section", "sections", "section number", "section numbers", "numbers"], ["linux", "mean", "meaning", "difference", "what", "how", "explain", "organized", "order", "1", "5", "8"]]
+avoid = ["write", "create", "edit", "install", "color", "pager", "search", "apropos"]
+example = "What do the section numbers in Linux manual pages mean?"
+body = '''
+Manual section numbers distinguish entries that can share a name. Section 1 covers user commands, 2 system calls, 3 library functions, 5 file formats, 7 overviews and conventions, and 8 administration commands. For example, passwd(1) describes a command and passwd(5) describes a file format.
+'''

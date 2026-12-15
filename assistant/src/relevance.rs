@@ -58,6 +58,16 @@ pub fn instructional(lower: &str) -> bool {
         "what's the difference ",
         "what are the differences ",
         "difference between ",
+        "why would ",
+        "why should i ",
+        "why should we ",
+        "why use ",
+        "when would i use ",
+        "how can you tell the difference ",
+        "what's the purpose of ",
+        "why is it useful to ",
+        "how do you distinguish ",
+        "compare the concepts of ",
     ]
     .iter()
     .any(|p| text.starts_with(p))
@@ -105,7 +115,6 @@ pub fn instructional(lower: &str) -> bool {
             " available",
             " active",
             " installed",
-            " version",
             " current",
             " status",
             " failed",
@@ -122,6 +131,106 @@ pub fn instructional(lower: &str) -> bool {
         ]
         .iter()
         .any(|p| text.contains(p))
+        && !text.replace(" version control", "").contains(" version")
+}
+
+/// Limit topic carryover for self-contained questions. Follow-ups and very
+/// short requests keep their context, as do requests to recall earlier work.
+pub fn standalone_terms(query: &str) -> Vec<String> {
+    let lower = query.trim().to_ascii_lowercase();
+    if !(instructional(&lower)
+        || [
+            "what ",
+            "why ",
+            "how ",
+            "explain ",
+            "suggest ",
+            "describe ",
+            "compare ",
+        ]
+        .iter()
+        .any(|prefix| lower.starts_with(prefix)))
+        || lower.split(|c: char| !c.is_alphanumeric()).any(|token| {
+            matches!(
+                token,
+                "it" | "its"
+                    | "them"
+                    | "this"
+                    | "these"
+                    | "that"
+                    | "those"
+                    | "such"
+                    | "again"
+                    | "above"
+                    | "before"
+                    | "earlier"
+                    | "previous"
+                    | "same"
+                    | "instead"
+                    | "said"
+                    | "you"
+                    | "we"
+                    | "remember"
+                    | "follow"
+                    | "else"
+                    | "other"
+                    | "more"
+                    | "also"
+                    | "further"
+                    | "second"
+                    | "first"
+                    | "here"
+                    | "there"
+                    | "both"
+                    | "history"
+                    | "conversation"
+            )
+        })
+    {
+        return Vec::new();
+    }
+    let mut anchors = terms(&lower);
+    anchors.retain(|s| {
+        s.len() > 2
+            && !matches!(
+                s.as_str(),
+                "linux"
+                    | "arch"
+                    | "nautical"
+                    | "useful"
+                    | "short"
+                    | "long"
+                    | "brief"
+                    | "example"
+                    | "examples"
+                    | "give"
+                    | "simple"
+                    | "common"
+                    | "running"
+                    | "user"
+                    | "compare"
+                    | "between"
+                    | "difference"
+                    | "good"
+                    | "best"
+                    | "suggest"
+                    | "describe"
+                    | "system"
+                    | "two"
+                    | "three"
+                    | "briefly"
+                    | "explanation"
+                    | "terms"
+                    | "sentence"
+                    | "sentences"
+                    | "mean"
+                    | "works"
+            )
+    });
+    if anchors.len() < 2 {
+        anchors.clear();
+    }
+    anchors
 }
 
 /// Literal long options are case-sensitive. A substring or a prefix of a

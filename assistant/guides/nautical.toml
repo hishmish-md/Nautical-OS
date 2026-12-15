@@ -92,11 +92,13 @@ Use the microphone control to record a short English question through the defaul
 id = "nautical-backup"
 title = "Choose a snapshot or a separate backup"
 source = "Nautical Handbook · Recovery"
-groups = [["nautical", "btrfs", "snapper"], ["snapshot", "snapshots"], ["backup", "backups", "back up"]]
-avoid = ["delete", "remove", "schedule", "send", "receive", "clone", "restore", "boot into"]
+groups = [["snapshot", "snapshots"], ["backup", "backups", "back up"]]
+avoid = ["delete", "remove", "schedule", "send", "receive", "clone", "restore", "boot into", "postgres", "mysql", "database", "windows", "cloud", "virtual machine", "vm", "zfs"]
 example = "What is the difference between a Nautical root snapshot and a backup?"
 body = '''
-A Snapper root snapshot keeps an earlier system state on the same drive. Separate subvolumes such as home, and files on the EFI partition, need their own protection. Use a separate drive for personal backups. Practice restoring a sample into a new empty location and check its contents.
+A snapshot preserves a point-in-time view. An independent backup keeps a separate copy you can restore if the original storage fails.
+
+On Nautical, a Snapper root snapshot shares its Btrfs storage with the original. A drive failure can take both. The home subvolume, boot files and EFI partition need their own protection. Keep personal backups on separate storage and practice restoring a sample into an empty location.
 
 ```sh
 nautical-recovery status

@@ -175,7 +175,12 @@ def check_guides(cli, results):
         rows = catalog["topics"]
         names = {row["id"] for row in rows}
         require(len(rows) == len(names) and all(t[0] in names for t in GUIDES))
-        require(all(set(row) == {"id", "title", "source", "body"} for row in rows))
+        require(all(set(row) == {"id", "title", "source", "body", "keywords"} for row in rows))
+        for row in rows:
+            terms = row["keywords"]
+            require(isinstance(terms, list) and len(terms) > 0)
+            require(all(isinstance(term, str) and term.strip() for term in terms))
+            require(terms == sorted(set(terms)))
     with results.case("guide-detail"):
         rows = cli("guide", "pacman-files")["data"]["topics"]
         require(len(rows) == 1 and rows[0]["id"] == "pacman-files")

@@ -232,7 +232,11 @@ impl Chat {
                 "Check this system",
                 "Check disk and services.",
             ),
-            (Page::Docs, "Find a manual", "Search local documentation."),
+            (
+                Page::Docs,
+                "Quick reference",
+                "Try “free space” or browse manuals.",
+            ),
             (Page::Models, "Choose a model", "Manage local inference."),
         ] {
             let b = gtk::Button::new();
@@ -273,10 +277,10 @@ impl Chat {
                 "What is using my disk space?",
                 "flat",
             );
-            let second = action("edit-paste-symbolic", "How do I check a service?", "flat");
+            let second = action("edit-paste-symbolic", "What is a systemd unit?", "flat");
             for (b, text) in [
                 (&example, "What is using my disk space?"),
-                (&second, "How do I check a service?"),
+                (&second, "What is a systemd unit?"),
             ] {
                 ui.click(b, move |u| {
                     u.chat.entry.buffer().set_text(text);

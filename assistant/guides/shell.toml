@@ -1,4 +1,17 @@
 [[topic]]
+id = "shell-links"
+title = "Compare hard links and symbolic links"
+source = "symlink(7) · link(2) · inode(7)"
+groups = [["hard link", "hard links", "hardlink", "hardlinks", "symlink", "symlinks", "symbolic link", "symbolic links", "soft link", "soft links"], ["what", "how", "why", "difference", "explain", "differ", "versus", "compare"]]
+avoid = ["create", "remove", "delete", "list", "identify", "find", "resolve", "follow", "broken", "replace", "permissions", "command", "ln", "unlink"]
+example = "How does a hard link differ from a symbolic link?"
+body = '''
+A hard link gives the same file another name. Both names refer to the same inode on one filesystem. Removing either name leaves the other usable.
+
+A symbolic link is a separate file containing a path. It can point across filesystems or to a directory. If its target moves, the stored path may stop resolving. A relative target is resolved from the directory containing the symbolic link.
+'''
+
+[[topic]]
 id = "shell-pipeline"
 title = "Pass output between commands with a pipeline"
 source = "bash(1) · Pipelines"

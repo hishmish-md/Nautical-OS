@@ -132,13 +132,15 @@ nautical ask -- "Why did systemd-journald.service fail?"
 
 [[topic]]
 id = "systemd-timers"
-title = "Read systemd timer schedules"
-source = "systemctl(1)"
-groups = [["systemd", "systemctl"], ["timer", "timers"], ["list", "show", "view", "see", "check", "schedule", "schedules", "next", "what is", "what are", "how do", "how does"]]
+title = "Compare systemd timers and services"
+source = "systemd.timer(5) · systemd.service(5) · systemctl(1)"
+groups = [["systemd", "systemctl", "timer unit"], ["timer", "timers"], ["list", "show", "view", "see", "check", "schedule", "schedules", "next", "what is", "what are", "how do", "how does", "service", "services", "unit", "explain"]]
 avoid = ["user", "edit", "create", "set up", "configure", "write", "start", "stop", "enable", "disable", "change", "restart", "failed", "logs"]
 example = "How can I see when systemd timers will run next?"
 body = '''
-A timer activates another unit, usually the service with the same base name, on a calendar schedule or after an interval. Read `NEXT` and `LAST` for trigger times and `ACTIVATES` for the target. A trigger time alone cannot confirm the service succeeded.
+A systemd timer is a unit that schedules activation, while a service unit defines the program to run and how to supervise it. For example, `report.timer` would normally activate `report.service` at a scheduled time or after an interval.
+
+Read `NEXT` and `LAST` for trigger times and `ACTIVATES` for the target. Check the service separately to see whether its work succeeded.
 
 ```sh
 systemctl --system list-timers --all --no-pager

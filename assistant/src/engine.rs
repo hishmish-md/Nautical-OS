@@ -494,6 +494,11 @@ impl Guard<'_> {
                 }
             }
         }
+        let anchors = if self.prefs.chat_only || question.history.is_empty() {
+            Vec::new()
+        } else {
+            relevance::standalone_terms(query)
+        };
         let mut recent = question.history.iter().rev().peekable();
         for turn in 1..=5 {
             let Some(last) = recent.next() else { break };
@@ -504,6 +509,16 @@ impl Guard<'_> {
             if pair
                 .iter()
                 .any(|entry| !crate::history::safe(&entry.content))
+            {
+                continue;
+            }
+            if !anchors.is_empty()
+                && !pair.iter().any(|entry| {
+                    let text = entry.content.to_ascii_lowercase();
+                    anchors
+                        .iter()
+                        .any(|term| relevance::term_match(&text, term).is_some())
+                })
             {
                 continue;
             }

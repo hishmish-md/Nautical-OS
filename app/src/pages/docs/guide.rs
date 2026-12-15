@@ -9,28 +9,58 @@ use std::{
     rc::Rc,
 };
 
-pub(super) fn panel() -> gtk::Expander {
-    let section = gtk::Expander::new(None);
+pub(super) fn panel(manual: &gtk::Entry) -> gtk::Box {
+    let section = column(8);
     section.add_css_class("media-guide");
     let caption = row(9);
     caption.append(&icon("help-browser-symbolic"));
     caption.append(&label("Quick reference", "suggestion-text"));
     caption.append(&label("Offline", "pill"));
-    section.set_label_widget(Some(&caption));
+    section.append(&caption);
+    let filters = row(8);
+    let filter = entry("Filter by words or topic ID, e.g. free space");
+    filter.update_property(&[gtk::accessible::Property::Label(
+        "Filter built-in quick reference topics",
+    )]);
+    filter.set_max_length(120);
+    let reset = icon_button("edit-clear-symbolic", "Clear the topic filter");
+    reset.set_sensitive(false);
+    let toggle = gtk::ToggleButton::with_label("Browse");
+    toggle.set_tooltip_text(Some("Show or hide the offline topic reader"));
+    filters.append(&filter);
+    filters.append(&reset);
+    filters.append(&toggle);
+    section.append(&filters);
     let content = column(10);
-    content.set_margin_top(12);
     content.append(&label("Opening built-in topics…", "muted"));
-    section.set_child(Some(&content));
+    content.set_visible(false);
+    section.append(&content);
 
     let requested = Cell::new(false);
     let content = content.downgrade();
-    section.connect_expanded_notify(move |section| {
-        if !section.is_expanded() || requested.replace(true) {
+    let input = filter.downgrade();
+    reset.connect_clicked(move |_| {
+        if let Some(filter) = input.upgrade() {
+            filter.set_text("");
+            filter.grab_focus();
+        }
+    });
+    let input = filter.downgrade();
+    let manual = manual.downgrade();
+    toggle.connect_toggled(move |toggle| {
+        let Some(content) = content.upgrade() else { return };
+        let active = toggle.is_active();
+        content.set_visible(active);
+        toggle.set_label(if active { "Hide" } else { "Browse" });
+        if !active || requested.replace(true) {
             return;
         }
-        let target = content.clone();
+        let target = content.downgrade();
+        let input = input.clone();
+        let manual = manual.clone();
         start(Job::guide(), move |reply| {
-            let Some(content) = target.upgrade() else { return };
+            let (Some(content), Some(input), Some(manual)) =
+                (target.upgrade(), input.upgrade(), manual.upgrade()) else { return };
             clear(&content);
             if !reply.ok {
                 content.append(&label(
@@ -38,7 +68,7 @@ pub(super) fn panel() -> gtk::Expander {
                     "muted",
                 ));
             } else if let Some(topics) = data::parse(&reply.data) {
-                browse(&content, topics);
+                browse(&content, &input, &manual, topics);
             } else {
                 content.append(&label(
                     "This guide format is unsupported. Update the app and assistant together. The manual tools are separate.",
@@ -47,21 +77,24 @@ pub(super) fn panel() -> gtk::Expander {
             }
         });
     });
+    let open = toggle.clone();
+    filter.connect_activate(move |_| open.set_active(true));
+    filter.connect_changed(move |input| {
+        let query = input.text();
+        reset.set_sensitive(!query.is_empty());
+        if !query.trim().is_empty() {
+            toggle.set_active(true);
+        }
+    });
     section
 }
 
-fn browse(content: &gtk::Box, topics: Vec<Topic>) {
-    let filters = row(8);
-    let filter = entry("Filter topics by word or phrase");
-    filter.set_max_length(120);
-    let reset = button("Clear", "");
-    reset.set_sensitive(false);
-    filters.append(&filter);
-    filters.append(&reset);
-    content.append(&filters);
-
+fn browse(content: &gtk::Box, filter: &gtk::Entry, manual: &gtk::Entry, topics: Vec<Topic>) {
     let nav = row(8);
     let pick = gtk::DropDown::from_strings(&[]);
+    pick.update_property(&[gtk::accessible::Property::Label(
+        "Matching quick reference topics",
+    )]);
     pick.set_hexpand(true);
     let previous = icon_button("go-previous-symbolic", "Previous topic");
     let next = icon_button("go-next-symbolic", "Next topic");
@@ -75,6 +108,23 @@ fn browse(content: &gtk::Box, topics: Vec<Topic>) {
     content.append(&nav);
     let details = column(8);
     content.append(&details);
+    let empty = row(8);
+    let hint = label(
+        "No topic matches all those words. Try a single term such as “pacman”.",
+        "muted",
+    );
+    hint.set_hexpand(true);
+    empty.append(&hint);
+    let manuals = button("Manual search", "");
+    manuals.set_tooltip_text(Some("Focus the separate local search field"));
+    let target = manual.downgrade();
+    manuals.connect_clicked(move |_| {
+        if let Some(field) = target.upgrade() {
+            field.grab_focus();
+        }
+    });
+    empty.append(&manuals);
+    content.append(&empty);
 
     let reader = Rc::new(Browser {
         topics,
@@ -86,6 +136,7 @@ fn browse(content: &gtk::Box, topics: Vec<Topic>) {
         next: next.clone(),
         count,
         details,
+        empty,
     });
     let observer = Rc::downgrade(&reader);
     pick.connect_selected_notify(move |_| {
@@ -103,24 +154,14 @@ fn browse(content: &gtk::Box, topics: Vec<Topic>) {
             }
         });
     }
-    let input = filter.downgrade();
-    reset.connect_clicked(move |_| {
-        if let Some(filter) = input.upgrade() {
-            filter.set_text("");
-            filter.grab_focus();
-        }
-    });
-    reader.filter("");
+    // The user can keep typing during the one asynchronous catalog read.
+    reader.filter(&filter.text());
     filter.connect_activate(move |_| {
         if pick.is_mapped() {
             pick.grab_focus();
         }
     });
-    filter.connect_changed(move |input| {
-        let query = input.text();
-        reset.set_sensitive(!query.is_empty());
-        reader.filter(&query);
-    });
+    filter.connect_changed(move |input| reader.filter(&input.text()));
 }
 
 struct Browser {
@@ -133,9 +174,10 @@ struct Browser {
     next: gtk::Button,
     count: gtk::Label,
     details: gtk::Box,
+    empty: gtk::Box,
 }
 
-const TITLE_LIMIT: usize = 40;
+const TITLE_LIMIT: usize = 30;
 
 impl Browser {
     fn filter(&self, query: &str) {
@@ -146,6 +188,7 @@ impl Browser {
             .copied();
         let matches = data::matches(&self.topics, query);
         let position = current
+            .filter(|_| query.trim().is_empty())
             .and_then(|old| matches.iter().position(|i| *i == old))
             .unwrap_or(0);
         let titles: Vec<_> = matches
@@ -174,16 +217,14 @@ impl Browser {
         clear(&self.details);
         let visible = self.visible.borrow();
         let position = self.pick.selected() as usize;
-        let Some(&index) = visible.get(position) else {
-            self.nav.set_visible(false);
-            self.details.append(&label(
-                "No matching topics. Try one word or clear the filter.",
-                "muted",
-            ));
+        let found = visible.get(position);
+        self.nav.set_visible(found.is_some());
+        self.details.set_visible(found.is_some());
+        self.empty.set_visible(found.is_none());
+        let Some(&index) = found else {
             return;
         };
         let topic = &self.topics[index];
-        self.nav.set_visible(true);
         self.previous.set_sensitive(position > 0);
         self.next.set_sensitive(position + 1 < visible.len());
         self.count
@@ -209,7 +250,10 @@ impl Browser {
         } else {
             append(&topic.body, false);
         }
-        let source = label(&format!("Source  ·  {}", topic.source), "footnote");
+        let source = label(
+            &format!("{}  ·  Source  ·  {}", topic.id, topic.source),
+            "footnote",
+        );
         source.set_selectable(true);
         self.details.append(&source);
     }

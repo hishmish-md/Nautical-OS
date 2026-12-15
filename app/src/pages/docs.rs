@@ -14,11 +14,15 @@ use std::rc::Rc;
 pub(super) fn build(ui: &Rc<Ui>) -> gtk::ScrolledWindow {
     let (scroll, body) = page(
         "Documentation",
-        "Browse quick topics, search local manuals or add a trusted reference.",
+        "Explore Linux basics offline, search local manuals or add a trusted reference.",
     );
     let search = card();
     let controls = row(8);
-    let query = entry("Search manuals, options and error messages");
+    let query = entry("Search indexed manuals and local documents");
+    query.update_property(&[gtk::accessible::Property::Label(
+        "Search indexed manuals and documents",
+    )]);
+    body.append(&guide::panel(&query));
     let go = action("system-search-symbolic", "Search", "primary");
     let sources = button("Sources", "");
     controls.append(&query);
@@ -27,7 +31,6 @@ pub(super) fn build(ui: &Rc<Ui>) -> gtk::ScrolledWindow {
     search.append(&controls);
     let status = info("");
     search.append(&status);
-    search.append(&guide::panel());
     body.append(&search);
     let results = column(10);
     body.append(&results);

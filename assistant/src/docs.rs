@@ -409,19 +409,79 @@ fn live_version(host: &dyn Host, store: &Store, policy: &Policy, tool: &str) -> 
     }
 }
 
-// A natural-language question often names the executable late in the
-// sentence. Prefer an explicit option and the named tool to general words in
-// every manual. Only probe regular files in the fixed local manual trees.
-fn named_tool(store: &Store, query: &str, terms: &[String]) -> Result<Option<String>> {
-    select_tool(store, query, terms, |tool| {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Lookup {
+    Context,
+    Operator,
+}
+
+fn named_tool(
+    store: &Store,
+    query: &str,
+    terms: &[String],
+    lookup: Lookup,
+) -> Result<Option<String>> {
+    select_tool(store, query, terms, lookup, |tool| {
         local_manual_path(tool).is_some()
+    })
+}
+
+// These common words double as commands or section names. A page with this
+// name is weak evidence of intent, even when a previous turn indexed it.
+fn ambiguous_name(word: &str) -> bool {
+    [
+        "access", "board", "control", "date", "file", "find", "free", "groups", "head", "host",
+        "install", "link", "list", "log", "make", "mount", "name", "open", "process", "read",
+        "screen", "service", "sort", "symlink", "system", "tail", "terminal", "test", "time",
+        "type", "version", "watch", "write",
+    ]
+    .contains(&word)
+}
+
+// Require command syntax or a nearby usage cue for ambiguous names.
+// Match the whole spelling so "using file" cannot be inferred from "using files".
+fn command_hint(lower: &str, word: &str) -> bool {
+    let name_part = |c: char| c.is_alphanumeric() || matches!(c, '.' | '-' | '_' | '+');
+    lower.match_indices(word).any(|(i, _)| {
+        let before = &lower[..i];
+        let after = &lower[i + word.len()..];
+        if before.ends_with(name_part)
+            || after
+                .trim_end_matches(['.', '?', '!'])
+                .starts_with(name_part)
+        {
+            return false;
+        }
+        let prev = before.split_whitespace().next_back().unwrap_or("");
+        let next = after
+            .split_whitespace()
+            .next()
+            .unwrap_or("")
+            .trim_end_matches(['.', ',', '?', '!']);
+        before.ends_with("/usr/bin/")
+            || before.ends_with('\x60')
+            || matches!(
+                prev,
+                "man" | "docs" | "help" | "command" | "tool" | "use" | "using" | "run"
+            )
+            || matches!(
+                next,
+                "command" | "tool" | "utility" | "manual" | "options" | "flags" | "usage" | "help"
+            )
+            || (prev == "does" && matches!(next, "do" | "work"))
+            || next.starts_with('-')
+            || (after.starts_with('(')
+                && matches!(after.as_bytes().get(1), Some(b'1'..=b'9'))
+                && after.as_bytes().get(2) == Some(&b')'))
+            || (matches!(prev, "in" | "with" | "for" | "of")
+                && (lower.contains(" -") || lower.starts_with('-')))
     })
 }
 
 /// Many command families ship one man page per subcommand. Only combine
 /// consecutive words, never options, punctuation or quoted shell fragments.
 /// The caller still requires a real local page or an indexed source.
-fn subcommand_pages(query: &str, tool: &str) -> Vec<String> {
+fn subcommand_pages<'q>(query: &'q str, tool: &str) -> Vec<(String, &'q str)> {
     let mut pages = Vec::new();
     let mut words = query.split_ascii_whitespace();
     while let Some(first) = words.next() {
@@ -445,7 +505,7 @@ fn subcommand_pages(query: &str, tool: &str) -> Vec<String> {
             if !protocol::tool_name(&name) {
                 break;
             }
-            pages.push(name.clone());
+            pages.push((name.clone(), piece));
             if piece != part {
                 break;
             }
@@ -460,6 +520,7 @@ fn select_tool(
     store: &Store,
     query: &str,
     terms: &[String],
+    lookup: Lookup,
     has_manual: impl Fn(&str) -> bool,
 ) -> Result<Option<String>> {
     let lower = query.to_ascii_lowercase();
@@ -488,6 +549,11 @@ fn select_tool(
         .any(|s| lower.contains(s));
     let mut candidates = Vec::new();
     for word in terms.iter().filter(|t| protocol::tool_name(t)) {
+        let direct = lookup == Lookup::Context && command_hint(&lower, word);
+        let bare = lower.trim().trim_end_matches('?') == word;
+        if lookup == Lookup::Context && ambiguous_name(word) && !(direct || bare) {
+            continue;
+        }
         let indexed = store.indexed_tool(word)?;
         let explicit = [
             "using ",
@@ -504,12 +570,33 @@ fn select_tool(
         .any(|prefix| lower.contains(&format!("{prefix}{word}")))
             || lower.contains(&format!("{word} -"));
         let subject = teaching && terms.first() == Some(word);
-        let probe = explicit || asks_about_usage;
+        let shorthand = lookup == Lookup::Context
+            && (bare
+                || (lower.starts_with(&format!("{word} "))
+                    && !lower.ends_with('.')
+                    && lower.split_whitespace().count() <= 4));
+        let probe = direct || shorthand || explicit || asks_about_usage;
+        if !probe && lookup == Lookup::Context {
+            // Caching a manual must not turn an ordinary statement into a request.
+            continue;
+        }
         if probe {
-            for name in subcommand_pages(&lower, word) {
+            for (name, last) in subcommand_pages(&lower, word) {
                 let cached = store.indexed_tool(&name)?;
                 if cached || has_manual(&name) {
-                    candidates.push(((explicit, true, subject, cached), name));
+                    // In "git branch --merged" the switch belongs to the
+                    // compound page, even if "branch" has a manual of its own.
+                    let trailing = lookup == Lookup::Context && command_hint(&lower, last);
+                    candidates.push((
+                        (
+                            direct || trailing,
+                            explicit || trailing,
+                            true,
+                            subject,
+                            cached,
+                        ),
+                        name,
+                    ));
                     break;
                 }
             }
@@ -519,7 +606,7 @@ fn select_tool(
         }
         // In a definition the first meaningful word is often the executable.
         // A cached page for an incidental word must not hide a new named tool.
-        candidates.push(((explicit, false, subject, indexed), word.to_owned()));
+        candidates.push(((direct, explicit, false, subject, indexed), word.to_owned()));
     }
     candidates.sort_by_key(|(key, _)| std::cmp::Reverse(*key));
     Ok(candidates.into_iter().next().map(|(_, word)| word))
@@ -566,6 +653,44 @@ fn focus(rows: &mut [Doc], terms: &[String]) {
         row.excerpt = relevance::excerpt(&row.excerpt, terms, 300);
     }
 }
+
+// SQLite's OR query deliberately favors recall for operator searches. Before
+// adding an unnamed page to model context, demand a local cluster of matching
+// words. Every identifier (e.g. a dotted file name) must survive intact.
+fn on_topic(row: &Doc, terms: &[String], lower: &str) -> bool {
+    if ambiguous_name(&row.tool) && terms.contains(&row.tool) {
+        // An implicit name rejected above cannot re-enter as a body match.
+        return false;
+    }
+    if let [term] = terms
+        && (term.len() < 5
+            || !(command_hint(lower, term) || lower.trim().trim_end_matches('?') == term))
+    {
+        return false;
+    }
+    let text = format!("{} {}", row.title, row.excerpt).to_ascii_lowercase();
+    let words: Vec<_> = text
+        .split(|c: char| !c.is_alphanumeric() && !"_-.+".contains(c))
+        .map(|s| s.trim_matches(['.', '+', '_']))
+        .filter(|s| !s.is_empty())
+        .collect();
+    if words.is_empty() {
+        return false;
+    }
+    words.windows(words.len().min(32)).any(|window| {
+        let mut misses = 0;
+        for term in terms {
+            if !window.contains(&term.as_str()) {
+                misses += 1;
+                if misses > terms.len() / 4 || !term.chars().all(char::is_alphabetic) {
+                    return false;
+                }
+            }
+        }
+        true
+    })
+}
+
 /// Implicit retrieval uses the same version gate as explicit model tool calls.
 /// Operators may still inspect older releases through the separate docs CLI.
 pub fn model_context(
@@ -578,11 +703,12 @@ pub fn model_context(
     if terms.is_empty() {
         return Ok(Vec::new());
     }
-    if let Some(tool) = named_tool(store, query, &terms)? {
+    if let Some(tool) = named_tool(store, query, &terms, Lookup::Context)? {
         let installed = live_version(host, store, policy, &tool);
+        let direct_page = terms.join("-") == tool;
         terms.retain(|s| s != &tool);
-        if terms.is_empty() {
-            terms.push(tool.clone())
+        if terms.is_empty() || direct_page {
+            terms = vec![tool.clone()];
         }
         let switches = relevance::long_options(query);
         // A query with several common words can otherwise crowd out a literal
@@ -624,15 +750,9 @@ pub fn model_context(
     }
     let mut versions = std::collections::BTreeMap::new();
     let mut selected = Vec::new();
+    let lower = query.to_ascii_lowercase();
     for row in store.search(&terms.join(" "), None, None)? {
-        // FTS returns OR matches. A single common word such as "file" can
-        // otherwise introduce a wholly unrelated manual into a conversation.
-        let text = format!("{} {}", row.title, row.excerpt).to_ascii_lowercase();
-        let hits = terms
-            .iter()
-            .filter(|term| relevance::term_match(&text, term).is_some())
-            .count();
-        if hits < 2 && !(hits == 1 && terms.len() == 1 && terms[0].len() >= 5) {
+        if !on_topic(&row, &terms, &lower) {
             continue;
         }
         if row.version != "unversioned" {
@@ -733,9 +853,12 @@ pub fn search(
         }
         // Failed auto-indexing must not prevent manually imported documents from being read.
         let _ = refresh(host, store, tool);
-    } else if let Some(guess) =
-        named_tool(store, &format!("docs {query}"), &relevance::terms(query))?
-    {
+    } else if let Some(guess) = named_tool(
+        store,
+        &format!("docs {query}"),
+        &relevance::terms(query),
+        Lookup::Operator,
+    )? {
         let _ = refresh(host, store, &guess);
     }
     let mut found = store.search(query, tool, ver)?;
@@ -821,6 +944,13 @@ mod tests {
         ];
         for (q, expected) in [
             ("What does --merged mean in git branch?", "git-branch"),
+            ("What does git branch --merged mean?", "git-branch"),
+            ("Git", "git"),
+            ("git(1)", "git"),
+            ("git branch", "git-branch"),
+            ("man git-branch", "git-branch"),
+            ("What is the Git command?", "git"),
+            ("git help", "git"),
             (
                 "What does the --format flag of docker container ls do?",
                 "docker-container-ls",
@@ -835,11 +965,146 @@ mod tests {
             ),
             ("What is docker container prune?", "docker-container"),
         ] {
-            let selected = select_tool(&db, q, &relevance::terms(q), |name| pages.contains(&name))?;
+            let selected = select_tool(&db, q, &relevance::terms(q), Lookup::Context, |name| {
+                pages.contains(&name)
+            })?;
             assert_eq!(selected.as_deref(), Some(expected), "{q}");
         }
         assert!(subcommand_pages("git --flag branch", "git").is_empty());
         assert!(subcommand_pages("git; branch", "git").is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn ambiguous_words_need_command_cues() -> Result<()> {
+        let db = Store::temp();
+        let pages = [
+            "board", "terminal", "file", "link", "ln", "time", "make", "system",
+        ];
+        let pick = |q: &str| {
+            select_tool(&db, q, &relevance::terms(q), Lookup::Context, |name| {
+                pages.contains(&name)
+            })
+        };
+        for q in [
+            "How is a hard link different from a symbolic link?",
+            "What is the purpose of a terminal on a circuit board?",
+            "What is a terminal?",
+            "What is an operating system?",
+            "How do I make a file with a timestamp?",
+            "How can I keep time using files in a terminal?",
+        ] {
+            assert_eq!(pick(q)?, None, "{q}");
+        }
+        for (q, name) in [
+            ("What does link(1) do?", "link"),
+            ("How do I use link?", "link"),
+            ("What is the link command?", "link"),
+            ("What does the --help option do in link?", "link"),
+            ("What does -n do in make?", "make"),
+            (
+                "What is the difference between a hard link and a symbolic link in ln?",
+                "ln",
+            ),
+            ("How does the `file` tool work?", "file"),
+            ("What does /usr/bin/time measure?", "time"),
+            ("make --version", "make"),
+            ("man board", "board"),
+            ("help file", "file"),
+            ("terminal options", "terminal"),
+        ] {
+            assert_eq!(pick(q)?.as_deref(), Some(name), "{q}");
+        }
+        Ok(())
+    }
+
+    fn fixture_page(db: &Store, tool: &str, title: &str, body: &str) -> Result<()> {
+        db.index(
+            &Source {
+                tool,
+                version: "unversioned",
+                origin: "fixture",
+                license: "test",
+                sha: "fixture",
+                automatic: false,
+            },
+            &[(title.to_owned(), body.to_owned())],
+        )?;
+        Ok(())
+    }
+
+    #[test]
+    fn unrelated_cached_pages_do_not_follow_a_topic_change() -> Result<()> {
+        use crate::host::fixture::Fake;
+        let db = Store::temp();
+        fixture_page(
+            &db,
+            "fixture-init",
+            "UNITS",
+            "Keep a separate process for each developer. Version control is independent of the unit type. Quayshell can list archive members.",
+        )?;
+        fixture_page(
+            &db,
+            "link",
+            "NAME",
+            "A hard link differs from a symbolic link.",
+        )?;
+        fixture_page(&db, "terminal", "NAME", "The terminal attaches to a board.")?;
+        let host = Fake::default();
+        let policy = Policy {
+            disabled_operations: vec!["packages.query".into()],
+            ..Default::default()
+        };
+        let docs = |query| model_context(&host, &db, &policy, query);
+        assert_eq!(
+            docs("What are fixture-init units?")?[0].tool,
+            "fixture-init"
+        );
+        for query in [
+            "Why would a developer keep a separate Cargo.lock in version control?",
+            "Why keep version control in sample.toml?",
+            "Why keep separate archive copies for an offline restore?",
+            "What is a hard link and a symbolic link?",
+            "What does a terminal on a board do?",
+            "What is a developer?",
+        ] {
+            assert!(docs(query)?.is_empty(), "{query}");
+        }
+        assert_eq!(docs("What does the link command do?")?[0].tool, "link");
+        assert_eq!(docs("quayshell members")?[0].tool, "fixture-init");
+        assert_eq!(docs("quayshell options")?[0].tool, "fixture-init");
+        assert!(host.calls.borrow().is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn unnamed_matches_require_intact_identifiers_and_nearby_words() -> Result<()> {
+        use crate::host::fixture::Fake;
+        let db = Store::temp();
+        fixture_page(
+            &db,
+            "fixture-old",
+            "Settings",
+            &format!(
+                "A sample.toml.example profile selects colors. Quayshell {} snapshot.",
+                "filler ".repeat(48)
+            ),
+        )?;
+        fixture_page(
+            &db,
+            "fixture-new",
+            "Recipes",
+            "A sample.toml profile selects colors. Quayshell snapshot.",
+        )?;
+        for q in ["sample.toml profile selects colors", "quayshell snapshot"] {
+            let rows = model_context(&Fake::default(), &db, &Policy::default(), q)?;
+            assert_eq!(
+                rows.iter().map(|d| d.tool.as_str()).collect::<Vec<_>>(),
+                ["fixture-new"]
+            );
+        }
+        // Operator searches retain their broader FTS results.
+        assert_eq!(db.search("quayshell snapshot", None, None)?.len(), 2);
         Ok(())
     }
 
@@ -863,14 +1128,20 @@ mod tests {
             "Which option prints process IDs in sciflux?",
         ] {
             let terms = relevance::terms(question);
-            let selected = select_tool(&db, question, &terms, |name| name == "sciflux")?;
+            let selected = select_tool(&db, question, &terms, Lookup::Context, |name| {
+                name == "sciflux"
+            })?;
             assert_eq!(selected.as_deref(), Some("sciflux"), "{question}");
         }
         // An ordinary statement must not cause an automatic filesystem probe.
         let question = "Sciflux crashed.";
-        let selected = select_tool(&db, question, &relevance::terms(question), |_| {
-            panic!("unexpected probe")
-        })?;
+        let selected = select_tool(
+            &db,
+            question,
+            &relevance::terms(question),
+            Lookup::Context,
+            |_| panic!("unexpected probe"),
+        )?;
         assert!(selected.is_none());
         Ok(())
     }

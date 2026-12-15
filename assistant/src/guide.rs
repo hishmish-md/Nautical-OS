@@ -19,12 +19,25 @@ struct Topic {
     title: String,
     source: String,
     body: String,
-    #[serde(skip_serializing)]
+    #[serde(rename(serialize = "keywords"), serialize_with = "search_terms")]
     groups: Vec<Vec<String>>,
     #[serde(skip_serializing)]
     avoid: Vec<String>,
     #[serde(skip_serializing)]
     example: String,
+}
+
+// Only the searchable words cross the UI boundary. Group conjunctions and
+// exclusions stay in the backend, where all clients use the same matcher.
+fn search_terms<S>(groups: &[Vec<String>], serializer: S) -> Result<S::Ok, S::Error>
+where
+    S: serde::Serializer,
+{
+    groups
+        .iter()
+        .flatten()
+        .collect::<BTreeSet<_>>()
+        .serialize(serializer)
 }
 
 fn catalog() -> Result<Vec<Topic>> {
@@ -36,6 +49,7 @@ fn catalog() -> Result<Vec<Topic>> {
         include_str!("../guides/nautical.toml"),
         include_str!("../guides/workstation.toml"),
         include_str!("../guides/shell.toml"),
+        include_str!("../guides/foundations.toml"),
     ] {
         for topic in toml::from_str::<Catalog>(part)?.topic {
             ensure!(
@@ -48,12 +62,13 @@ fn catalog() -> Result<Vec<Topic>> {
                     && ids.insert(topic.id.clone())
                     && (2..=5).contains(&topic.groups.len())
                     && topic.groups.iter().all(|group| !group.is_empty())
+                    && topic.groups.iter().flatten().count() <= 128
                     && topic
                         .groups
                         .iter()
                         .flatten()
                         .chain(&topic.avoid)
-                        .all(|term| !words(term).trim().is_empty())
+                        .all(|term| term.len() <= 200 && !words(term).trim().is_empty())
                     && !topic.example.is_empty()
                     && [&topic.title, &topic.source]
                         .into_iter()
@@ -198,7 +213,9 @@ mod tests {
             let (_, data) = browse(Some(&card.id))?;
             let row = &data["topics"][0];
             assert_eq!(row["id"], card.id);
-            assert_eq!(row.as_object().unwrap().len(), 4);
+            assert_eq!(row.as_object().unwrap().len(), 5);
+            assert!(row["keywords"].as_array().is_some_and(|a| !a.is_empty()));
+            assert!(row.get("avoid").is_none() && row.get("groups").is_none());
             let q = &card.example;
             assert!(
                 crate::relevance::instructional(&q.to_ascii_lowercase()),

@@ -3,10 +3,13 @@ use serde_json::Value;
 use std::collections::HashSet;
 
 pub(super) struct Topic {
+    pub id: String,
     pub title: String,
     pub source: String,
     pub body: String,
-    search: String,
+    names: String,
+    keywords: String,
+    details: String,
 }
 
 // Keep labels single-line, and reject hidden terminal controls or directional
@@ -53,25 +56,83 @@ pub(super) fn parse(data: &Value) -> Option<Vec<Topic>> {
         let title = field(&row["title"], 200, false)?;
         let source = field(&row["source"], 200, false)?;
         let body = field(&row["body"], 1500, true)?.trim_end_matches('\n');
+        // Earlier schema 1 builds have no keyword field.
+        let mut keywords = String::new();
+        if let Some(terms) = row.get("keywords") {
+            let terms = terms.as_array()?;
+            if terms.len() > 128 {
+                return None;
+            }
+            for term in terms {
+                keywords.push_str(field(term, 200, false)?);
+                keywords.push('\n');
+            }
+            keywords.make_ascii_lowercase();
+        }
         topics.push(Topic {
+            id: id.to_owned(),
             title: title.to_owned(),
             source: source.to_owned(),
             body: body.to_owned(),
-            search: format!("{id}\n{title}\n{source}\n{body}").to_ascii_lowercase(),
+            names: format!("{id}\n{title}").to_ascii_lowercase(),
+            keywords,
+            details: format!("{source}\n{body}").to_ascii_lowercase(),
         });
     }
     Some(topics)
 }
 
+fn contains(text: &str, word: &str, prefix: bool) -> bool {
+    if !word.bytes().all(|b| b.is_ascii_alphanumeric()) {
+        // Keep IDs, paths and command options literal.
+        return text.contains(word);
+    }
+    text.split(|c: char| !c.is_ascii_alphanumeric())
+        .any(|token| token == word || (prefix && token.starts_with(word)))
+}
+
 pub(super) fn matches(topics: &[Topic], query: &str) -> Vec<usize> {
-    let query = query.to_ascii_lowercase();
-    let words: Vec<_> = query.split_whitespace().collect();
-    topics
+    let query = query.trim().to_ascii_lowercase();
+    if query.is_empty() {
+        return (0..topics.len()).collect();
+    }
+    let words: Vec<_> = query
+        .split_whitespace()
+        .map(|word| {
+            let trimmed = word.trim_end_matches(['?', '!', ',', '.']);
+            if !trimmed.is_empty() && trimmed.bytes().all(|b| b.is_ascii_alphanumeric()) {
+                trimmed
+            } else {
+                word
+            }
+        })
+        .collect();
+    let mut hits: Vec<_> = topics
         .iter()
         .enumerate()
-        .filter(|(_, topic)| words.iter().all(|word| topic.search.contains(word)))
-        .map(|(index, _)| index)
-        .collect()
+        .filter_map(|(index, topic)| {
+            if topic.id == query {
+                return Some((0, index));
+            }
+            let mut rank = 1;
+            for word in &words {
+                if contains(&topic.names, word, true) {
+                    continue;
+                }
+                if contains(&topic.keywords, word, true) {
+                    rank += 1;
+                } else if contains(&topic.details, word, false) {
+                    rank += 4;
+                } else {
+                    return None;
+                }
+            }
+            Some((rank, index))
+        })
+        .collect();
+    // Break ties by the original catalog order.
+    hits.sort_unstable();
+    hits.into_iter().map(|(_, index)| index).collect()
 }
 
 // The guide's optional sh example must be a complete block on its own lines.
@@ -119,6 +180,50 @@ mod tests {
         assert!(matches(&topics, ".*").is_empty());
         assert_eq!(matches(&topics, "<df> &"), [1]);
         assert!(matches(&topics, "available service").is_empty());
+    }
+
+    #[test]
+    fn synonyms_mix_with_names_and_exact_body_words() {
+        let mut data = guide();
+        data["topics"][0]["keywords"] = json!(["daemon", "service health"]);
+        let topics = parse(&data).unwrap();
+        assert_eq!(matches(&topics, "DAEM   active?"), [0]);
+        assert_eq!(matches(&topics, "unit HEALTH"), [0]);
+        assert_eq!(matches(&topics, "systemctl is-active"), [0]);
+        assert!(matches(&topics, "ctive").is_empty());
+        assert!(matches(&topics, "daemon space").is_empty());
+        assert_eq!(matches(&topics, "disk usag"), [1]);
+    }
+
+    #[test]
+    fn ids_and_titles_precede_incidental_mentions() {
+        let mut data = guide();
+        data["topics"][0]["body"] = json!("See storage for disk usage.");
+        data["topics"][0]["keywords"] = json!(["disk"]);
+        data["topics"][1]["keywords"] = json!([]);
+        let topics = parse(&data).unwrap();
+        assert_eq!(matches(&topics, "storage"), [1, 0]);
+        assert_eq!(matches(&topics, "disk"), [1, 0]);
+        assert_eq!(matches(&topics, "usage"), [1, 0]);
+        assert_eq!(matches(&topics, ""), [0, 1]);
+        assert_eq!(topics[1].id, "storage");
+    }
+
+    #[test]
+    fn keywords_are_optional_bounded_single_line_data() {
+        assert!(parse(&guide()).is_some());
+        for terms in [
+            Value::Null,
+            json!("service"),
+            json!(["bad\nterm"]),
+            json!(["bad\u{202e}term"]),
+            json!(["x".repeat(201)]),
+            json!(vec!["x"; 129]),
+        ] {
+            let mut data = guide();
+            data["topics"][0]["keywords"] = terms;
+            assert!(parse(&data).is_none());
+        }
     }
 
     #[test]

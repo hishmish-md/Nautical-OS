@@ -792,6 +792,34 @@ fn educational_examples_need_no_model_or_host_and_honor_preferences() -> Result<
         assert_eq!(data["applied"], false);
         assert!(data["preview"].is_null());
     }
+    for (q, expected, phrase) in [
+        (
+            "How is a systemd timer different from a service? Explain it in two sentences.",
+            "systemd-timers",
+            "timer is a unit",
+        ),
+        (
+            "Why would a developer keep a separate Cargo.lock in version control?",
+            "cargo-lockfile",
+            "Committing",
+        ),
+        (
+            "What is the difference between a snapshot and a backup?",
+            "nautical-backup",
+            "independent backup",
+        ),
+        (
+            "How does a hard link differ from a symbolic link? Explain in two sentences.",
+            "shell-links",
+            "same inode",
+        ),
+    ] {
+        let (text, data) = ctx.ask(&script, "", &query(q))?;
+        assert_eq!(data["guide_id"], expected, "{q}");
+        assert!(text.contains(phrase), "{text}");
+        assert_eq!(data["applied"], false);
+        assert!(data["preview"].is_null());
+    }
     assert!(script.requests.borrow().is_empty());
     assert!(host.calls.borrow().is_empty());
     for p in [
@@ -847,6 +875,44 @@ fn pending_codes_never_reach_chat_or_notes_and_are_not_consumed() -> Result<()> 
     assert_eq!(model.requests.borrow().len(), 1);
     assert!(!serde_json::to_string(&model.requests.borrow()[0])?.contains(&code));
     assert!(db.contains_pending_code(&code)?);
+    Ok(())
+}
+
+#[test]
+fn standalone_questions_drop_unrelated_turns_but_followups_retain_them() -> Result<()> {
+    let db = Store::temp();
+    let host = Fake::default();
+    let prefs = Prefs::default();
+    let policy = Policy::default();
+    let ctx = guard(&db, &host, &prefs, &policy);
+    for (text, should_keep) in [
+        (
+            "What is a useful naming convention for a Rust workspace?",
+            false,
+        ),
+        ("What about that example?", true),
+        (
+            "What role do process groups play in structured job control?",
+            true,
+        ),
+        ("Can you elaborate?", true),
+    ] {
+        let mut q = query(text);
+        q.history = vec![
+            Message {
+                role: "user".into(),
+                content: "What is a Linux process group? Give a short example.".into(),
+            },
+            Message {
+                role: "assistant".into(),
+                content: "An example of a process group is earliergroup.".into(),
+            },
+        ];
+        let script = Script::new(&[answer(), answer()]);
+        ctx.ask(&script, "", &q)?;
+        let sent = serde_json::to_string(&*script.requests.borrow())?;
+        assert_eq!(sent.contains("earliergroup"), should_keep, "{text}");
+    }
     Ok(())
 }
 

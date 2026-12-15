@@ -35,7 +35,7 @@ The main application ID is `org.nautical.Assistant`. Hyprland places the sidebar
 
 ## Quick reference
 
-Expand **Documentation → Quick reference** for short, built-in Linux topics. Type a few words to filter titles, source names and explanations. Select a topic from the menu or use the arrows to move through matches. **Clear** restores the full list. The manual search above it works independently.
+In **Documentation → Quick reference**, type a few words or choose **Browse**. Search by title, topic ID, keyword, source or explanation. Select a topic from the menu or use the arrows to move between matches. **Clear** restores the list. The manual search below works independently. You can also open the reference directly from Ask.
 
 The first expansion reads `nautical --json guide` once. Filtering and browsing stay in memory. Examples are selectable text. No command runs from an example, no model is started, and no guide search is sent over the network or added to history. If the guide is unavailable, check for a compatible Nautical assistant package.
 
