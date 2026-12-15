@@ -88,6 +88,22 @@ class OwnerFolder(unittest.TestCase):
         self.assertEqual(result, 0 if success else 1, out.getvalue())
         return out.getvalue()
 
+    def test_empty_launch_target(self):
+        for name in ("Verify Release.cmd", "Nautical Tour.html"):
+            self.put(name, b"")
+            self.assertIn("empty", self.invoke("create", success=False))
+            self.put(name)
+
+    def test_detached_source_signature_is_bound_to_one_archive(self):
+        wrong = self.put("Source/Nautical-source-1234567.tar.sig")
+        self.assertIn("matching archive", self.invoke("create", success=False))
+        wrong.unlink()
+        right = self.put("Source/Nautical-source-abcdef0.tar.sig", b"")
+        self.assertIn("matching archive", self.invoke("create", success=False))
+        self.put("Source/Nautical-source-abcdef0.tar.sig")
+        self.invoke("create")
+        self.assertIn(right.name, self.manifest.read_text(encoding="ascii"))
+
     def prepare(self):
         self.invoke("create")
         self.approved[owner.CONTENTS] = self.manifest.read_bytes()
@@ -222,11 +238,28 @@ class OwnerFolder(unittest.TestCase):
         self.put(gpu + ".sig", b"changed")
         self.invoke("verify", "--quick", success=False)
 
+    def test_launch_menu_and_icon_are_authenticated(self):
+        menu = "Details/Workspace/Launcher.py"
+        icon = "Details/Workspace/Nautical.ico"
+        self.put(menu)
+        self.invoke("create", success=False)
+        self.put(menu + ".sig")
+        self.put(icon)
+        self.invoke("create", success=False)
+        self.put(icon + ".sig")
+        self.prepare()
+        self.invoke("verify", "--quick")
+        for name in (menu, menu + ".sig", icon, icon + ".sig"):
+            self.assertIn(name, self.events)
+        self.put(menu, b"changed")
+        self.invoke("verify", "--quick", success=False)
+
     def test_workspace_exception_requires_the_exact_path_and_pair(self):
         orphan = self.put("Details/Workspace/Practice Nautical.cmd.sig")
         self.invoke("create", success=False)
         orphan.unlink()
         for name in ("Details/Practice Nautical.cmd", "Details/Workspace/Another.cmd",
+                     "Details/Workspace/LAUNCHER.py", "Details/Workspace/Other.ico",
                      "Details/GPU Console.cmd", "Details/Workspace/GPU Console.CMD",
                      "Details/Workspace/GPU Console Copy.cmd", "Details/Workspace/GPU Console.cmd.cmd",
                      "Details/Workspace/Practice Nautical.CMD", "Details/Workspace/Other/Practice Nautical.cmd"):

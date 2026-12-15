@@ -74,7 +74,7 @@ def preview_lock():
         try:
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError as exc:
-            raise Refused("Close the open Nautical preview or practice VM first.") from exc
+            raise Refused("Close the open Nautical VM or GPU console first.") from exc
         if not os.path.samestat(item, checked(path)):
             raise Refused("The preview lock changed.")
         yield fd

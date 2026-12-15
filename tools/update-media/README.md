@@ -9,7 +9,7 @@ Use the signed Desktop or Complete ISO for a fresh installation. For an existing
 In a terminal on the installed system, start in the directory holding the update ISO, its checksum and its detached signature. Substitute the file name of your update. Check the full signer fingerprint in the output.
 
 ```bash
-file=nautical-0.1.0-13-update-x86_64.iso
+file=nautical-0.1.0-14-update-x86_64.iso
 gpgv --status-fd 1 --keyring /usr/share/pacman/keyrings/nautical.gpg --weak-digest SHA1 -- "$file.sig" "$file" &&
     sha256sum --strict --check -- "$file.sha256"
 ```
@@ -36,7 +36,7 @@ Use a dedicated Arch builder with Python 3.14 or later, `gpgv` and `xorriso`. Fi
 ```bash
 python -ISB tools/update-media/nautical-update-media \
   --work /var/tmp/nautical-build \
-  --output /var/tmp/nautical-0.1.0-13-update-x86_64.iso \
+  --output /var/tmp/nautical-0.1.0-14-update-x86_64.iso \
   --fingerprint "$FINGERPRINT"
 ```
 

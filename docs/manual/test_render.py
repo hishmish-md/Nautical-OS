@@ -22,7 +22,7 @@ def _make_synthetic_details(
     overrides: dict[str, str] | None = None,
     images: tuple[str, ...] = ("sample-shot.png",),
 ) -> Path:
-    """Create a synthetic Details/ directory with all 20 explicit Markdown files."""
+    """Create a synthetic Details/ directory with the full set of Markdown files."""
     details = tmp_path / "Details"
     overrides = overrides or {}
 
@@ -62,7 +62,7 @@ class ManualTests(unittest.TestCase):
             {p.relative_to(dest).as_posix() for p in dest.rglob("*") if p.is_file()},
             set(collect.FILES.values()),
         )
-        self.assertEqual(len(render.load_and_render_chapters(dest)), 20)
+        self.assertEqual(len(render.load_and_render_chapters(dest)), 23)
         gpu_guide = (dest / "Workspace/GPU Guide.md").read_text(encoding="utf8")
         self.assertIn("](../Guides/Console%20build.md)", gpu_guide)
         self.assertNotIn("%5C", gpu_guide)
@@ -80,7 +80,7 @@ class ManualTests(unittest.TestCase):
 
         chapters = render.load_and_render_chapters(details)
 
-        assert len(chapters) == 20
+        assert len(chapters) == 23
         assert [c.spec.rel_path for c in chapters] == [s.rel_path for s in render.CHAPTER_MANIFEST]
 
         doc = render.render_html(chapters)

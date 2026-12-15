@@ -6,9 +6,9 @@ base="$(cd "$(dirname "$0")" && pwd -P)"
 cd "$base"
 [[ $EUID != 0 ]] || { echo 'Use the unprivileged VM account.' >&2; exit 1; }
 [[ -r /dev/kvm && -w /dev/kvm ]] || { echo 'KVM is unavailable in this VM account.' >&2; exit 1; }
-[[ -n ${DISPLAY:-} || -n ${WAYLAND_DISPLAY:-} ]] || { echo 'Open this in a graphical desktop or WSLg.' >&2; exit 1; }
+[[ -n ${DISPLAY:-} ]] || { echo 'Open this in a graphical desktop or WSLg with X11 support.' >&2; exit 1; }
 exec 9>"$base/preview.lock"
-flock -n 9 || { echo 'A Nautical preview is already open. Close it before starting another.' >&2; exit 1; }
+flock -n 9 || { echo 'Close the open Nautical VM or GPU console first.' >&2; exit 1; }
 
 # All virtual disk and firmware writes go to temporary overlays.
 export TMPDIR="$base/tmp"

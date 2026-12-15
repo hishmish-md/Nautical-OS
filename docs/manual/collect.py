@@ -18,6 +18,8 @@ GUIDES = {
     "docs/try.md": "First steps",
     "docs/hardware.md": "Hardware",
     "docs/assistant-use.md": "Assistant owner guide",
+    "docs/assistant-examples.md": "Assistant exercises",
+    "tools/update-media/README.md": "Update image",
     "docs/build.md": "Build",
     "installer/README.md": "Installer",
     "installer/diagnostics/README.md": "Installer diagnostics",
@@ -50,12 +52,13 @@ GUIDES = {
     "training/review/README.md": "Training review",
 }
 WORKSPACE = {
+    "tools/launcher/README.md": "Launch Guide",
     "qa/gpu-preview/README.md": "GPU Guide",
     "qa/practice/README.md": "Practice Guide",
 }
 IMAGES = (
     "grub", "host", "light-checks", "live", "occupied", "projects",
-    "quick-chat", "quick-reference", "timers", "topic-search", "welcome",
+    "quick-chat", "quick-reference", "timers", "topic-search", "welcome", "windows-launch",
 )
 FILES = {
     **{src: f"Guides/{title}.md" for src, title in GUIDES.items()},

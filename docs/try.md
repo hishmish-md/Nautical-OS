@@ -4,15 +4,18 @@ Nautical boots on x86-64 UEFI. Start with a virtual machine. The project helper 
 
 ## On the prepared Windows PC
 
-Use the verified private release folder in File Explorer. These launchers need the prepared builder PC. Close one session before starting another.
+In File Explorer, open **Launch Nautical** beside the verified private release folder. The [launch menu](../tools/launcher/README.md) provides all four modes. The individual files below work directly on the prepared PC. Close one session before starting another.
 
 | Goal | Launcher | What persists |
 | --- | --- | --- |
 | Try the installed desktop | **Try Nautical.cmd** | Sign in with the account shown in the launch window. Changes disappear on exit. |
 | Walk through a fresh install | **Open Installer.cmd** | The Complete ISO gets a temporary 128 GiB disk. Closing or rebooting discards the installation. |
 | Keep desktop work | **Details/Workspace/Practice Nautical.cmd** | Check the displayed free space requirement in WSL and Windows. Confirm creation of a separate installed copy. Use the initial account in **VM login.txt**. |
+| Run Light or Full locally | **Details/Workspace/GPU Console.cmd** | A temporary NVIDIA session in WSL. Use `/quit` to release the GPU. |
 
 The practice copy starts from the prepared desktop. To boot your own fresh installation afterward, follow the Linux workflow below. Keep test credentials private. Use **Power Off** in the guest and wait for the window to close before launching another session.
+
+The prepared installer may display **UEFI (Secure Boot unknown)** in its virtual firmware. This message means the live system could not read the setting. If a physical trial reports an unknown state, check firmware independently before continuing. Review the [hardware precautions](hardware.md).
 
 ## Verify the media
 

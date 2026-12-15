@@ -1,6 +1,6 @@
 # Nautical owner manual
 
-A portable English manual for the private release folder. The first chapter covers install choices, image hashes, measured results and limits. Its 20 chapters include setup, daily use, model import, recovery and training. Search, reading history, the light and dark themes, and printing work offline. A reader only needs a browser. Keep the adjacent `Guides/Images` folder for the screenshots.
+A portable English manual for the private release folder. The first chapter covers install choices, image hashes, measured results and limits. Its 23 chapters include setup, daily use, model import, recovery and training. Search, reading history, the light and dark themes, and printing work offline. A reader only needs a browser. Keep the adjacent `Guides/Images` folder for the screenshots.
 
 ## Build from a clean checkout
 

@@ -19,7 +19,7 @@ Start with a [disposable x86-64 UEFI guest](../docs/try.md) and an empty virtual
 
 The selection is recorded in `/etc/nautical/model-profile`. Start the selected runtime from the assistant after signing in. No model server starts during installation or login.
 
-The keyboard choice is separate from regional formats. When Calamares pairs a non-Latin layout with US, both graphical sessions keep the pair and the group switch. Use your chosen layout shortcut (usually Alt + Shift) to switch back to US for a Latin password at login or screen unlock.
+The keyboard choice is separate from regional formats. When Calamares pairs a non-Latin layout with US, both graphical sessions keep the pair and the group switch. Use your configured shortcut (usually Alt + Shift) to return to US before entering passwords. For paired layouts, early disk unlock and the text console always use US input. Test the US keys with ordinary text and use passwords and a long disk passphrase you can type with those keys. Never enter a passphrase in the keyboard test field.
 
 ## Disk and boot boundaries
 

@@ -411,8 +411,8 @@ def render_html(
     desktop_bytes_fmt = f"{desktop['bytes']:,} bytes"
     complete_bytes_fmt = f"{complete['bytes']:,} bytes"
 
-    verify_py_desktop = f"python verify_media.py --fingerprint {fingerprint} {desktop['filename']}"
-    verify_py_complete = f"python verify_media.py --fingerprint {fingerprint} {complete['filename']}"
+    verify_py_desktop = f"python -ISB ../Nautical/tools/verify_media.py --fingerprint {fingerprint} {desktop['filename']}"
+    verify_py_complete = f"python -ISB ../Nautical/tools/verify_media.py --fingerprint {fingerprint} {complete['filename']}"
 
     linux_gpg_block = (
         f"iso={desktop['filename']}\n"
@@ -424,8 +424,9 @@ def render_html(
     )
 
     win_ps_block = (
-        "# Use the trusted verification helper and compare the full signing fingerprint.\n"
-        f"python -IB .\\verify_media.py --fingerprint {fingerprint} .\\{desktop['filename']} .\\{complete['filename']}"
+        "# Adjust this path to your independently trusted repository checkout.\n"
+        "$checker = Join-Path $HOME 'Nautical\\tools\\verify_media.py'\n"
+        f"python -ISB $checker --fingerprint {fingerprint} .\\{desktop['filename']} .\\{complete['filename']}"
     )
 
     gallery_html = ""
@@ -462,12 +463,12 @@ def render_html(
     if companions:
         horizon_lead_html = (
             "An Arch-based x86-64 UEFI desktop for daily work, software development, and optional local AI. "
-            "For the quickest start on this prepared Windows PC, open <strong>Try Nautical.cmd</strong> "
-            "in File Explorer and sign in with the account shown in its launch window."
+            "On this prepared Windows PC, open <strong>Launch Nautical</strong> beside the release "
+            "folder or run <strong>Try Nautical.cmd</strong> inside it."
         )
         overview_step1_html = (
-            "Run <code>Verify Release.cmd</code> in File Explorer to check the signed folder and both images "
-            "on this PC, or verify against the 40-character signing fingerprint from a trusted source."
+            "Compare the full signing fingerprint with a trusted record. On this prepared PC, "
+            "a trusted copy of <code>Verify Release.cmd</code> checks the signed folder and both images."
         )
         overview_step2_html = (
             "Open <code>Try Nautical.cmd</code> in File Explorer for the quickest disposable preview using "
@@ -483,8 +484,10 @@ def render_html(
             '<code>VM login.txt</code> is excluded from this check so private login details are never hashed or read.'
             '</p>'
             '<p class="muted">'
-            'If the release folder might have been changed, verify from a trusted source outside the folder '
-            'using the independent signing fingerprint and the signature commands below.'
+            'If you suspect changes, close this page and avoid opening any packaged launcher. '
+            'Use a trusted copy of the repository and follow <code>tools/owner/README.md</code> '
+            'to verify the entire folder with an independently obtained fingerprint. '
+            'The ISO commands below cover only the two images.'
             '</p>'
             '</div>'
         )
@@ -494,8 +497,9 @@ def render_html(
             '<div>'
             '<strong>Prepared Windows launchers (open in File Explorer only, never from this browser)</strong> '
             'For the quickest start, open <code>Try Nautical.cmd</code> in File Explorer and sign in with the '
-            'account shown in its launch window. All four prepared launchers are local to this builder PC and '
-            'are not portable. Close any open Nautical VM or GPU console before starting another.'
+            'account shown in its launch window. These launchers are not portable. Keep the folder on this PC, '
+            'outside cloud sync folders and links. '
+            'Close any open Nautical VM or GPU console before starting another.'
             '</div>'
             '</div>'
         )
@@ -513,7 +517,8 @@ def render_html(
             '</div>'
             '<p>'
             'Asks before making a separate persistent clone of the preview desktop so guest files, settings, '
-            'and installed software stay across sessions.'
+            'and installed software stay across sessions. The disk lives inside NauticalBuilder in WSL. '
+            'Forcing the window closed can damage that copy.'
             '</p>'
             '<ul class="clean-list muted">'
             '<li>Check the minimum free space the launcher prints. Allow that much on both the Windows drive and WSL, plus room for your changes.</li>'
@@ -1838,7 +1843,8 @@ dialog.lightbox::backdrop {{
     <div class="card">
       <h3>Verify with local <code>verify_media.py</code></h3>
       <p class="muted">
-        Runs on Windows or Linux with Python 3 and <code>gpgv</code> (GnuPG or Git for Windows bundled <code>gpgv.exe</code>).
+        Run from the ISO folder. Replace <code>../Nautical/tools</code> with your independently trusted checkout’s tools directory.
+        Use Windows or Linux with Python 3.11 or later and <code>gpgv</code> (GnuPG or Git for Windows bundled <code>gpgv.exe</code>).
         Performs a single disk read with no key import and no network access. Expects the ISO alongside its
         <code>.sig</code>, <code>.sha256</code>, and binary keyring <code>nautical.gpg</code> (or pass <code>--keyring</code>).
       </p>
@@ -1865,10 +1871,10 @@ dialog.lightbox::backdrop {{
   <section id="try" class="section-page" aria-labelledby="try-heading">
     <div class="section-head">
       <div>
-        <h2 id="try-heading" class="section-title">{_icon("monitor", 20)} Read-Only VM Trial</h2>
+        <h2 id="try-heading" class="section-title">{_icon("monitor", 20)} {"Virtual desktops and local GPU" if companions else "Temporary VM trials"}</h2>
         <p class="section-sub">
-          The safest way to evaluate Nautical is inside an isolated offline virtual machine.
-          No host OS settings, partitions, or firmware entries are modified.
+          Try Nautical and Open Installer use temporary offline virtual machines.
+          Their virtual disks reset when you shut down or reboot.
         </p>
       </div>
     </div>

@@ -2,7 +2,7 @@
 
 An Arch-based desktop for daily work, software development and running local services. A white daytime theme and a darker nautical twilight theme carry through login, the desktop and the assistant. Use Hyprland on supported graphics or choose Openbox at login.
 
-[Preview 12 and results](docs/release.md) · [Install in a VM](docs/try.md) · [Build the images](docs/build.md) · [Installer](installer/README.md) · [Model management](runtime/docs/CLI.md) · [Recovery](installer/rescue/README.md)
+[Preview 14 and results](docs/release.md) · [Install in a VM](docs/try.md) · [Build the images](docs/build.md) · [Installer](installer/README.md) · [Model management](runtime/docs/CLI.md) · [Recovery](installer/rescue/README.md)
 
 ![The Nautical welcome page on Hyprland in an installed UEFI guest](docs/images/welcome.png)
 
@@ -37,9 +37,11 @@ Both carry an independent live system, the installed desktop image, a signed loc
 
 Screenshots show working development builds in QEMU. Open **Nautical Handbook** for instructions that stay available offline.
 
-For the prepared Windows folder, open **Start Here.html**. Use **Try Nautical.cmd** to visit the disposable desktop. Open **Details/Owner manual.html** for 20 chapters on setup, model management, recovery and training. **Details/Quick reference.html** searches 87 Linux topics, and **Details/Desk card.pdf** fits the main shortcuts on one sheet. The [owner guide](docs/assistant-use.md) explains local checks and the exact actions that need a human decision.
+On the prepared Windows PC, open **Launch Nautical** beside the Release folder and choose **Start preview**. You can also run **Try Nautical.cmd** directly. Use **Start Here.html** for an offline tour or **Details/Owner manual.html** for 23 chapters on setup, model management, recovery and training. **Details/Quick reference.html** searches 87 Linux topics, and **Details/Desk card.pdf** fits the main shortcuts on one sheet. The [owner guide](docs/assistant-use.md) explains local checks and the exact actions that need a human decision.
 
 ## Start without inference
+
+Try the [five assistant exercises](docs/assistant-examples.md). The first two work without a model. Each proposed change needs a separate review.
 
 In **Documentation → Quick reference**, search “timer”, “hard link” or “Cargo.lock”. For details about a particular installed version, use the separate manual finder. The full window, sidebar and floating chat share a Rust backend.
 
@@ -65,6 +67,7 @@ Use **Diagnostics → Local security** to check selected packages, the pacman da
 
 ## Customize and evaluate locally
 
+- For an existing matching installation, [prepare a small signed update image](tools/update-media/README.md) with only the Nautical packages.
 - Rebuild the [owner manual](docs/manual/README.md) or [offline reference](docs/reference/README.md) from the tracked documentation.
 - [Plan a build](tools/profiles/README.md) to compare package requests and optional components before changing the catalog.
 - [Explore the package inventory](tools/inventory/README.md) generated from the target image. Browse installed versions, direct dependencies and license labels.

@@ -1,6 +1,6 @@
 # Update Nautical packages from a release ISO
 
-Use this on an installed Nautical system with a later Desktop or Complete ISO already mounted read-only. Choose the same installation profile. Keep a current backup and close other package managers. The command never mounts or formats anything.
+Use this on an installed Nautical system with a later Desktop, Complete or [compact update image](../../tools/update-media/README.md) already verified and mounted read-only. Choose the same installation profile. Keep a current backup and close other package managers. The command never mounts or formats anything.
 
 ## Operator steps
 

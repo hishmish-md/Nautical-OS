@@ -173,7 +173,7 @@ class RenderOutputTests(unittest.TestCase):
                 self.assertIn(img["sha256"], doc)
                 self.assertIn(f"{img['bytes']:,} bytes", doc)
                 self.assertIn(
-                    f"python verify_media.py --fingerprint {release['fingerprint']} {img['filename']}",
+                    f"python -ISB ../Nautical/tools/verify_media.py --fingerprint {release['fingerprint']} {img['filename']}",
                     doc,
                 )
 

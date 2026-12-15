@@ -31,9 +31,10 @@ Work in a fully downloaded, private local directory. Keep it unchanged during ea
 - Include matching original Desktop and Complete ISO names, each with `.sig` and `.sha256` siblings. Include `nautical.gpg`, `nautical-builder.asc`, `signing-fingerprint.txt`, `Try Nautical.cmd` and `Open Installer.cmd`.
 - Include `Start Here.html`, `verified.json`, `verify_media.py` and `verify_contents.py`, each with its detached `.sig`.
 - Optional extras are `Nautical Tour.html`, `Build Results.html`, `Verify Release.cmd` and `Read Me.txt`. Named helpers can also have `.sig` siblings.
-- Optional source consists of `Source/Revision.txt` together with `Source/Nautical-source-abcdef0.tar`, replacing `abcdef0` with seven lowercase hexadecimal revision digits.
+- Optional source consists of `Source/Revision.txt` together with `Source/Nautical-source-abcdef0.tar`, replacing `abcdef0` with seven lowercase hexadecimal revision digits. An optional detached signature uses the identical archive name plus `.sig`.
 - Optional `Details/` accepts public TXT, MD, PDF, JSON, HTML, CSV, ASC, SIG, SHA256, PY, TOML, PNG, patch, diff and license files. Use simple ASCII names, up to four subdirectory levels inside Details, 96 characters per component and 225 per relative path. Keep the release within 2,048 listed files.
 - The optional `Details/Workspace/Practice Guide.md` may stand alone. Only `Details/Workspace/Practice Nautical.cmd` and `Details/Workspace/GPU Console.cmd` are allowed as command files under Details. Include either, both or neither. Each launcher requires its own nonempty detached signature beside it (`Practice Nautical.cmd.sig` or `GPU Console.cmd.sig`). Full and quick checks hash each included launcher and signature against the signed manifest.
+- An optional [Windows launch menu](../launcher/README.md) uses `Details/Workspace/Launcher.py` and `Details/Workspace/Nautical.ico`. Both require detached signatures when present. Use the current companion verifier for deliveries with this icon. A local Windows shortcut outside the delivery remains separate. Check its target before use.
 
 ```sh
 python -ISB tools/owner/verify_contents.py create --folder "Nautical Release"
@@ -47,10 +48,20 @@ python -ISB tools/owner/verify_contents.py create --folder "Nautical Release" --
 
 Creation writes a new `Contents.json` and refuses to replace an existing manifest or signature. Schema 1 uses sorted forward-slash paths, byte counts, lowercase SHA-256, ASCII JSON and a final line feed. It includes no timestamps or machine paths. Have the release signer produce `Contents.json.sig` over those exact bytes, then run full verification.
 
+## Prepare the Windows verification button
+
+On the trusted checkout, generate the optional command before signing the inventory. Copy the two verifier scripts byte for byte from the same checkout with LF line endings. Choose a matching Python installation under Program Files. The default uses Python 3.15.
+
+```powershell
+python -ISB tools/owner/render_windows.py --fingerprint TRUSTED_FINGERPRINT --output "Nautical Release\Verify Release.cmd"
+```
+
+The command checks the pinned scripts, the signed inventory and both full image signatures and checksums. It refuses an existing output path during generation. If you suspect tampering, use the independent procedure above.
+
 ## Synthetic tests
 
 ```sh
-python -ISB tools/owner/test_verify_contents.py
+python -ISB -m unittest discover -s tools/owner
 ```
 
 The fixtures use disposable files and simulated `gpgv` responses. Real release signatures and media need a separate end-to-end check.

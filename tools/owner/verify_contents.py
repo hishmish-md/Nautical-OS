@@ -18,7 +18,8 @@ SIGNED = {"verified.json", "Start Here.html", "verify_media.py", "verify_content
 BASE = SIGNED | {KEY, "nautical-builder.asc", "signing-fingerprint.txt",
                  "Try Nautical.cmd", "Open Installer.cmd"}
 OPTIONAL = {"Nautical Tour.html", "Build Results.html", "Verify Release.cmd", "Read Me.txt"}
-LAUNCHERS = {"Details/Workspace/Practice Nautical.cmd", "Details/Workspace/GPU Console.cmd"}
+LAUNCHERS = {"Details/Workspace/Practice Nautical.cmd", "Details/Workspace/GPU Console.cmd",
+             "Details/Workspace/Launcher.py", "Details/Workspace/Nautical.ico"}
 ISO = re.compile(r"nautical-([0-9]+\.[0-9]+\.[0-9]+)-(desktop|complete)-x86_64\.iso")
 SHA = re.compile(r"[a-f0-9]{64}")
 TAR = re.compile(r"Source/Nautical-source-([0-9a-f]{7})\.tar")
@@ -140,23 +141,34 @@ def inventory(root, creating):
                     require(name in LAUNCHERS or DETAIL.fullmatch(leaf), "Unsupported Details file")
 
     visit(root, 0)
+    # A shortcut on Windows is outside this inventory. Require canonical
+    # names even if the local filesystem itself ignores case.
+    exact = {n.lower(): n for entry in LAUNCHERS for n in (entry, entry + ".sig")}
+    for name in files:
+        require(exact.get(name.lower(), name) == name, "Unexpected workspace file casing")
     for launcher in LAUNCHERS:
         pair = {launcher, launcher + ".sig"}
         if pair & files.keys():
             require(pair <= files.keys() and all(files[n][0] > 0 for n in pair),
-                    "Each workspace launcher requires its own detached signature")
+                    "Workspace launchers and their icon require detached signatures")
     images = {name for name in files if ISO.fullmatch(name)}
     require(len(images) == 2 and len({ISO.fullmatch(n)[1] for n in images}) == 1,
             "Expected one matching Desktop and Complete pair")
     required = BASE | {s + ".sig" for s in SIGNED} | {n + ext for n in images for ext in (".sig", ".sha256")}
     require(required <= files.keys(), "A required release file is missing")
-    require(all(files[name][0] > 0 for name in required | images), "An essential release file is empty")
+    require(all(files[name][0] > 0 for name in required | images | (OPTIONAL & files.keys())),
+            "A release file is empty")
     for name in files:
         if name.startswith("Details/") or name in required | images | OPTIONAL:
             continue
         if name.endswith(".sig") and name[:-4] in (BASE | OPTIONAL) & files.keys():
             continue
+        if name.endswith(".tar.sig") and TAR.fullmatch(name[:-4]):
+            require(name[:-4] in files and 0 < files[name][0] <= 1024,
+                    "Source signature needs its matching archive")
+            continue
         require(name == "Source/Revision.txt" or TAR.fullmatch(name), "Unexpected file in release folder")
+        require(files[name][0] > 0, "Source archive and revision must be nonempty")
     require(sum(bool(TAR.fullmatch(n)) for n in files) == int("Source/Revision.txt" in files),
             "Source archive and revision must be paired")
     return files, images

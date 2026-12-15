@@ -19,8 +19,9 @@ for tool in bwrap ip curl jq flock bsdtar gpgv python; do command -v "$tool" >/d
 keyring=$work/out/nautical.gpg
 verify() {
     [[ -f $1 && ! -L $1 && -f $1.sig && ! -L $1.sig ]]
-    gpgv --status-fd=1 --keyring "$keyring" "$1.sig" "$1" |
-        grep -F "[GNUPG:] VALIDSIG $key " >/dev/null
+    gpgv --status-fd=1 --keyring "$keyring" --weak-digest SHA1 -- "$1.sig" "$1" |
+        awk -v key="$key" '$1 == "[GNUPG:]" && $2 == "VALIDSIG" { n++; signer=$3 }
+                           END { exit !(n == 1 && signer == key) }'
 }
 verify "$work/out/verified.json"
 release=$(jq -er --arg key "$key" 'select(.fingerprint==$key) | "\(.version)-\(.pkgrel)"' "$work/out/verified.json")
