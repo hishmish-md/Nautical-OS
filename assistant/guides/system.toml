@@ -1,0 +1,201 @@
+[[topic]]
+id = "pacman-files"
+title = "List files installed by a package"
+source = "pacman(8)"
+groups = [["pacman", "arch package", "arch packages", "arch linux"], ["files", "file list", "paths", "contents"], ["list", "show", "print", "view", "see", "find", "display", "which files", "what files", "contents"]]
+avoid = ["owns", "owner", "ownership", "belongs", "missing", "modified", "verify", "archive", "uninstalled", "repository", "sync", "remove"]
+example = "How can I list the installed files of an Arch package with pacman?"
+body = '''
+Use `-Q` to query the local database and a lowercase `l` to list the paths recorded for an installed package. Replace `bash` with the package name. This lists recorded paths, so a deleted file can still appear.
+
+```sh
+pacman -Ql -- bash
+```'''
+
+[[topic]]
+id = "pacman-owner"
+title = "Find the package that owns a file"
+source = "pacman(8)"
+groups = [["pacman", "arch", "arch linux"], ["file", "path", "binary", "executable", "command"], ["owns", "owner", "ownership", "belongs", "provides", "provided by"]]
+avoid = ["permissions", "user", "group", "uninstalled", "repository", "repositories", "remote"]
+example = "How do I find which package owns a file using pacman?"
+body = '''
+Give `-Qo` an existing file path. Pacman looks up the installed package that recorded that path. For example, this asks which package supplied the Bash executable. A locally created file may have no package owner.
+
+```sh
+pacman -Qo -- /usr/bin/bash
+```'''
+
+[[topic]]
+id = "pacman-installed"
+title = "Check an installed package and its version"
+source = "pacman(8)"
+groups = [["pacman", "arch package", "arch linux"], ["installed", "version"], ["check", "query", "show", "tell", "see", "find", "print", "determine", "display"]]
+avoid = ["all", "files", "file", "database", "db", "sync", "repository", "available", "latest", "dependencies", "integrity", "owner", "owns", "package manager", "version of pacman", "pacman version", "modified", "changed", "verify", "signature", "corrupt", "when", "why"]
+example = "How can I check a package's installed version with pacman?"
+body = '''
+Query a package by name with `-Q`. An installed package returns its name and local version. If pacman reports that the package was not found, check the spelling and whether the executable and its package have different names.
+
+```sh
+pacman -Q -- bash
+```'''
+
+[[topic]]
+id = "pacman-database"
+title = "What the pacman package database contains"
+source = "pacman(8)"
+groups = [["pacman", "arch linux", "arch package"], ["database", "databases", "db"], ["what", "contain", "contains", "store", "stores", "records", "holds", "contents", "purpose", "information", "metadata"]]
+avoid = ["sync", "remote", "repository", "repositories", "difference", "compare", "refresh", "update", "repair", "location", "where", "lock", "path", "integrity"]
+example = "What does the pacman package database contain?"
+body = '''
+The local database records installed package names, versions, dependencies, installation reasons and file lists. Separate sync databases describe packages offered by repositories. Package archives live in a separate cache. To see the local metadata for Bash, use this query.
+
+```sh
+pacman -Qi -- bash
+```'''
+
+[[topic]]
+id = "pacman-local-sync"
+title = "Compare local and sync databases"
+source = "pacman(8)"
+groups = [["pacman", "arch linux", "arch package"], ["local", "installed"], ["sync", "repository", "repositories", "synchronization", "repo", "repos"], ["db", "database", "databases", "metadata", "records"]]
+avoid = ["refresh", "repair", "lock", "remove", "upgrade"]
+example = "What is the difference between pacman's local and sync databases?"
+body = '''
+The local database describes installed packages. Sync databases contain snapshots of repository metadata, which can be out of date. Compare the installed details from `pacman -Qi` with the repository entry below. This query uses the existing snapshot without refreshing it.
+
+```sh
+pacman -Si -- bash
+```'''
+
+[[topic]]
+id = "systemd-units"
+title = "What systemd manages as a unit"
+source = "systemd.unit(5)"
+groups = [["systemd"], ["unit", "units", "service", "services"], ["what is", "what are", "define", "concept", "explain", "mean"]]
+avoid = ["process", "processes", "pid", "timer", "timers", "status", "failed", "logs", "active", "running", "list", "journal", "boot"]
+example = "What is a systemd unit?"
+body = '''
+A unit is a named resource that systemd manages. The suffix describes its type. A `.service` unit describes how to run a program, a `.mount` unit represents a mounted filesystem and a `.timer` unit schedules another unit. Dependencies connect units and ordering rules control when they start.'''
+
+[[topic]]
+id = "systemd-service-process"
+title = "How a systemd service differs from a process"
+source = "systemd.service(5)"
+groups = [["systemd", "service unit", "service units"], ["service", "services", "unit", "units"], ["process", "processes", "pid", "pids"]]
+avoid = ["owner", "owns", "kill", "signal", "logs", "restart", "status", "pid of", "memory", "cpu", "which process", "find", "list", "show", "check", "stop", "trace"]
+example = "What is a systemd service and how is it different from a process?"
+body = '''
+A process is a running instance of a program with a process ID. A systemd service is a unit that defines how to start and supervise work. One service can manage several processes. A oneshot service with `RemainAfterExit=yes` can even stay active after its last process exits.'''
+
+[[topic]]
+id = "systemd-status"
+title = "Check the current state of a system service"
+source = "systemctl(1)"
+groups = [["systemd", "systemctl"], ["service", "unit", "services", "units"], ["status", "state", "active", "running"]]
+avoid = ["failed", "logs", "journal", "timers", "timer", "enabled", "boot", "user", "process", "processes", "pid", "list", "restart"]
+example = "How do I check whether a systemd service is running?"
+body = '''
+Read `LoadState` to see whether systemd loaded the unit, `ActiveState` for its overall state and `SubState` for details such as `running` or `exited`. Substitute the exact system service name you want to check.
+
+```sh
+systemctl --system show --no-pager --property=LoadState,ActiveState,SubState -- systemd-journald.service
+```'''
+
+[[topic]]
+id = "systemd-failed"
+title = "List failed systemd units or just failed services"
+source = "systemctl(1)"
+groups = [["systemd", "systemctl"], ["failed", "failing", "failures"], ["list", "show", "which", "view", "see", "find", "identify", "display"]]
+avoid = ["journal", "journalctl", "logs", "log", "messages", "reset", "restart", "user", "timer", "timers", "history", "count"]
+example = "How can I list failed systemd services?"
+body = '''
+Use `--type=service` to limit the list to failed services. Omit that filter to include other system units, such as mounts. The list reflects current state. A unit that recovered earlier may no longer appear.
+
+```sh
+systemctl --system list-units --type=service --state=failed --plain --no-pager
+```'''
+
+[[topic]]
+id = "systemd-failure-summary"
+title = "Review service failures without printing raw logs"
+source = "nautical(1), Nautical assistant README"
+groups = [["systemd", "systemctl", "journalctl", "nautical"], ["service", "unit"], ["log", "logs", "journal", "journalctl", "messages"], ["failed", "failure", "failures", "errors", "error", "summary", "summarize", "private"]]
+avoid = ["previous", "yesterday", "follow", "stream", "user", "export", "raw output"]
+example = "How can I review journal errors for a failed systemd service?"
+body = '''
+In Nautical's default assistant mode, a failure question with a literal system service name checks its state and summarizes error categories from up to 24 visible journal lines from this boot. Substitute the affected service. Limited journal access can leave the cause unclear.
+
+```sh
+nautical ask -- "Why did systemd-journald.service fail?"
+```'''
+
+[[topic]]
+id = "systemd-timers"
+title = "Read systemd timer schedules"
+source = "systemctl(1)"
+groups = [["systemd", "systemctl"], ["timer", "timers"], ["list", "show", "view", "see", "check", "schedule", "schedules", "next", "what is", "what are", "how do", "how does"]]
+avoid = ["user", "edit", "create", "set up", "configure", "write", "start", "stop", "enable", "disable", "change", "restart", "failed", "logs"]
+example = "How can I see when systemd timers will run next?"
+body = '''
+A timer activates another unit, usually the service with the same base name, on a calendar schedule or after an interval. Read `NEXT` and `LAST` for trigger times and `ACTIVATES` for the target. A trigger time alone cannot confirm the service succeeded.
+
+```sh
+systemctl --system list-timers --all --no-pager
+```'''
+
+[[topic]]
+id = "storage-space"
+title = "Check free space on the root filesystem"
+source = "df(1)"
+groups = [["df", "disk", "filesystem", "file system", "storage", "root partition"], ["space", "capacity", "disk usage", "storage usage"], ["check", "see", "show", "view", "display", "find", "measure", "report"]]
+avoid = ["inodes", "inode", "directory", "folder", "largest", "delete", "remove", "clean", "free up", "docker", "remote", "network"]
+example = "How can I check free disk space on the root filesystem?"
+body = '''
+Ask `df` about the filesystem containing `/`. The columns show total size, used space, space available to ordinary users and percentage used. A separate mount can have a different limit. Substitute its mount point to check it.
+
+```sh
+df -h --output=size,used,avail,pcent -- /
+```'''
+
+[[topic]]
+id = "storage-inodes"
+title = "Check inode availability separately from disk space"
+source = "df(1)"
+groups = [["inode", "inodes"], ["df", "disk", "filesystem", "file system", "space", "storage", "partition", "root", "capacity"]]
+avoid = ["repair", "delete", "remove", "increase", "resize", "tune", "directory", "number of a file"]
+example = "How can I check free inodes on the root filesystem?"
+body = '''
+An inode holds metadata for a filesystem object. Many small files can exhaust a fixed supply of inodes while data blocks remain free. Check the available inode count and percentage used on the affected filesystem. Some filesystems allocate inodes dynamically and may report no fixed limit.
+
+```sh
+df --output=itotal,iused,iavail,ipcent -- /
+```'''
+
+[[topic]]
+id = "nautical-quick"
+title = "Run a quick local health check"
+source = "nautical(1)"
+groups = [["nautical"], ["diagnostics", "diagnostic", "health check", "health checks", "system health", "checkup"], ["quick", "basic", "initial", "health", "offline", "without a model", "overview"]]
+avoid = ["compare", "comparison", "changed", "previous", "saved", "save", "schedule", "timer", "docker", "storage", "gpu", "security", "boot", "full"]
+example = "How do I run a quick health check with Nautical without a model?"
+body = '''
+The quick profile checks memory and CPU load, failed system units, and free space and inodes on the root filesystem. Unavailable checks indicate missing evidence. This invocation runs locally without a model and leaves saved reports untouched.
+
+```sh
+nautical diagnose --quick
+```'''
+
+[[topic]]
+id = "nautical-compare"
+title = "Compare diagnostics with a saved report"
+source = "nautical(1)"
+groups = [["nautical"], ["diagnostics", "diagnostic", "report", "reports", "checks", "baseline"], ["compare", "comparison", "changes", "changed", "difference", "differences", "diff"]]
+avoid = ["project", "compose", "docker", "write", "delete", "schedule"]
+example = "How can I compare Nautical diagnostics with a saved report?"
+body = '''
+Choose the mode and filters used for the saved report. The comparison highlights changed readings and checks that became unavailable. A cleared warning alone cannot confirm a repair. This example needs an existing quick report and leaves that baseline untouched.
+
+```sh
+nautical diagnose --quick --compare
+```'''

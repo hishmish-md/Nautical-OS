@@ -8,6 +8,8 @@
 nautical status
 nautical diagnose --quick
 nautical ask -- "How much RAM is available right now?"
+nautical ask -- "Which package owns /usr/bin/pacman?"
+nautical ask -- "What version of git is installed?"
 nautical inspect storage.usage '{"mount_id":"root"}'
 nautical docs search --tool pacman -- integrity
 nautical chat --project workshop
@@ -50,9 +52,20 @@ For byte-fallback tokenizers the client budgets one token per UTF-8 byte of mess
 
 ### What a model answer can establish
 
+The package examples above query pacman's local database directly and preserve the case of file paths. Use system package paths and one package per question. For educational questions, the assistant omits unrelated default notes and asks for clarification when it cannot match a requested long option with a manual. When a manual is available, it checks concrete paths and long options in an answer against the selected text. This limited check cannot establish that a command or its explanation is correct.
+
 Question answering and diagnostic explanations are read-only. A model answer cannot confirm that a change happened. The independent English-language output check withholds unsupported execution or consent claims and presents any available typed readings. In JSON, `data.withheld` identifies a rejected claim. This check can miss unusual wording and can reject an innocent historical description. It does not give a model permission to act, even when a sentence passes.
 
 Journal requests through the assistant end with a local summary. The engine counts matching error categories and stops before sending journal text to another inference call. A phrase such as “no space left on device” is evidence of a recorded message. It cannot establish the cause or prove a repair. For a manual review of the bounded, redacted text, use `nautical inspect logs.read_filtered '{"unit":"example.service","lines":5}'` with the intended unit.
+
+For a single system service, give its literal `.service` name. In the default assistant mode these checks work without a model and honor the configured operation permissions.
+
+```sh
+nautical ask -- "Is cups.service active?"
+nautical ask -- "Why did cups.service fail?"
+```
+
+The status question reads unit state alone. The failure question also checks up to 24 accessible journal lines for that unit from the current boot. The reply reports categories and counts. Restricted access or no matching entries can leave the reason unknown. This shortcut covers system units only.
 
 ## Diagnose on demand
 
@@ -65,12 +78,19 @@ nautical diagnose --docker
 nautical diagnose --docker --project harbor --service web
 nautical diagnose --desktop
 nautical diagnose --boot
+nautical diagnose --security
 nautical diagnose --quick --save
 nautical diagnose --quick --compare
 nautical diagnose --last --explain
 ```
 
 Quick checks cover memory, CPU, failed units, root space and inode availability. A full report adds package integrity and consistency, boot timing, selected firewall services, a graphics device, Hyprland and local rootless containers. Missing permissions or absent devices yield unavailable checks. A service's state alone cannot establish whether firewall rules are correct. Temperature and pressure data depend on kernel interfaces. The GPU reader reports the first NVIDIA device where possible and otherwise uses PCI metadata.
+
+Use `nautical diagnose --security` for a local review without inference. It checks package integrity for `pacman`, `systemd`, `sudo` and `archlinux-keyring`, local package database consistency and the system unit states of nftables, firewalld and UFW. An inactive alternative manager can be intentional. No network or socket probes, ruleset inspection, package refresh, elevated commands or repairs are involved. Review package differences against known local edits. Absence of a warning cannot establish that the system is secure.
+
+On Linux this profile also checks ownership, type, link count for regular files, and group or other permission bits on a fixed set of Nautical locations. It covers the assistant configuration directory and its `preferences.toml` and `master.md`, the assistant data directory and its `nautical.sqlite3` and `diagnostics.json`, and the desktop state directory itself. It never lists a directory, follows a symlink or reads file contents for these checks. Missing optional files are skipped. An absent or inaccessible directory yields an unavailable check. Permission bits warrant review even when a private parent directory limits access. This is a metadata snapshot and does not evaluate ACLs or effective access.
+
+The existing `packages.integrity`, `services.status` and `system.information` permissions govern these three groups. Reports contain fixed labels, statuses and counts. Explicit `--explain` uses the same isolated model request as other modes. Saved security reports are validated and rendered again before display, comparison or explanation. Saving refuses unsafe ownership, links or broad permissions on the data directory or existing report. A change in the number of visible privacy items skips the affected comparison, including when the first save itself created the report.
 
 Docker and full reports accept a Compose `--project` and optional `--service`. These select exact Compose labels on the current user's local rootless socket. The result shows whether Docker lists a published host port. Network addresses, credentials, environment variables and mount details are omitted. A healthy service can intentionally have no published port. The assistant never publishes one.
 
@@ -87,7 +107,7 @@ nautical diagnose --docker --project harbor --service web --save
 nautical --json diagnose --docker --project harbor --service web --compare
 ```
 
-All seven modes are supported. The default is `--quick`. The saved mode and any Compose project and service must match exactly. There is one shared report file, so an explicitly enabled daily quick timer can replace a previous baseline. Missing, damaged, future-dated, incompatible or ambiguously scoped baselines stop the comparison before live collection. Older Compose reports work when their successful Docker result includes both filters. Compare reports from the same computer and account. The file has no machine fingerprint or authenticity signature.
+All eight modes are supported. The default is `--quick`. The saved mode and any Compose project and service must match exactly. There is one shared report file, so an explicitly enabled daily quick timer can replace a previous baseline. Missing, damaged, future-dated, incompatible or ambiguously scoped baselines stop the comparison before live collection. Older Compose reports work when their successful Docker result includes both filters. Compare reports from the same computer and account. The file has no machine fingerprint or authenticity signature.
 
 The summary lists newly raised and cleared attention flags, selected state changes, readings that became visible or unavailable, and skipped comparisons. A cleared flag alone cannot prove a successful repair. RAM availability crossing 512 MiB and ten-second memory pressure crossing 25% are samples to recheck. Ordinary load, temperature, uptime, service restart counts, small storage fluctuations, per-boot journal counts and boot timing do not drive change claims. Storage compares flagged thresholds on matching mount targets and filesystem types. These labels cannot identify a replaced physical disk. Truncated listings and changed device identities are marked separately.
 
@@ -164,6 +184,21 @@ The CLI and desktop use `~/.config/nautical/ui.json` and `~/.local/state/nautica
 
 `/clear` resets the current interactive session and stops sharing for the remainder of that session. `history disable` retains existing files. `history clear` deletes the selected project's saved transcript. Neither changes explicit memory notes. Desktop clients supply their own history through `--request-stdin`. The CLI rejects combining shared mode with a supplied conversation to prevent duplicate turns.
 
+## Browse the quick reference
+
+Open **Documentation → Quick reference** or use a terminal. No inference, database or network connection is required to browse the built-in notes.
+
+```sh
+nautical guide
+nautical guide pacman-files
+nautical guide docker-running
+nautical --json guide
+```
+
+The JSON payload includes a schema number and an array of topics with IDs, titles, sources and plain text bodies. The TOML files in `guides/` are compiled into the CLI. Each entry includes a representative question and groups of alternative phrases. Add a group to narrow a match, an alternative to broaden it or an exclusion to reject an irrelevant reading. The tests check that each example resolves to just its own entry.
+
+In assistant mode, a short educational question with one clear match can receive a direct reference answer when local documentation access is enabled. For a single literal flag definition, the assistant can return the matching local manual text. A missing option prompts a clarification. Consult the installed manual for behavior specific to a package version.
+
 ## Teach it a tool
 
 ```sh
@@ -183,6 +218,10 @@ Installed files are read from `/usr/share/man` and conventional package document
 The model cannot choose an installed version. When resolving a manual, Nautical checks pacman's local ownership and version metadata. A package release suffix may be omitted in the matching upstream manual. An invented version is ignored. If the actual release cannot be established, version-specific results are withheld from model context. You can still review historic references explicitly with `docs search --version`. A generic or unversioned reference is supplemental evidence.
 
 Questions can name the tool anywhere in the sentence. When possible the assistant selects a matching executable's manual and centers the excerpt on a requested flag or subcommand. JSON responses retain the desktop's `sources` array of document IDs and add `references` with version, title, source, digest and import time. Use `docs read` with a returned ID to inspect the section yourself.
+
+In the default assistant mode, common English definitions, comparisons and how-to questions use an answer-only prompt. When retrieval is enabled, the assistant can find a named tool's installed manual on first use, even with an empty index. It checks local package metadata before including version-specific text. If no manual fits, the answer is labeled general guidance. To check the installed reference yourself, run `nautical docs search --tool NAME -- TOPIC` with the tool and topic substituted.
+
+If the model asks for another manual lookup during a tutorial, the assistant discards the request and allows one fresh answer attempt using the same context. This path cannot execute tools or repair a proposed change. When an answer remains unavailable, the assistant can show a previously selected local excerpt (`data.reason = "manual_excerpt"`) or ask for details (`"manual_unavailable"`). An ordinary diagnostic request can read a document only after its ID has been supplied by an authorized lookup in that request.
 
 Online manual retrieval is a separate operator command. It accepts a single public HTTPS URL from the exact documentation hosts listed in [docs.rs](src/docs.rs). Credentials, query strings, extra ports, redirects and unapproved hosts are rejected. Use the final canonical URL. No model operation can request a download. Keep any identified copyright or license information with personal references.
 

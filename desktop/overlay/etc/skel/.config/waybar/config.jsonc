@@ -25,7 +25,7 @@
     "custom/clipboard",
     "wireplumber",
     "network",
-    "backlight",
+    "custom/backlight",
     "battery",
     "custom/theme",
     "custom/nautical-float",
@@ -135,11 +135,15 @@
     "on-click": "nm-connection-editor"
   },
 
-  "backlight": {
-    "format": "{icon} {percent}%",
-    "format-icons": ["󰃞", "󰃟", "󰃠"],
-    "on-scroll-up": "brightnessctl set 5%+",
-    "on-scroll-down": "brightnessctl set 5%-"
+  "custom/backlight": {
+    "exec-if": "for file in /sys/class/backlight/*/brightness; do test -r \"$file\" && exit 0; done; exit 1",
+    "exec": "brightnessctl -c backlight -m 2>/dev/null | cut -d, -f4",
+    "interval": 10,
+    "hide-empty-text": true,
+    "format": "󰃟 {}",
+    "tooltip-format": "Display brightness · scroll to adjust",
+    "on-scroll-up": "brightnessctl -c backlight -q set 5%+",
+    "on-scroll-down": "brightnessctl -c backlight -q set 5%-"
   },
 
   "battery": {

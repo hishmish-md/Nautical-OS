@@ -112,6 +112,21 @@ class TestNauticalDesktop(unittest.TestCase):
         session_init = (BIN_DIR / "nautical-session-init").read_text(encoding="utf-8")
         self.assertNotIn("nautical-install", session_init)
 
+    def test_portal_identity_follows_the_selected_session(self) -> None:
+        common = (SKEL_CFG / "environment.d" / "10-nautical.conf").read_text(encoding="utf-8")
+        x11 = (BIN_DIR / "nautical-openbox-session").read_text(encoding="utf-8")
+        wayland = (SKEL_CFG / "hypr" / "hyprland.lua").read_text(encoding="utf-8")
+        for key in ("XDG_CURRENT_DESKTOP", "XDG_SESSION_TYPE", "XDG_SESSION_DESKTOP"):
+            self.assertNotRegex(common, rf"(?m)^{key}=")
+            self.assertIn(f"export {key}=", x11)
+            self.assertIn(f'hl.env("{key}",', wayland)
+            for session in (x11, wayland):
+                self.assertRegex(session, rf"dbus-update-activation-environment --systemd .*\b{key}\b")
+                self.assertRegex(session, rf"systemctl --user import-environment .*\b{key}\b")
+        self.assertLess(x11.index("dbus-update-activation-environment"), x11.index("nautical-session-init"))
+        self.assertIn('export XDG_CURRENT_DESKTOP="Openbox"', x11)
+        self.assertIn('hl.env("XDG_CURRENT_DESKTOP", "Hyprland")', wayland)
+
     def test_hyprland_057_parser_fixes_preserved(self) -> None:
         lua_text = (SKEL_CFG / "hypr" / "hyprland.lua").read_text(encoding="utf-8")
         theme_lua = (SKEL_CFG / "nautical" / "generated" / "hypr-theme.lua").read_text(encoding="utf-8")

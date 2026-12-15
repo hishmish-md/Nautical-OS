@@ -32,7 +32,7 @@ Enable or disable desktop history for all projects. The command line also
 requires the shared history flag each time it reads or saves a conversation.
 List and clear act on the selected project. Disabling keeps existing records.
 .TP
-.B diagnose [\-\-quick|\-\-full|\-\-gpu|\-\-storage|\-\-docker|\-\-desktop|\-\-boot]
+.B diagnose [\-\-quick|\-\-full|\-\-gpu|\-\-storage|\-\-docker|\-\-desktop|\-\-boot|\-\-security]
 Run read-only checks. With
 .B \-\-save
 replace the latest private report. With
@@ -52,6 +52,14 @@ Docker and full reports accept
 and an optional
 .B \-\-service NAME
 to select a local Compose project and service.
+.PP
+.B \-\-security
+reviews local package integrity and database consistency, nftables, firewalld
+and UFW unit state, and permissions on selected Nautical settings and state.
+The privacy checks use metadata only, without directory listings or following
+symlinks. Reports contain aggregate findings. No probes or repairs are performed.
+Service state cannot establish whether filtering rules are effective.
+Saving refuses an unsafe destination. Missing permissions leave coverage unknown.
 .TP
 .B operations
 List operations and effective read permissions.
@@ -99,6 +107,11 @@ using data.preview_sha256 from the JSON preview.
 The saved note keeps controlled labels and excludes paths and filenames.
 Refreshing replaces only the previous unedited inventory for this project.
 The model cannot invoke scans.
+.TP
+.B guide [TOPIC]
+List the offline quick reference or show a named topic such as
+.BR pacman-files .
+This command does not initialize local state or request inference.
 .TP
 .B docs search [\-\-tool NAME] [\-\-version VERSION] \-\- QUERY
 Search indexed documents and a matching installed manual.
@@ -167,6 +180,7 @@ defaults. The assistant's optional context_length preference can lower the budge
 nautical diagnose \-\-quick
 nautical diagnose \-\-quick \-\-save
 nautical diagnose \-\-quick \-\-compare
+nautical diagnose \-\-security
 nautical memory scan \-\-project workshop \-\-path .
 nautical docs search \-\-tool pacman \-\- integrity
 nautical inspect storage.usage '{"mount_id":"root"}'

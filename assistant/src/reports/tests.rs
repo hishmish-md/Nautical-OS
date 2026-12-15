@@ -91,6 +91,144 @@ fn kind<'a>(diff: &'a Value, name: &str) -> &'a str {
 }
 
 #[test]
+fn security_uses_only_fixed_policy_bound_checks_and_returns_labels() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let root = temp.path();
+    let host = Fake::default()
+        .with("pacman", "package: 3 total files, 0 altered files")
+        .with(
+            "pacman -Qkk -- sudo",
+            "warning: /private/canary missing\nsudo: 4 total files, 1 altered files",
+        )
+        .with(
+            "systemctl",
+            "LoadState=loaded\nActiveState=active\nSubState=canary\nResult=canary",
+        );
+    let (msg, data) = invoke(root, &host, "--security", &Policy::default())?;
+    assert_eq!(data["mode"], "security");
+    assert_eq!(data["attention"], 1);
+    assert_eq!(data["checks"].as_array().unwrap().len(), 11);
+    assert!(!data.to_string().contains("canary") && !msg.contains("canary"));
+    assert!(!root.join("data").exists());
+    let calls = host.calls.take();
+    assert_eq!(calls.len(), 8);
+    for (call, package) in calls
+        .iter()
+        .zip(["pacman", "systemd", "sudo", "archlinux-keyring"])
+    {
+        assert_eq!(call, &format!("pacman -Qkk -- {package}"));
+    }
+    assert_eq!(calls[4], "pacman -Dk");
+    for (call, unit) in
+        calls[5..]
+            .iter()
+            .zip(["nftables.service", "firewalld.service", "ufw.service"])
+    {
+        assert!(call.starts_with("systemctl --system show ") && call.ends_with(unit));
+    }
+    let policy = Policy {
+        disabled_operations: vec![
+            "packages.integrity".into(),
+            "system.information".into(),
+            "services.status".into(),
+        ],
+        ..Default::default()
+    };
+    let (_, data) = invoke(root, &host, "--security", &policy)?;
+    assert_eq!(data["unavailable"], 11);
+    assert_eq!(data["attention"], 0);
+    assert!(host.calls.borrow().is_empty());
+    Ok(())
+}
+
+#[test]
+fn security_reconstructs_saved_text_and_rejects_untrusted_fields_before_collection() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let root = temp.path();
+    let policy = Policy::default();
+    let host = Fake::default()
+        .with("pacman", "package: 3 total files, 0 altered files")
+        .with("systemctl", "LoadState=loaded\nActiveState=inactive");
+    let (message, before) = invoke(root, &host, "--security --save", &policy)?;
+    assert_eq!(before["attention"], 0);
+    let file = root.join("data/diagnostics.json");
+    let mut saved = read_saved(&file)?;
+    saved["message"] = json!("canary");
+    std::fs::write(&file, serde_json::to_vec(&saved)?)?;
+    let (display, last) = invoke(root, &Fake::default(), "--last", &policy)?;
+    assert_eq!(before, last);
+    assert!(display.ends_with(&message) && !display.contains("canary"));
+    let changed = Fake::default().with("systemctl", "LoadState=loaded\nActiveState=failed");
+    let (_, current) = invoke(root, &changed, "--security --compare", &policy)?;
+    assert_eq!(kind(&current["comparison"], "ufw.service"), "new_attention");
+    assert_eq!(
+        kind(&current["comparison"], "Package database"),
+        "no_longer_observable"
+    );
+    assert_eq!(std::fs::read(&file)?, serde_json::to_vec(&saved)?);
+
+    let no_calls = Fake::default();
+    for (pointer, inserted) in [
+        ("/data/checks/0/evidence/additional", json!("canary")),
+        ("/data/checks/5/evidence/active_state", json!("canary")),
+        ("/data/checks/1/check", json!("Integrity · pacman")),
+        ("/data/attention", json!(17)),
+        ("/data/scope/project", json!("canary")),
+        ("/data/timestamp", json!(epoch() + 999)),
+    ] {
+        let mut bad = saved.clone();
+        let (parent, key) = pointer.rsplit_once('/').unwrap();
+        bad.pointer_mut(parent).unwrap()[key] = inserted;
+        std::fs::write(&file, serde_json::to_vec(&bad)?)?;
+        for mode in ["--last", "--security --compare"] {
+            let error = invoke(root, &no_calls, mode, &policy)
+                .unwrap_err()
+                .to_string();
+            assert!(!error.contains("canary"));
+        }
+    }
+    assert!(no_calls.calls.borrow().is_empty());
+    Ok(())
+}
+
+#[test]
+fn privacy_comparison_skips_changes_in_coverage() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let (_, current) = invoke(
+        temp.path(),
+        &Fake::default(),
+        "--security",
+        &Policy::default(),
+    )?;
+    let simulate = |checked, broad| {
+        let mut data = current.clone();
+        data["checks"][8] = json!({
+            "check":"Assistant settings privacy",
+            "status":if broad > 0 {"attention"} else {"observed"},
+            "evidence":{"checked":checked, "group_or_other_bits":broad, "unexpected_owner_or_type":0,
+                "status":if broad > 0 {"review_needed"} else {"ok"}}
+        });
+        data["unavailable"] = json!(10);
+        data["attention"] = json!(usize::from(broad > 0));
+        data
+    };
+    let flagged = simulate(2, 1);
+    assert!(collect::security::restore(&flagged).is_some());
+    assert!(collect::security::restore(&simulate(2, 3)).is_none());
+    let (_, result) = comparison(&flagged, simulate(1, 0))?;
+    assert_eq!(
+        kind(&result["comparison"], "Assistant settings privacy"),
+        "not_compared"
+    );
+    let (_, result) = comparison(&flagged, simulate(2, 0))?;
+    assert_eq!(
+        kind(&result["comparison"], "Assistant settings privacy"),
+        "no_longer_flagged"
+    );
+    Ok(())
+}
+
+#[test]
 fn identical_reports_cover_every_mode_and_optional_checks() -> Result<()> {
     for mode in [
         "quick", "full", "gpu", "storage", "desktop", "boot", "docker",

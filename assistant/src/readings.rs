@@ -10,6 +10,51 @@ fn token(q: &str, words: &[&str]) -> bool {
     q.split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
         .any(|w| words.contains(&w))
 }
+/// Recognize only a single literal package or absolute file name. Keep path
+/// case exactly as entered and leave requests for advice on the chat path.
+pub fn package_query(q: &str) -> Option<(Op, Value)> {
+    if q.len() > 1100 || !q.is_ascii() {
+        return None;
+    }
+    let q = q.trim().trim_end_matches('?');
+    let lower = q.to_ascii_lowercase();
+    let prefix = if lower.starts_with("please ") { 7 } else { 0 };
+    let text = &lower[prefix..];
+    for intro in [
+        "which package owns ",
+        "what package owns ",
+        "which package provides ",
+    ] {
+        if text.starts_with(intro) {
+            let path = q[prefix + intro.len()..].trim();
+            if !path.starts_with('/') || path.contains(char::is_whitespace) {
+                return None;
+            }
+            // The operation validates characters, traversal and allowed roots.
+            return Some((Op::Owner, json!({"file_path":path})));
+        }
+    }
+    let text = text.trim_end_matches('.');
+    let name = text
+        .strip_prefix("is ")
+        .and_then(|s| s.strip_suffix(" installed"))
+        .or_else(|| {
+            text.strip_prefix("what version of ")
+                .and_then(|s| s.strip_suffix(" is installed"))
+        })
+        .or_else(|| text.strip_prefix("what is the installed version of "))
+        .or_else(|| text.strip_prefix("check installed version of "))?;
+    if !crate::protocol::pkg_name(name)
+        || matches!(
+            name,
+            "this" | "it" | "that" | "anything" | "everything" | "something"
+        )
+    {
+        return None;
+    }
+    Some((Op::Package, json!({"package_name": name})))
+}
+
 pub fn direct(q: &str) -> Option<(Op, Value)> {
     if q.len() > 280
         || contains(
@@ -217,6 +262,14 @@ pub fn render(op: Op, v: &Value) -> Option<String> {
             v["active_state"].as_str()?,
             v["sub_state"].as_str()?
         )),
+        Op::Owner => {
+            let file = v["file_path"].as_str()?;
+            Some(if let Some(owner) = v["owner_package"].as_str() {
+                format!("{file} · owned by {owner} {}", v["version"].as_str()?)
+            } else {
+                format!("{file} · no installed package claims this file")
+            })
+        }
         Op::Package => {
             let name = v["package_name"].as_str()?;
             Some(if v["installed"] == false {

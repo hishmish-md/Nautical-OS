@@ -55,12 +55,28 @@ impl Reply {
             data: Value::Null,
         }
     }
+    // Errors may legitimately carry data:null. Never infer actions from the
+    // model's words, URLs or text that looks like a structured response.
+    pub fn recovery(&self) -> Option<Recovery> {
+        if !self.ok || self.data["mode"] == "offline" {
+            Some(Recovery::LocalTools)
+        } else if self.data["mode"] == "observation" && self.data["reason"] == "manual_unavailable"
+        {
+            Some(Recovery::Manuals)
+        } else {
+            None
+        }
+    }
     pub fn retainable(&self) -> bool {
         self.ok
             && self.data["preview"].is_null()
             && self.data["diagnostics"].is_null()
+            && self.data["withheld"].is_null()
             && matches!(self.data["mode"].as_str(), Some("chat" | "model"))
-            && self.data["evidence"].as_array().is_none_or(Vec::is_empty)
+            && ["evidence", "sources"].iter().all(|key| {
+                let field = &self.data[*key];
+                field.is_null() || field.as_array().is_some_and(Vec::is_empty)
+            })
             && !self
                 .message
                 .to_ascii_lowercase()
@@ -72,6 +88,12 @@ impl Reply {
         }
         serde_json::from_value(self.data.get("preview")?.clone()).ok()
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Recovery {
+    LocalTools,
+    Manuals,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -221,6 +243,7 @@ impl Job {
                 | "--docker"
                 | "--desktop"
                 | "--boot"
+                | "--security"
                 | "--last"
         ) {
             return Err("Select a diagnostic mode.");
@@ -278,6 +301,13 @@ impl Job {
         let mut j = Self::service(&["audit"]);
         j.scope(Some(project));
         j
+    }
+    pub fn guide() -> Self {
+        // The complete built-in guide is returned in a single read. The desktop
+        // filter and selected topic never become assistant arguments.
+        let mut job = Self::service(&["guide"]);
+        job.timeout = Duration::from_secs(10);
+        job
     }
     pub fn docs_search(query: &str) -> Self {
         let mut j = Self::service(&["docs", "search", "--stdin"]);
@@ -557,6 +587,7 @@ mod tests {
             "--docker",
             "--desktop",
             "--boot",
+            "--security",
         ] {
             let job = Job::diagnose(mode, Diagnostic::Compare, "", "").unwrap();
             assert_eq!(job.args, ["--json", "diagnose", mode, "--compare"]);
@@ -613,6 +644,7 @@ mod tests {
             assert!(Job::diagnose("--docker", Diagnostic::Compare, project, service).is_err());
         }
         assert!(Job::diagnose("--boot", run, "web", "db").is_err());
+        assert!(Job::diagnose("--security", run, "web", "db").is_err());
     }
     #[test]
     fn privacy() {
@@ -632,6 +664,33 @@ mod tests {
         assert!(j.input.is_some());
     }
     #[test]
+    fn ask_errors_keep_the_cli_message_and_never_become_approvals() {
+        let ask = Job::ask("demo", "test", &[]);
+        let error = ask.decode(false, r#"{"ok":false,"message":"Could not parse the reply.\nReview the local model.","data":null}"#, "ignored");
+        assert!(!error.ok && !error.retainable() && error.preview().is_none());
+        assert_eq!(
+            error.message,
+            "Could not parse the reply.\nReview the local model."
+        );
+        assert_eq!(error.recovery(), Some(Recovery::LocalTools));
+
+        let failure = ask.decode(false, r#"{"ok":true,"message":"Failed","data":{"preview":{"id":"abc","description":"x","action":"x","target":"x","executable":true,"expires_at":555}}}"#, "");
+        assert!(failure.preview().is_none());
+        assert_eq!(failure.recovery(), Some(Recovery::LocalTools));
+        let mut reply = Reply {
+            ok: true,
+            message: "manual_unavailable".into(),
+            data: serde_json::json!({"mode":"chat"}),
+        };
+        assert_eq!(reply.recovery(), None);
+        reply.data = serde_json::json!({"mode":"offline"});
+        assert_eq!(reply.recovery(), Some(Recovery::LocalTools));
+        reply.data = serde_json::json!({"mode":"observation","reason":"manual_unavailable"});
+        assert_eq!(reply.recovery(), Some(Recovery::Manuals));
+        reply.data = serde_json::json!({"mode":"observation","decision":"clarify"});
+        assert_eq!(reply.recovery(), None);
+    }
+    #[test]
     fn sensitive_results_never_retained() {
         let mut msg = Reply {
             ok: true,
@@ -644,6 +703,8 @@ mod tests {
             serde_json::json!({"mode":"model","preview":{"id":"abc"}}),
             serde_json::json!({"mode":"model","diagnostics":{}}),
             serde_json::json!({"mode":"model","evidence":[{"result":"current observation"}]}),
+            serde_json::json!({"mode":"model","sources":["doc-sample"]}),
+            serde_json::json!({"mode":"model","withheld":"unsupported_action_claim"}),
         ] {
             msg.data = data;
             assert!(!msg.retainable());
@@ -651,6 +712,14 @@ mod tests {
         msg.data = serde_json::json!({"mode":"chat"});
         msg.message = "Confirmation code sample".into();
         assert!(!msg.retainable());
+    }
+    #[test]
+    fn quick_reference_has_no_user_input_or_topic_arguments() {
+        let job = Job::guide();
+        assert_eq!(job.program, "nautical");
+        assert_eq!(job.args, ["--json", "guide"]);
+        assert!(job.input.is_none() && job.parse_json);
+        assert_eq!(job.timeout, Duration::from_secs(10));
     }
     #[test]
     fn scoped_notes() {

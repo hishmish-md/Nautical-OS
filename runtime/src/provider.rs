@@ -704,11 +704,19 @@ pub fn build_launch_spec(
                 SERVED_MODEL_ALIAS.into(),
                 "--ctx-size".into(),
                 ctx_str,
+                // An automatic slot count can start four slots even when the
+                // desktop has only one user. Share one bounded context pool.
+                "--parallel".into(),
+                prefs.max_num_seqs_cpu.to_string(),
+                "--kv-unified".into(),
+                "--cache-ram".into(),
+                "0".into(),
                 "--threads".into(),
                 cpu_threads.to_string(),
                 "--n-gpu-layers".into(),
                 "0".into(),
                 "--metrics".into(),
+                "--no-slots".into(),
                 "--no-webui".into(),
             ];
             (paths.llama_server_bin.clone(), args, None)

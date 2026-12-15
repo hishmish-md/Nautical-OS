@@ -13,7 +13,7 @@ The GTK4 app combines a local chat window, desktop settings, onboarding, diagnos
 | `nautical-ui --diagnostics` | On-demand checks and optional user timer |
 | `nautical-ui --tools` | Offline updates, hardware readiness, companion apps and Workbench examples |
 | `nautical-ui --models` | Local model server, sample checks, importer and Complete media guide |
-| `nautical-ui --docs` | Manuals, local imports and optional online references |
+| `nautical-ui --docs` | Quick reference, manuals, local imports and optional online references |
 | `nautical-ui --memory` | Project notes, folder inventories, shared notes and project overview |
 | `nautical-ui --settings` | Prompt, style, privacy, permissions and appearance |
 | `nautical-ui --welcome` | Setup guide |
@@ -33,7 +33,15 @@ The main application ID is `org.nautical.Assistant`. Hyprland places the sidebar
 - Under **Models**, start Light, Full or a previously imported custom model. Stop inference to free resources. For a plain chat model, enable **Chat only** under **Settings → Assistant**. Import a model folder or GGUF file, name it and optionally make it the default custom model. Launch options include the inference provider, context length and GPU memory fraction. **Check launch** validates without starting a service.
 - Approvals require a structured executable proposal, a valid unexpired identifier and a separate on-screen confirmation. The assistant validates the approval again. An answer, transcript or stored conversation cannot act as an approval.
 
+## Quick reference
+
+Expand **Documentation → Quick reference** for short, built-in Linux topics. Type a few words to filter titles, source names and explanations. Select a topic from the menu or use the arrows to move through matches. **Clear** restores the full list. The manual search above it works independently.
+
+The first expansion reads `nautical --json guide` once. Filtering and browsing stay in memory. Examples are selectable text. No command runs from an example, no model is started, and no guide search is sent over the network or added to history. If the guide is unavailable, check for a compatible Nautical assistant package.
+
 ## Reading and copying answers
+
+A failed or offline question keeps the assistant’s message visible. Choose **Models**, **Manuals** or **Diagnostics** to investigate locally. When a manual is unavailable, **Open Documentation** takes you to the index and import controls. Opening these pages never resends your question.
 
 **Copy answer** copies the complete plain-text reply, including its original code fences. **Copy code** copies one snippet with indentation, internal line endings and blank lines intact. It omits the opening and closing fence lines and the single line break that separates code from the closing fence. Review everything before pasting into a terminal, especially multi-line commands. Clipboard history and other apps may retain copied text.
 
@@ -52,6 +60,10 @@ Starting a model is always an explicit action. The setup guide reads the install
 | No bundled model | Use the offline tools or import a trusted GGUF with **GGUF file → Import**. Select the imported entry and choose **Start model** for CPU inference. |
 
 Hugging Face model folders need the optional vLLM runtime from the Nautical USB. A GGUF file can use llama-server on the CPU. The installer leaves unselected profiles off the disk. Missing or invalid payloads cannot be selected from the launch list.
+
+On a VM without a detected NVIDIA GPU, choose **GGUF · CPU** under **Launch options** if the model includes a GGUF file and llama-server is installed. If only the GPU version is available, import a trusted GGUF file or continue with installed documentation and diagnostics. Changing a model or launch option clears the previous launch check. After you choose **Start model**, stay on **Models** to see elapsed time. Once the manager accepts the request, Nautical checks local status about every five seconds. **Model ready** means the selected model is running and the health check passed. Open **Assistant** to ask a question.
+
+Automatic checks end when the model is ready, on a failed or unexpected status, after five minutes, or when you leave **Models** or choose **Stop**. Leaving the page or reaching the limit leaves the model alone. Use **Refresh** for a fresh status. During startup it checks only the server. At other times it also checks the model inventory. If a launch fails, expand **Server details and model inventory**, review **Launch options**, then use **Check launch** before retrying.
 
 After a Desktop or no-model installation, expand **Models → Complete media guide** to see optional terminal commands for the original, already mounted read-only Complete ISO. The example path is `/mnt/complete`. Replace it with the actual mount root. `nautical-media list` checks signed manifests and reports sizes. An administrator can run `nautical-media add` for one component at a time and review the destination, size and confirmation prompt in an interactive terminal. Select Light, Full or GPU runtime in the guide to change the example. The app never runs these commands. After adding components, use **Refresh**, select a model and choose **Check launch**.
 

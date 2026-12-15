@@ -506,6 +506,24 @@ fn validated_vllm_035_argv_nf4_awq_and_cpu_fallbacks() {
     )
     .expect("prefer CPU GGUF when no NVIDIA GPU");
     assert_eq!(sel_no_nvidia.provider, ProviderKind::LlamaServer);
+    for slots in [1, 3] {
+        let mut cpu_options = prefs.clone();
+        cpu_options.max_num_seqs_cpu = slots;
+        let cpu = build_launch_spec(
+            &sel_no_nvidia,
+            &paths,
+            &cpu_options,
+            &LaunchOverrides::default(),
+        )
+        .unwrap();
+        let flag = |key: &str| cpu.args.windows(2).find(|pair| pair[0] == key).unwrap()[1].clone();
+        assert_eq!(flag("--parallel"), slots.to_string());
+        assert_eq!(flag("--ctx-size"), cpu.effective_context_length.to_string());
+        assert_eq!(flag("--cache-ram"), "0");
+        for option in ["--no-slots", "--no-webui", "--metrics", "--kv-unified"] {
+            assert!(cpu.args.iter().any(|item| item == option));
+        }
+    }
 
     // 6. CPU vLLM argv also omits `--disable-log-requests` and uses `--max-num-seqs 1`.
     let payloads_light_hf_only = ModelPayloads {

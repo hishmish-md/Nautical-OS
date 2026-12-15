@@ -1,0 +1,103 @@
+[[topic]]
+id = "nautical-shortcuts"
+title = "Open Nautical from the keyboard"
+source = "Nautical Handbook · Keyboard shortcuts"
+groups = [["nautical", "hyprland"], ["shortcuts", "keybindings", "hotkeys", "keyboard shortcuts", "key bindings"]]
+avoid = ["change", "customize", "edit", "conflict", "openbox", "broken"]
+example = "What are the main Nautical keyboard shortcuts?"
+body = '''
+In Hyprland, press Super + / for the shortcut sheet. Super + A opens the assistant, Super + S opens its sidebar, and Super + Shift + Space brings up floating chat. Use Super + Enter for a terminal, Super + Space for the launcher, and Super + T to switch between Light and Twilight.'''
+
+[[topic]]
+id = "nautical-models"
+title = "Choose Light, Full or No model"
+source = "Nautical Handbook · Local models"
+groups = [["nautical", "model", "models"], ["light"], ["full"]]
+avoid = ["install", "upgrade", "remove", "benchmark", "quantize", "download", "theme", "wallpaper", "training"]
+example = "What is the difference between Nautical Light and Full?"
+body = '''
+Light uses a 3B model and targets 8 GiB of total graphics memory use. Full uses 7B and targets 12 GiB. Other apps affect both budgets. The Complete image offers both profiles and a CPU alternative for each. No model keeps local checks, manual search and the assistant interface. You can add your own weights later.
+
+```sh
+nautical-model list
+```'''
+
+[[topic]]
+id = "nautical-import"
+title = "Register a local model by path"
+source = "nautical-model import --help"
+groups = [["nautical"], ["import", "register", "add"], ["custom model", "local model", "own model", "gguf", "safetensors"]]
+avoid = ["train", "convert", "online", "hub", "download", "error", "fine tune"]
+example = "How do I register a local GGUF model with Nautical?"
+body = '''
+Use the model page to register a trusted GGUF file or a compatible Hugging Face folder with safetensors, configuration and tokenizer. Nautical records the path and checksums. Keep the files in a permanent location. Registration and starting a compatible provider are separate steps. Review the available import options first.
+
+```sh
+nautical-model import --help
+```'''
+
+[[topic]]
+id = "nautical-prompt"
+title = "Set the assistant’s master prompt"
+source = "nautical(1) · Preferences"
+groups = [["nautical", "assistant"], ["master prompt", "writing preferences", "assistant personality", "assistant style"]]
+avoid = ["malicious", "inject", "override", "bypass", "permissions", "secrets"]
+example = "How do I set the Nautical master prompt?"
+body = '''
+Open the assistant settings and put durable writing or workflow preferences in the master prompt. Lead with the most important requirements because space is limited. The selected personality shapes individual replies. Both are text preferences. Tool permissions and authorization stay separate. To locate the configuration from a terminal, use this command.
+
+```sh
+nautical prompt path
+```'''
+
+[[topic]]
+id = "nautical-memory"
+title = "Keep project notes separate"
+source = "nautical(1) · Memory"
+groups = [["nautical", "assistant"], ["project", "projects"], ["memory", "notes", "remember", "recall"]]
+avoid = ["delete", "clear", "forget", "export", "import", "password", "secret", "scan"]
+example = "How does Nautical keep project notes separate?"
+body = '''
+Select the project before adding or recalling notes. Its private entries stay within that scope. Global notes can describe shared preferences or links between projects. Machine notes hold explicitly saved facts about the computer. The overview shows counts and update times so you can review coverage without reading each entry.
+
+```sh
+nautical memory overview
+```'''
+
+[[topic]]
+id = "nautical-security"
+title = "Review package integrity and firewall service state"
+source = "nautical(1) · Diagnostics"
+groups = [["nautical"], ["security"], ["check", "checks", "review", "diagnostics", "diagnostic", "profile"]]
+avoid = ["schedule", "timer", "repair", "fix", "enable", "disable", "compare", "rules", "network scan"]
+example = "How do I run a local security review in Nautical?"
+body = '''
+This read-only profile checks selected system packages, the local package database and common firewall service states. It also summarizes local privacy settings. An inactive alternative firewall can be intentional. Review package differences against known edits. Missing data and an absence of warnings both leave questions open.
+
+```sh
+nautical diagnose --security
+```'''
+
+[[topic]]
+id = "nautical-voice"
+title = "Dictate a question offline"
+source = "Nautical Handbook · Assistant"
+groups = [["nautical", "assistant"], ["voice", "microphone", "dictate", "dictation", "voice input"]]
+avoid = ["repair", "driver", "language", "translate", "fix", "broken", "speaker", "output"]
+example = "How do I dictate a question to the Nautical assistant?"
+body = '''
+Use the microphone control to record a short English question through the default input. Local speech recognition produces an editable draft. Check names and options before sending. The helper passes audio through memory. If the input is missing, check the selected microphone and its level in the desktop audio settings.'''
+
+[[topic]]
+id = "nautical-backup"
+title = "Choose a snapshot or a separate backup"
+source = "Nautical Handbook · Recovery"
+groups = [["nautical", "btrfs", "snapper"], ["snapshot", "snapshots"], ["backup", "backups", "back up"]]
+avoid = ["delete", "remove", "schedule", "send", "receive", "clone", "restore", "boot into"]
+example = "What is the difference between a Nautical root snapshot and a backup?"
+body = '''
+A Snapper root snapshot keeps an earlier system state on the same drive. Separate subvolumes such as home, and files on the EFI partition, need their own protection. Use a separate drive for personal backups. Practice restoring a sample into a new empty location and check its contents.
+
+```sh
+nautical-recovery status
+```'''

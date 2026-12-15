@@ -55,6 +55,9 @@ pub fn read_saved(file: &Path) -> Result<Value> {
         saved["message"].is_string() && saved["data"]["checks"].is_array(),
         INVALID
     );
+    if saved["data"]["mode"] == "security" {
+        return collect::security::restore(&saved["data"]).context(INVALID);
+    }
     Ok(saved)
 }
 
@@ -113,6 +116,10 @@ pub fn baseline(
     let scope = json!({"project":project,"service":service});
     if let Some(recorded) = data.get("scope") {
         ensure!(recorded == &scope, SCOPE);
+    }
+    // Security has an exact fixed profile already validated by read_saved.
+    if mode == "security" {
+        return Ok(data);
     }
     if compose {
         let docker = rows.get("Docker").context(INVALID)?;

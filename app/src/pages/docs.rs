@@ -1,3 +1,5 @@
+mod guide;
+
 use super::{date, value};
 use crate::{
     Ui,
@@ -11,7 +13,7 @@ use std::rc::Rc;
 pub(super) fn build(ui: &Rc<Ui>) -> gtk::ScrolledWindow {
     let (scroll, body) = page(
         "Documentation",
-        "Find an installed manual or add a trusted reference to the local index.",
+        "Browse quick topics, search local manuals or add a trusted reference.",
     );
     let search = card();
     let controls = row(8);
@@ -24,6 +26,7 @@ pub(super) fn build(ui: &Rc<Ui>) -> gtk::ScrolledWindow {
     search.append(&controls);
     let status = info("");
     search.append(&status);
+    search.append(&guide::panel());
     body.append(&search);
     let results = column(10);
     body.append(&results);

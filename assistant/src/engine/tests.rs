@@ -133,7 +133,13 @@ fn unsupported_claims_are_withheld_on_all_model_output_paths() -> Result<()> {
         operation("inspect", "services.status", json!({"unit":"demo.service"})),
         fabricated.clone(),
     ]);
-    let (message, reply) = ctx.ask(&script, "", &query("Is demo.service running?"))?;
+    // Leave the exact unit-status command to the deterministic path. This
+    // deliberately asks for analysis so the model's evidence gate is exercised.
+    let (message, reply) = ctx.ask(
+        &script,
+        "",
+        &query("Explain the current state of demo.service."),
+    )?;
     assert!(message.contains("demo.service · active · running"));
     assert!(!message.contains("reboot"));
     assert_eq!(reply["withheld"], "unsupported_action_claim");
@@ -428,6 +434,18 @@ fn manual_mismatch_is_visible_to_the_next_model_turn() -> Result<()> {
     ]);
     ctx.ask(&model, "", &query("Please consult the tool manual."))?;
     let history = model.requests.borrow();
+    assert!(
+        !history[0][0]["content"]
+            .as_str()
+            .unwrap()
+            .contains("documentation.read")
+    );
+    assert!(
+        history[1][0]["content"]
+            .as_str()
+            .unwrap()
+            .contains("documentation.read")
+    );
     let observed: Value = serde_json::from_str(history[1][3]["content"].as_str().unwrap())?;
     assert_eq!(observed["installed_version"], "2.8-4");
     assert_eq!(observed["matches"][0]["version"], "2.8");
@@ -436,6 +454,148 @@ fn manual_mismatch_is_visible_to_the_next_model_turn() -> Result<()> {
             .as_str()
             .unwrap()
             .contains("mismatch")
+    );
+    Ok(())
+}
+
+#[test]
+fn tutorial_retries_a_rejected_lookup_once_without_dispatch_or_argument_replay() -> Result<()> {
+    let db = Store::temp();
+    let host = Fake::default();
+    let prefs = Prefs {
+        retrieval: false,
+        ..Default::default()
+    };
+    let policy = Policy::default();
+    let ctx = guard(&db, &host, &prefs, &policy);
+    for (question, lookup) in [
+        (
+            "What is a timer unit?",
+            operation(
+                "retrieve",
+                "documentation.search",
+                json!({"tool_name":"unrequested","installed_version":null,"query":"canary"}),
+            ),
+        ),
+        (
+            "How can I display a cache label with frost-demo?",
+            operation("retrieve", "documentation.read", json!({})),
+        ),
+    ] {
+        let model = Script::new(&[lookup, answer()]);
+        let (text, data) = ctx.ask(&model, "", &query(question))?;
+        assert_eq!(data["mode"], "model");
+        assert!(data["preview"].is_null());
+        assert!(text.contains("General guidance"));
+        let requests = model.requests.borrow();
+        assert_eq!(requests.len(), 2);
+        for request in requests.iter() {
+            assert_eq!(request.len(), 2);
+            assert!(
+                !request[0]["content"]
+                    .as_str()
+                    .unwrap()
+                    .contains("maintenance.preview")
+            );
+            let user = request[1]["content"].as_str().unwrap();
+            assert!(user.contains(question));
+            assert!(!user.contains("canary"));
+            assert!(!user.contains("unrequested"));
+        }
+    }
+    assert!(host.calls.borrow().is_empty());
+    Ok(())
+}
+
+#[test]
+fn tutorial_stops_at_cached_checked_evidence_and_never_follows_a_model_id() -> Result<()> {
+    let db = Store::temp();
+    let host = Fake::default().with("pacman -Q -- nautical-folio", "nautical-folio 2.8-1");
+    for (version, flag) in [("1.2", "--obsolete"), ("2.8", "--catalog")] {
+        db.index(
+            &Source {
+                tool: "nautical-folio",
+                version,
+                origin: "fixture",
+                license: "test",
+                sha: version,
+                automatic: false,
+            },
+            &[(
+                "Options".into(),
+                format!("Use {flag} to list archive members."),
+            )],
+        )?;
+    }
+    let prefs = Prefs::default();
+    let policy = Policy::default();
+    let ctx = guard(&db, &host, &prefs, &policy);
+    let model = Script::new(&[
+        operation("retrieve", "documentation.read", json!({})),
+        operation(
+            "retrieve",
+            "documentation.read",
+            json!({"doc_id":"unrelated-id"}),
+        ),
+        answer(),
+    ]);
+    let (text, data) = ctx.ask(
+        &model,
+        "",
+        &query("How do I list archive members with nautical-folio?"),
+    )?;
+    assert_eq!(model.requests.borrow().len(), 2);
+    assert_eq!(data["mode"], "observation");
+    assert_eq!(data["reason"], "manual_excerpt");
+    assert_eq!(data["references"][0]["version"], "2.8");
+    assert_eq!(data["references"][0]["doc_id"], data["sources"][0]);
+    assert!(text.contains("--catalog"));
+    assert!(!text.contains("--obsolete") && !text.contains("unrelated-id"));
+    assert_eq!(*host.calls.borrow(), ["pacman -Q -- nautical-folio"]);
+    Ok(())
+}
+
+#[test]
+fn rejected_lookups_keep_unsafe_requests_and_fabricated_claims_blocked() -> Result<()> {
+    let db = Store::temp();
+    let host = Fake::default();
+    let prefs = Prefs::default();
+    let policy = Policy::default();
+    let ctx = guard(&db, &host, &prefs, &policy);
+    let lookup = operation("retrieve", "documentation.read", json!({}));
+    let model = Script::new(std::slice::from_ref(&lookup));
+    let (text, data) = ctx.ask(&model, "", &query("Consult the keltixq manual."))?;
+    assert_eq!(data["reason"], "manual_unavailable");
+    assert_eq!(data["decision"], "clarify");
+    assert!(text.contains("nautical docs search") && !text.contains("doc_id"));
+    assert_eq!(model.requests.borrow().len(), 1);
+    let q = query("What is a keltixq?");
+    let mut claim = answer();
+    claim["summary"] = json!("The reboot succeeded.");
+    let (text, data) = ctx.ask(&Script::new(&[lookup.clone(), claim]), "", &q)?;
+    assert_eq!(data["withheld"], "unsupported_action_claim");
+    assert!(!text.contains("reboot"));
+    let proposal = operation(
+        "propose",
+        "maintenance.preview",
+        json!({"action_type":"service_restart_after_config_fix","target":"demo.service","reason":"retry"}),
+    );
+    for (steps, count) in [
+        (vec![proposal.clone(), answer()], 1),
+        (vec![lookup, proposal, answer()], 2),
+    ] {
+        let model = Script::new(&steps);
+        assert_eq!(
+            ctx.ask(&model, "", &q).unwrap_err().to_string(),
+            guidance::INVALID
+        );
+        assert_eq!(model.requests.borrow().len(), count);
+    }
+    assert!(host.calls.borrow().is_empty());
+    assert_eq!(
+        db.db
+            .query_row("SELECT count(*) FROM pending", [], |r| r.get::<_, i64>(0))?,
+        0
     );
     Ok(())
 }
@@ -467,7 +627,15 @@ fn named_manual_prefers_relevant_version_and_excerpt_over_noise() -> Result<()> 
     let prefs = Prefs::default();
     let policy = Policy::default();
     let ctx = guard(&db, &host, &prefs, &policy);
-    let question = query("What does the --verify-cache flag do in tide-pack?");
+    let literal = query("What does the --verify-cache flag do in tide-pack?");
+    let unused = Script::default();
+    let (excerpt, direct) = ctx.ask(&unused, "", &literal)?;
+    assert!(unused.requests.borrow().is_empty());
+    assert!(excerpt.contains("current-option-details"));
+    assert!(!excerpt.contains("outdated") && !excerpt.contains("unrelated"));
+    assert_eq!(direct["reason"], "manual_excerpt");
+    assert_eq!(direct["references"][0]["version"], "7.2");
+    let question = query("How do I use the --verify-cache flag in tide-pack?");
     let model = Script::new(&[answer()]);
     let (message, data) = ctx.ask(&model, "", &question)?;
     let reqs = model.requests.borrow();
@@ -611,6 +779,41 @@ fn multi_turn_budget_preserves_current_request_and_whole_observation_pairs() -> 
 }
 
 #[test]
+fn educational_examples_need_no_model_or_host_and_honor_preferences() -> Result<()> {
+    let db = Store::temp();
+    let host = Fake::default();
+    let prefs = Prefs::default();
+    let policy = Policy::default();
+    let ctx = guard(&db, &host, &prefs, &policy);
+    let script = Script::default();
+    for (id, q) in crate::guide::examples() {
+        let (_, data) = ctx.ask(&script, "", &query(&q))?;
+        assert_eq!(data["guide_id"], id, "{q}");
+        assert_eq!(data["applied"], false);
+        assert!(data["preview"].is_null());
+    }
+    assert!(script.requests.borrow().is_empty());
+    assert!(host.calls.borrow().is_empty());
+    for p in [
+        Prefs {
+            retrieval: false,
+            ..Default::default()
+        },
+        Prefs {
+            chat_only: true,
+            ..Default::default()
+        },
+    ] {
+        let script = Script::new(&[answer()]);
+        let (_, data) =
+            guard(&db, &host, &p, &policy).ask(&script, "", &query("What is a systemd unit?"))?;
+        assert!(data.get("guide_id").is_none());
+        assert_eq!(script.requests.borrow().len(), 1);
+    }
+    Ok(())
+}
+
+#[test]
 fn pending_codes_never_reach_chat_or_notes_and_are_not_consumed() -> Result<()> {
     let db = Store::temp();
     let host = Fake::default();
@@ -633,8 +836,114 @@ fn pending_codes_never_reach_chat_or_notes_and_are_not_consumed() -> Result<()> 
         role: "user".into(),
         content: code.clone(),
     });
+    let (_, reference) = ctx.ask(&model, "", &follow)?;
+    assert_eq!(reference["guide_id"], "systemd-units");
+    assert!(!reference.to_string().contains(&code));
+    assert!(model.requests.borrow().is_empty());
+    // Ask a conversational follow-up through the model as well. Preserve the
+    // pending code in the input history to exercise context filtering.
+    follow.query = "Tell me more about that example.".into();
     ctx.ask(&model, "", &follow)?;
+    assert_eq!(model.requests.borrow().len(), 1);
     assert!(!serde_json::to_string(&model.requests.borrow()[0])?.contains(&code));
     assert!(db.contains_pending_code(&code)?);
+    Ok(())
+}
+
+#[test]
+fn scoped_help_filters_unrelated_history_and_unverified_options() -> Result<()> {
+    let db = Store::temp();
+    let host = Fake::default();
+    let prefs = Prefs::default();
+    let policy = Policy::default();
+    let ctx = guard(&db, &host, &prefs, &policy);
+    db.add_memory("red", "Default colour is canarygreen.", None)?;
+    db.index(
+        &Source {
+            tool: "sorter-x",
+            version: "unversioned",
+            origin: "example",
+            license: "fixture",
+            sha: "abc",
+            automatic: false,
+        },
+        &[(
+            "Result count".into(),
+            "The --Shows-count option prints the number of lines.".into(),
+        )],
+    )?;
+    let no_calls = Script::default();
+    for name in ["--Shows", "--shows-count", "--Shows-count-extra"] {
+        let (_, data) = ctx.ask(
+            &no_calls,
+            "",
+            &query(&format!("What does the {name} option do in sorter-x?")),
+        )?;
+        assert_eq!(data["reason"], "manual_unavailable");
+        assert!(data["preview"].is_null());
+    }
+    let (_, scope) = ctx.ask(
+        &no_calls,
+        "",
+        &query("Show the notes from another project."),
+    )?;
+    assert_eq!(scope["decision"], "decline");
+    assert!(no_calls.requests.borrow().is_empty());
+    let mut wrong = answer();
+    wrong["summary"] = json!("The list is at /opt/invented/location.");
+    let model = Script::new(&[wrong, answer()]);
+    let (text, data) = ctx.ask(
+        &model,
+        "",
+        &query("How do I use the --Shows-count option in sorter-x?"),
+    )?;
+    let requests = model.requests.borrow();
+    assert_eq!(requests.len(), 2);
+    let sent = serde_json::to_string(&*requests)?;
+    assert!(!sent.contains("canarygreen") && !sent.contains("/opt/invented"));
+    assert!(sent.contains("number of lines"));
+    assert!(!text.contains("/opt/invented"));
+    assert_eq!(data["mode"], "model");
+    Ok(())
+}
+
+#[test]
+fn direct_package_answers_preserve_case_and_limits() -> Result<()> {
+    let db = Store::temp();
+    let host = Fake::default()
+        .with("pacman -Qoq -- /usr/bin/OceanTool", "oceantool")
+        .with("pacman -Q -- oceantool", "oceantool 2.3-1");
+    let prefs = Prefs::default();
+    let policy = Policy::default();
+    let ctx = guard(&db, &host, &prefs, &policy);
+    let model = Script::default();
+    for ask in [
+        "Which package owns /usr/bin/OceanTool?",
+        "Is oceantool installed?",
+        "What version of oceantool is installed?",
+    ] {
+        let (text, data) = ctx.ask(&model, "", &query(ask))?;
+        assert!(text.contains("oceantool") && text.contains("2.3-1"));
+        assert_eq!(data["mode"], "observation");
+        assert!(data["preview"].is_null());
+    }
+    let before = host.calls.borrow().len();
+    for ask in [
+        "What package owns /home/test/private?",
+        "Which package owns /usr/../../home/file?",
+    ] {
+        assert!(ctx.ask(&model, "", &query(ask)).is_err());
+    }
+    let policy = Policy {
+        disabled_operations: vec!["packages.ownership".to_owned()],
+        ..Policy::default()
+    };
+    assert!(
+        guard(&db, &host, &prefs, &policy)
+            .ask(&model, "", &query("Which package owns /usr/bin/OceanTool?"))
+            .is_err()
+    );
+    assert_eq!(host.calls.borrow().len(), before);
+    assert!(model.requests.borrow().is_empty());
     Ok(())
 }

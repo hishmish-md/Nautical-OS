@@ -12,6 +12,10 @@ export GDK_BACKEND="x11"
 export QT_QPA_PLATFORM="xcb"
 export QT_QPA_PLATFORMTHEME="qt6ct"
 
+# Share the selected session with D-Bus and systemd before starting any portal clients.
+dbus-update-activation-environment --systemd DISPLAY XAUTHORITY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE XDG_SESSION_DESKTOP QT_QPA_PLATFORM ||
+    systemctl --user import-environment DISPLAY XAUTHORITY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE XDG_SESSION_DESKTOP QT_QPA_PLATFORM || true
+
 # Initialize theme files, cached wallpaper PNGs, and live installer shortcut
 if command -v nautical-session-init >/dev/null 2>&1; then
     nautical-session-init || true

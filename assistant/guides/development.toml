@@ -1,0 +1,164 @@
+[[topic]]
+id = "docker-running"
+title = "List running Docker containers"
+source = "docker container ls --help"
+groups = [["docker"], ["container", "containers"], ["show", "see", "list", "view", "display"]]
+avoid = ["count", "all", "stopped", "exited", "failed", "compose", "rootless", "remote", "logs", "ports", "inside", "memory", "images", "volumes", "delete", "remove", "kill", "start", "restart", "filter", "sort", "format", "names", "ids", "stats", "users"]
+example = "How do I list running Docker containers?"
+body = '''
+Use Docker's container list with a trusted local context. By default it shows running containers. The example limits output to names and state, keeping start commands and port mappings out of view. An empty list describes only the selected daemon. An unavailable daemon means the list could not be checked.
+
+```sh
+docker container ls --format '{{.Names}} {{.State}}'
+```'''
+
+[[topic]]
+id = "docker-preflight"
+title = "Check rootless Docker prerequisites"
+source = "Nautical Workbench"
+groups = [["docker"], ["rootless", "preflight", "subuid", "subgid"], ["preflight", "prerequisites", "requirements", "ready", "readiness"]]
+avoid = ["install", "enable", "restart", "remote"]
+example = "How do I check the prerequisites for rootless Docker?"
+body = '''
+From a terminal in your regular desktop session, ask Workbench to check the user service, helper programs and subordinate user and group ID ranges.
+
+```sh
+nautical-workbench docker preflight
+```
+
+Read the required checks first. A pass means the prerequisites are present. The check leaves the daemon and containers alone.
+'''
+
+[[topic]]
+id = "docker-socket"
+title = "Distinguish the rootless and system Docker sockets"
+source = "Nautical Workbench"
+groups = [["docker", "docker_host"], ["socket", "sockets", "docker.sock", "endpoint", "docker_host"], ["rootless", "user daemon", "system daemon", "user service"]]
+avoid = ["permissions", "fix", "connect", "remote", "restart"]
+example = "What is the difference between rootless and system Docker sockets?"
+body = '''
+A Docker socket is the local endpoint a client uses to talk to a daemon. Nautical’s rootless user service uses `/run/user/<uid>/docker.sock`, where `<uid>` is your numeric user ID. The system daemon typically uses `/run/docker.sock`. Each daemon has its own containers and images, so changing the endpoint can change what you see.
+'''
+
+[[topic]]
+id = "compose-ports"
+title = "Read a Docker Compose port mapping"
+source = "Nautical Workbench"
+groups = [["compose", "compose.yaml", "docker-compose"], ["port", "ports", "published", "port mapping"]]
+avoid = ["expose publicly", "firewall", "restart", "volumes"]
+example = "How do I read a Docker Compose port mapping?"
+body = '''
+Read the three fields in `127.0.0.1:8080:8080` from left to right. The first selects the host address, the second is the host port, and the last is the port inside the container. Nautical’s Compose template publishes on the host’s loopback address. The application’s listening address inside the container is a separate setting.
+'''
+
+[[topic]]
+id = "compose-storage"
+title = "Compare bind mounts and named volumes in Compose"
+source = "Compose specification"
+groups = [["compose", "compose.yaml", "docker-compose"], ["bind mount", "bind mounts", "named volume", "named volumes", "volumes"]]
+avoid = ["delete", "remove", "prune", "migrate", "backup"]
+example = "What is the difference between a bind mount and a named volume in Compose?"
+body = '''
+A bind mount uses a host path you choose. A named volume uses storage managed by the container engine. In a service’s short volume syntax, `./data:/app/data` uses a relative host directory, while `records:/app/data` refers to a named volume. Both present files at `/app/data` inside the container. Keep a separate backup of important data.
+'''
+
+[[topic]]
+id = "hosting-loopback"
+title = "Understand a development server’s loopback address"
+source = "Nautical Workbench"
+groups = [["server", "hosting", "web app", "host demo", "host-demo"], ["loopback", "localhost", "127.0.0.1"]]
+avoid = ["docker", "compose", "public", "firewall", "forwarding", "tunnel"]
+example = "What does loopback mean for a development server?"
+body = '''
+A server bound to `127.0.0.1` accepts direct IPv4 connections from the same machine. A phone’s `localhost` points to the phone itself. In a virtual machine, the guest has its own loopback interface. Nautical’s hosting demo uses `127.0.0.1:8088` inside the system where the demo runs.
+'''
+
+[[topic]]
+id = "hosting-listener"
+title = "Check whether a local TCP port has a listener"
+source = "ss(8)"
+groups = [["tcp", "hosting", "server", "host-demo", "workbench"], ["port", "8088"], ["listening", "listener", "in use", "occupied", "busy"]]
+avoid = ["docker", "compose", "remote", "loopback", "localhost", "scan", "kill"]
+example = "How can I check whether TCP port 8088 has a listener?"
+body = '''
+The Workbench hosting demo uses TCP port 8088. Ask the local kernel for listening sockets on just that port.
+
+```sh
+ss -ltn 'sport = :8088'
+```
+
+A row below the header shows a listener and its local address. An empty result means no matching listener was visible. This check sends no traffic and cannot confirm application health.
+'''
+
+[[topic]]
+id = "git-short-status"
+title = "Read the two columns in short Git status"
+source = "git-status(1)"
+groups = [["git"], ["status"], ["short", "columns", "letters", "symbols", "porcelain"]]
+avoid = ["conflict", "conflicts", "submodule", "merge"]
+example = "How do I read the two columns in short Git status?"
+body = '''
+For an ordinary tracked file, the first column shows staged changes and the second shows changes still in the working tree. A space means no change in that column. `M ` means a staged modification, ` M` means an unstaged modification, and `MM` means the file changed again after staging. `??` marks an untracked path.
+'''
+
+[[topic]]
+id = "git-staging"
+title = "Compare staged and unstaged Git changes"
+source = "git-diff(1)"
+groups = [["git"], ["staged", "staging", "cached", "index"], ["unstaged", "working tree", "difference", "diff", "next commit"]]
+avoid = ["reset", "discard", "restore", "unstage", "conflict", "submodule", "short"]
+example = "What is the difference between staged and unstaged changes in Git?"
+body = '''
+Git’s index holds the snapshot prepared for the next ordinary commit. A plain `git diff` compares tracked working files with the index. The `--cached` option compares the index with the last commit. A file can appear in both comparisons if you staged one edit and then made another.
+'''
+
+[[topic]]
+id = "cargo-lockfile"
+title = "Understand Cargo.toml and Cargo.lock"
+source = "The Cargo Book"
+groups = [["cargo", "rust", "cargo.toml"], ["cargo.lock", "lockfile", "lock file"]]
+avoid = ["delete", "remove", "regenerate", "update", "conflict"]
+example = "What is the difference between Cargo.toml and Cargo.lock in Rust?"
+body = '''
+`Cargo.toml` describes the package and the dependency versions it accepts. `Cargo.lock` records the exact dependency versions Cargo selected, including indirect dependencies. If two developers have the same manifest but different lockfiles, their builds can use different versions. Compare both files when investigating a dependency change.
+'''
+
+[[topic]]
+id = "cargo-workspace"
+title = "Recognize a Rust workspace"
+source = "The Cargo Book"
+groups = [["cargo", "rust"], ["workspace", "workspaces"], ["members", "member", "root", "packages", "crates", "shared"]]
+avoid = ["create", "add", "remove", "run", "build error"]
+example = "How does a Cargo workspace organize its member packages?"
+body = '''
+A workspace groups related Rust packages. The root `Cargo.toml` contains a `[workspace]` section whose `members` entries identify package directories. Each member has its own manifest. Members normally share a lockfile and a build output directory at the workspace root. A root manifest can organize the workspace without defining a package of its own.
+'''
+
+[[topic]]
+id = "python-interpreter"
+title = "See which Python your shell would use"
+source = "bash(1)"
+groups = [["python", "python3"], ["interpreter", "venv", "virtual environment", "executable"], ["which", "path", "selected", "resolve", "active"]]
+avoid = ["activate", "create", "install", "switch", "change"]
+example = "How do I tell which Python interpreter the shell would use?"
+body = '''
+Ask Bash how it resolves the name `python` without launching the interpreter.
+
+```sh
+type -t python
+type -P python
+```
+
+The first result identifies a file, alias or function. The second shows the executable found through the search path. A path under `.venv/bin` points to a project environment. An alias or function can take precedence over that path.
+'''
+
+[[topic]]
+id = "python-managed"
+title = "Understand an externally managed Python environment"
+source = "PEP 668"
+groups = [["python", "pip"], ["externally managed", "externally-managed-environment", "externally-managed", "pep 668"]]
+avoid = ["bypass", "override", "force", "uninstall", "remove"]
+example = "What does externally managed mean for Python on Nautical?"
+body = '''
+Nautical uses Arch packages to maintain the system Python environment. The externally managed marker tells tools such as pip that another package manager owns those files. A project virtual environment gives that project its own package directory, so its dependencies can differ from the versions used by system tools.
+'''

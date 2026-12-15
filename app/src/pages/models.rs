@@ -1,17 +1,28 @@
 use crate::{
     Ui,
-    bridge::{Job, Reply},
-    model_status::{Choice, Install, Inventory, Server, Target, field, valid_alias},
+    bridge::{Job, Reply, Stop},
+    model_status::{
+        Choice, Install, Inventory, Launch, Outcome, Progress, Server, Target, field, valid_alias,
+    },
     widgets::*,
 };
 use gtk::{Align, glib, prelude::*};
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
+    time::Duration,
 };
 
-#[derive(Clone)]
 struct Panel {
+    visible: Cell<bool>,
+    can_stop: Cell<bool>,
+    reload: Cell<bool>,
+    reader: RefCell<Option<Stop>>,
+    launch: RefCell<Option<Launch>>,
+    clock: RefCell<Option<glib::SourceId>>,
+    inventory_text: gtk::Label,
+    report: gtk::Label,
+    extras: gtk::Box,
     heading: gtk::Label,
     setup: gtk::Label,
     settings: gtk::Button,
@@ -33,50 +44,252 @@ struct Panel {
 }
 
 impl Panel {
-    fn refresh(&self) {
-        let Some(button) = self.refresh.upgrade() else {
-            return;
-        };
-        if !button.is_sensitive() {
-            return;
-        }
-        button.set_sensitive(false);
-        self.state.set_text("Checking…");
-        self.stop.set_sensitive(false);
-        self.selection.set_sensitive(false);
-        let view = self.clone();
-        start(Job::model(&["status"]), move |status| {
-            if !status.ok {
-                let reason = status.message.clone();
-                view.apply(status, Reply::error(reason));
-                return;
-            }
-            start(Job::model(&["list"]), move |list| view.apply(status, list));
-        });
-    }
-
-    fn apply(&self, status: Reply, list: Reply) {
+    // A single reader serializes status and optional inventory work. A cancelled
+    // child must finish before a quickly remapped page can start a fresh read.
+    fn controls(&self) {
+        let busy = self.reader.borrow().is_some();
+        let loading = self.launch.borrow().is_some();
         let Some(refresh) = self.refresh.upgrade() else {
             return;
         };
-        refresh.set_sensitive(true);
+        refresh.set_sensitive(!busy);
+        self.stop.set_sensitive(!busy && self.can_stop.get());
+        self.selection.set_sensitive(!busy && !loading);
+        self.extras
+            .set_sensitive(!loading && refresh.is_sensitive());
+    }
+
+    fn notice(&self, message: &str, error: bool) {
+        self.report.set_text(message);
+        self.report.set_visible(true);
+        if error {
+            self.report.add_css_class("error");
+        } else {
+            self.report.remove_css_class("error");
+        }
+    }
+
+    fn end_follow(&self) {
+        if let Some(timer) = self.clock.take() {
+            timer.remove();
+        }
+        self.launch.take();
+        self.controls();
+    }
+
+    fn leave(&self) {
+        self.visible.set(false);
+        self.reload.set(false);
+        if let Some(reader) = self.reader.borrow().as_ref() {
+            reader.cancel();
+        }
+        self.end_follow();
+    }
+
+    fn begin(self: &Rc<Self>, target: &Target) {
+        self.end_follow();
+        self.launch.replace(Some(Launch::new(target)));
+        self.state.set_text("Preparing…");
+        self.detail
+            .set_text("Checking model files and requesting the local service.");
+        self.controls();
+        let weak = Rc::downgrade(self);
+        self.clock.replace(Some(glib::timeout_add_local(
+            Duration::from_secs(1),
+            move || {
+                let Some(view) = weak.upgrade() else {
+                    return glib::ControlFlow::Break;
+                };
+                if view.tick() {
+                    glib::ControlFlow::Continue
+                } else {
+                    // GLib removes this source on Break.
+                    view.clock.take();
+                    glib::ControlFlow::Break
+                }
+            },
+        )));
+    }
+
+    fn tick(self: &Rc<Self>) -> bool {
+        let (step, elapsed) = {
+            let launch = self.launch.borrow();
+            let Some(launch) = launch.as_ref() else {
+                return false;
+            };
+            let seconds = launch.elapsed();
+            (launch.progress(seconds), seconds)
+        };
+        match step {
+            Progress::Expired => {
+                if let Some(reader) = self.reader.borrow().as_ref() {
+                    reader.cancel();
+                }
+                self.launch.take();
+                self.controls();
+                self.notice("Automatic checks ended after five minutes. The model may still be loading. Use Refresh to check again.", false);
+                return false;
+            }
+            Progress::Preparing => self.notice(
+                &format!("Preparing the local model…  {elapsed} s elapsed. Large files can take several minutes."), false,
+            ),
+            Progress::Waiting | Progress::Check => {
+                self.notice(&format!("Waiting for the local model…  {elapsed} s elapsed. Checking readiness for up to five minutes."), false);
+                if step == Progress::Check && self.reader.borrow().is_none() {
+                    self.read(false);
+                }
+            }
+        }
+        true
+    }
+
+    fn submitted(self: &Rc<Self>, reply: Reply) {
+        let following = self.launch.borrow().is_some();
+        if !reply.ok {
+            self.end_follow();
+            self.notice(
+                &format!(
+                    "{}\nReview Launch options and choose Check launch before retrying.",
+                    reply.message
+                ),
+                true,
+            );
+            if following {
+                self.read(false);
+            }
+            return;
+        }
+        self.active.set(true);
+        self.can_stop.set(true);
+        self.state.set_text("Starting");
+        self.detail
+            .set_text("Waiting for the server to report that it is ready.");
+        self.start.set_label("Start or switch");
+        if !following {
+            // The user left the page or the time limit elapsed during verification.
+            self.notice("Launch requested. Use Refresh to check readiness.", false);
+            self.controls();
+            return;
+        }
+        if let Some(launch) = self.launch.borrow_mut().as_mut() {
+            launch.submitted();
+        }
+        if !self.tick() {
+            self.end_follow();
+        }
+    }
+
+    fn refresh(self: &Rc<Self>) {
+        let inventory = self.launch.borrow().is_none();
+        if inventory {
+            self.report.set_visible(false);
+        }
+        self.read(inventory);
+    }
+
+    fn read(self: &Rc<Self>, inventory: bool) {
+        if !self.visible.get() {
+            return;
+        }
+        if let Some(reader) = self.reader.borrow().as_ref() {
+            if inventory && reader.cancelled() {
+                self.reload.set(true);
+            }
+            return;
+        }
+        if !self
+            .refresh
+            .upgrade()
+            .is_some_and(|button| button.is_sensitive())
+        {
+            return;
+        }
+        if inventory {
+            self.state.set_text("Checking…");
+        }
+        let weak = Rc::downgrade(self);
+        self.reader
+            .replace(Some(start(Job::model(&["status"]), move |status| {
+                let Some(view) = weak.upgrade() else { return };
+                if !view.accept_read() {
+                    return;
+                }
+                if !inventory || !status.ok {
+                    view.apply(status, None);
+                    return;
+                }
+                let weak = Rc::downgrade(&view);
+                view.reader
+                    .replace(Some(start(Job::model(&["list"]), move |list| {
+                        if let Some(view) = weak.upgrade()
+                            && view.accept_read()
+                        {
+                            view.apply(status, Some(list));
+                        }
+                    })));
+            })));
+        self.controls();
+    }
+
+    fn accept_read(self: &Rc<Self>) -> bool {
+        let cancelled = self.reader.take().is_none_or(|job| job.cancelled());
+        if !cancelled && self.visible.get() {
+            return true;
+        }
+        self.controls();
+        if self.reload.replace(false) && self.visible.get() {
+            self.refresh();
+        }
+        false
+    }
+
+    fn apply(&self, status: Reply, list: Option<Reply>) {
         let server = if status.ok {
             Server::parse(&status.message)
         } else {
             Server::Unknown
         };
-        self.active.set(server.active());
+        if server != Server::Unknown {
+            self.active.set(server.active());
+            self.can_stop
+                .set(server.active() || server == Server::Failed);
+        }
         self.state.set_text(server.title());
         self.detail.set_text(&server.detail(&status.message));
-        self.raw
-            .set_text(&format!("{}\n\n{}", status.message, list.message));
-        self.stop
-            .set_sensitive(server.active() || server == Server::Failed);
-        self.start.set_label(if server.active() {
+        self.start.set_label(if self.active.get() {
             "Start or switch"
         } else {
             "Start model"
         });
+        if let Some(list) = list {
+            self.inventory_text
+                .set_text(&format!("Last inventory scan\n{}", list.message));
+            self.inventory_text.set_visible(true);
+            self.apply_inventory(&server, &status.message, list);
+        } else if !status.ok && self.inventory.borrow().choices.is_empty() {
+            self.problems.set_text(&status.message);
+            self.problems.set_visible(true);
+        }
+        self.raw.set_text(&status.message);
+        let outcome = self
+            .launch
+            .borrow_mut()
+            .as_mut()
+            .and_then(|launch| launch.observe(&server, &status.message, launch.elapsed()));
+        if let Some(outcome) = outcome {
+            self.end_follow();
+            match outcome {
+                Outcome::Ready => self.notice("Model ready. Open Assistant to ask a question.", false),
+                Outcome::DifferentModel => self.notice("The server reports a different model. Review its name above before using Assistant.", false),
+                Outcome::Failed => self.notice("The model service failed. Check the diagnostic under Server details. For memory errors, try a shorter context in Launch options.", true),
+                Outcome::Stopped => self.notice("The model stopped before becoming ready. Review Server details and choose Check launch before retrying.", true),
+                Outcome::Unknown => self.notice("Could not confirm readiness. Check Server details and use Refresh to try again.", true),
+            }
+        }
+        self.controls();
+    }
+
+    fn apply_inventory(&self, server: &Server, status: &str, list: Reply) {
         let installed = if list.ok {
             Inventory::parse(&list.message)
         } else {
@@ -114,58 +327,65 @@ impl Panel {
         self.problems.set_visible(!notices.is_empty());
         self.problems.set_text(&notices.join("\n"));
         let explicit = self.preferred.borrow_mut().take();
-        let active = field(&status.message, "mode").map(|s| s.trim_start_matches("custom:"));
+        let previous = self
+            .inventory
+            .borrow()
+            .choices
+            .get(self.mounted.selected() as usize)
+            .cloned();
+        let previous_provider = self.provider.selected();
+        let active = field(status, "mode").map(|s| s.trim_start_matches("custom:"));
         let wanted = explicit
             .as_deref()
+            .or_else(|| previous.as_ref().map(|choice| choice.target.name()))
             .or(if server.active() { active } else { None })
             .or(install.preferred());
         let index = installed.preferred(wanted);
-        let names: Vec<_> = installed.choices.iter().map(Choice::label).collect();
-        let refs: Vec<_> = names.iter().map(String::as_str).collect();
+        let keep_provider = previous.as_ref().is_some_and(|old| {
+            installed.choices.get(index).is_some_and(|item| {
+                item.target == old.target && item.hf == old.hf && item.gguf == old.gguf
+            })
+        });
+        let changed = self.inventory.borrow().choices != installed.choices;
+        self.selection.set_visible(!installed.choices.is_empty());
         self.inventory.replace(installed);
-        self.selection.set_visible(!refs.is_empty());
-        self.selection.set_sensitive(true);
-        self.mounted.set_model(Some(&gtk::StringList::new(&refs)));
-        if !refs.is_empty() {
+        if changed {
+            let names: Vec<_> = self
+                .inventory
+                .borrow()
+                .choices
+                .iter()
+                .map(Choice::label)
+                .collect();
+            let refs: Vec<_> = names.iter().map(String::as_str).collect();
+            self.mounted.set_model(Some(&gtk::StringList::new(&refs)));
+        }
+        if !self.inventory.borrow().choices.is_empty() {
             self.mounted.set_selected(index as u32);
-            selection_changed(
-                &self.mounted,
-                &self.inventory,
-                &self.provider,
-                &self.hint,
-                &self.start,
-                &self.check,
-            );
+            if keep_provider {
+                self.provider.set_selected(previous_provider);
+            }
+            self.selection_changed(!keep_provider);
         }
     }
-}
 
-fn selection_changed(
-    drop: &gtk::DropDown,
-    inventory: &RefCell<Inventory>,
-    provider: &gtk::DropDown,
-    hint: &gtk::Label,
-    run: &gtk::Button,
-    check: &gtk::Button,
-) {
-    let inv = inventory.borrow();
-    let Some(item) = inv.choices.get(drop.selected() as usize) else {
-        return;
-    };
-    let use_cpu = item.gguf && (!item.hf || !inv.vllm);
-    provider.set_selected(if use_cpu { 3 } else { 0 });
-    provider.set_sensitive(item.hf);
-    let supported = (item.gguf && inv.llama) || (item.hf && inv.vllm);
-    run.set_sensitive(supported);
-    check.set_sensitive(supported);
-    hint.set_text(match (use_cpu, supported) {
-        (true, true) => "GGUF is set to use the CPU through llama-server.",
-        (true, false) => "This GGUF needs llama-server. Install it before starting the model.",
-        (false, true) => "The manager checks compatibility and available memory before starting.",
-        (false, false) => {
-            "Hugging Face models need vLLM. See the Complete media guide for the optional runtime."
+    fn selection_changed(&self, choose_default: bool) {
+        let inv = self.inventory.borrow();
+        let Some(item) = inv.choices.get(self.mounted.selected() as usize) else {
+            return;
+        };
+        if choose_default {
+            self.provider
+                .set_selected(if inv.prefer_gguf(item) { 3 } else { 0 });
+            self.provider.set_sensitive(item.hf);
         }
-    });
+        let hint = inv.launch_hint(item, self.provider.selected());
+        self.start.set_sensitive(hint.is_ok());
+        self.check.set_sensitive(hint.is_ok());
+        self.hint.set_text(match hint {
+            Ok(note) | Err(note) => note,
+        });
+    }
 }
 
 fn launch_job(
@@ -216,7 +436,7 @@ fn launch_job(
 pub(super) fn build(ui: &Rc<Ui>) -> gtk::ScrolledWindow {
     let (scroll, body) = page(
         "Local models",
-        "Start a model only when you need it. Diagnostics and manuals always work offline.",
+        "Start a model when you need it. Diagnostics and installed manuals work without one.",
     );
     let install = Install::system();
     let service = card();
@@ -303,12 +523,27 @@ pub(super) fn build(ui: &Rc<Ui>) -> gtk::ScrolledWindow {
     let raw = info("Loading details…");
     raw.add_css_class("mono");
     raw.set_margin_top(7);
-    technical.set_child(Some(&raw));
+    let inventory_text = info("");
+    inventory_text.add_css_class("mono");
+    let details = column(6);
+    details.append(&raw);
+    details.append(&inventory_text);
+    technical.set_child(Some(&details));
     service.append(&technical);
     let inventory = Rc::new(RefCell::new(Inventory::default()));
     let preferred = Rc::new(RefCell::new(None));
     let active = Rc::new(Cell::new(false));
-    let panel = Panel {
+    let extras = column(18);
+    let panel = Rc::new(Panel {
+        visible: Cell::new(false),
+        can_stop: Cell::new(false),
+        reload: Cell::new(false),
+        reader: RefCell::default(),
+        launch: RefCell::default(),
+        clock: RefCell::default(),
+        inventory_text,
+        report: status.clone(),
+        extras: extras.clone(),
         heading: title_text,
         setup,
         settings,
@@ -326,16 +561,40 @@ pub(super) fn build(ui: &Rc<Ui>) -> gtk::ScrolledWindow {
         stop: stop.clone(),
         start: run.clone(),
         check: check.clone(),
-        hint: hint.clone(),
-    };
-    let inv = inventory.clone();
-    let prov = provider.clone();
-    let start_button = run.clone();
-    let validate = check.clone();
-    mounted.connect_selected_notify(move |dd| {
-        selection_changed(dd, &inv, &prov, &hint, &start_button, &validate)
+        hint,
     });
-    refresh.connect_clicked(move |_| panel.refresh());
+    // A dry run describes one selection. Do not leave its result on different settings.
+    let checked = Rc::new(Cell::new(false));
+    let invalidate_check = {
+        let checked = checked.clone();
+        let plan = plan.clone();
+        let status = status.clone();
+        move || {
+            if checked.replace(false) {
+                plan.set_visible(false);
+                status.set_visible(false);
+            }
+        }
+    };
+    for (selector, reset) in [(&mounted, true), (&provider, false)] {
+        let view = Rc::downgrade(&panel);
+        let invalidate = invalidate_check.clone();
+        selector.connect_selected_notify(move |_| {
+            invalidate();
+            if let Some(view) = view.upgrade() {
+                view.selection_changed(reset);
+            }
+        });
+    }
+    for input in [&context, &budget] {
+        let invalidate = invalidate_check.clone();
+        input.connect_changed(move |_| invalidate());
+    }
+    let view = panel.clone();
+    refresh.connect_clicked(move |_| {
+        invalidate_check();
+        view.refresh();
+    });
     for (control, dry_run) in [(&run, false), (&check, true)] {
         let outer = service.downgrade();
         let output = status.clone();
@@ -344,10 +603,11 @@ pub(super) fn build(ui: &Rc<Ui>) -> gtk::ScrolledWindow {
         let context = context.clone();
         let budget = budget.clone();
         let inventory = inventory.clone();
-        let refresh = refresh.downgrade();
+        let view = Rc::downgrade(&panel);
         let active = active.clone();
         let plan = plan.clone();
         let plan_text = plan_text.clone();
+        let checked = checked.clone();
         ui.click(control, move |u| {
             let (Some(c), Some(dd)) = (outer.upgrade(), pick.upgrade()) else {
                 return;
@@ -366,16 +626,22 @@ pub(super) fn build(ui: &Rc<Ui>) -> gtk::ScrolledWindow {
                     return;
                 }
             };
+            let Some(view) = view.upgrade() else { return };
             let output = output.clone();
-            let reload = refresh.clone();
             let plan = plan.clone();
             let plan_text = plan_text.clone();
+            let checked = checked.clone();
             let start = move || {
+                if !view.visible.get() || view.reader.borrow().is_some() || view.launch.borrow().is_some() || !c.is_sensitive() {
+                    return;
+                }
+                checked.set(dry_run);
                 plan.set_visible(false);
                 let message = if dry_run {
                     "Checking files and launch options…"
                 } else {
-                    "Starting the model. The first launch can take several minutes…"
+                    view.begin(&choice.target);
+                    "Preparing the local model. The first launch can take several minutes…"
                 };
                 let report = output.clone();
                 wait(&c, &output, message, job, move |r| {
@@ -383,15 +649,11 @@ pub(super) fn build(ui: &Rc<Ui>) -> gtk::ScrolledWindow {
                         let runtime = field(&r.message, "provider").unwrap_or("the selected provider");
                         report.set_text(&format!("Launch check passed for {} using {runtime}. No model was started.", choice.target.name()));
                         plan_text.set_text(&r.message);
+                        plan_text.set_visible(true);
                         plan.set_expanded(false);
                         plan.set_visible(true);
                     } else if !dry_run {
-                        if r.ok {
-                            report.set_text("Launch requested. Use Refresh to check readiness.");
-                        }
-                        if let Some(b) = reload.upgrade() {
-                            b.emit_clicked();
-                        }
+                        view.submitted(r);
                     }
                 });
             };
@@ -409,45 +671,55 @@ pub(super) fn build(ui: &Rc<Ui>) -> gtk::ScrolledWindow {
         });
     }
     let outer = service.downgrade();
-    let refresh_on_stop = refresh.downgrade();
+    let stop_view = Rc::downgrade(&panel);
     ui.click(&stop, move |_| {
-        plan.set_visible(false);
-        if let Some(c) = outer.upgrade() {
-            let refresh = refresh_on_stop.clone();
-            wait(
-                &c,
-                &status,
-                "Stopping the local model…",
-                Job::model(&["stop"]),
-                move |_| {
-                    if let Some(b) = refresh.upgrade() {
-                        b.emit_clicked();
-                    }
-                },
-            );
+        let (Some(c), Some(view)) = (outer.upgrade(), stop_view.upgrade()) else {
+            return;
+        };
+        if view.reader.borrow().is_some() || !c.is_sensitive() {
+            return;
         }
+        checked.set(false);
+        plan.set_visible(false);
+        view.end_follow();
+        wait(
+            &c,
+            &status,
+            "Stopping the local model…",
+            Job::model(&["stop"]),
+            move |reply| {
+                if reply.ok {
+                    view.notice("Stop requested.", false);
+                }
+                view.read(false);
+            },
+        );
     });
     body.append(&service);
     let (samples, test) = super::check::build(ui, crate::checks::Kind::Model);
     let reset = test.clone();
     refresh.connect_clicked(move |_| reset.clear());
+    let service_view = Rc::downgrade(&panel);
     service.connect_sensitive_notify(move |controls| {
         if !controls.is_sensitive() {
             test.clear();
         }
+        if let Some(panel) = service_view.upgrade() {
+            panel.controls();
+        }
     });
-    service
-        .bind_property("sensitive", &samples, "sensitive")
-        .sync_create()
-        .build();
-    body.append(&samples);
-    body.append(&import_panel(ui, &refresh, preferred));
+    extras.append(&samples);
+    extras.append(&import_panel(ui, &refresh, preferred, &body));
+    body.append(&extras);
     let on_map = refresh.downgrade();
+    let entering = Rc::downgrade(&panel);
     scroll.connect_map(move |_| {
-        if let Some(b) = on_map.upgrade() {
+        if let (Some(b), Some(view)) = (on_map.upgrade(), entering.upgrade()) {
+            view.visible.set(true);
             b.emit_clicked();
         }
     });
+    scroll.connect_unmap(move |_| panel.leave());
     scroll
 }
 
@@ -455,6 +727,7 @@ fn import_panel(
     ui: &Rc<Ui>,
     refresh: &gtk::Button,
     preferred: Rc<RefCell<Option<String>>>,
+    page: &gtk::Box,
 ) -> gtk::Box {
     let custom = card();
     custom.append(&title(
@@ -490,7 +763,8 @@ fn import_panel(
     ui.click(&browse, move |u| chooser(&u.window, &entry, true));
     let entry = path.clone();
     ui.click(&file, move |u| chooser(&u.window, &entry, false));
-    let controls = fields.downgrade();
+    // Verification can write the model registry. Serialize it with server jobs.
+    let controls = page.downgrade();
     let refresh = refresh.downgrade();
     ui.click(&import, move |u| {
         let full = path.text().trim().to_owned();

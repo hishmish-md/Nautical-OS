@@ -61,9 +61,12 @@ Run `nautical-model list` before selecting a profile. The selection during insta
 ```sh
 nautical-model start light --cpu
 nautical-model status
-nautical ask -- "What does the pacman package database contain?"
+nautical-model check
+nautical ask -- "Explain the relationship between a shell and a terminal in two sentences."
 nautical-model stop
 ```
+
+Wait for the status to show a healthy endpoint before running the check. The quick reference also works with the server stopped. Try `nautical guide pacman-database` or open **Documentation → Quick reference**.
 
 On a supported NVIDIA system use `nautical-model start light` or `nautical-model start full`. The runtime may spend time checking model hashes and initializing the provider. Wait for a healthy status before comparing performance. Keep services on loopback. See [adding a signed model](../installer/addons/README.md), [custom models](../runtime/docs/CLI.md) and [assistant settings](../assistant/README.md).
 

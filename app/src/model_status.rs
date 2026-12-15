@@ -3,6 +3,7 @@
 use std::{
     env, fs,
     path::{Path, PathBuf},
+    time::Instant,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -78,7 +79,7 @@ impl Install {
                 "The selected model files appear to be missing. Check Models for details."
             }
             (Profile::Light, true, _) => {
-                "A smaller model for lower VRAM. Start it in Models when you need it."
+                "Open Models to check whether Light can run on this computer."
             }
             (Profile::Full, true, Some(false)) => {
                 "This is stock Qwen without a Nautical fine-tune. Start it when you need it."
@@ -178,7 +179,7 @@ impl Target {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Choice {
     pub target: Target,
     pub gguf: bool,
@@ -205,8 +206,10 @@ impl Choice {
 #[derive(Default, Debug)]
 pub struct Inventory {
     pub choices: Vec<Choice>,
-    pub vllm: bool,
-    pub llama: bool,
+    nvidia: Option<bool>,
+    vllm_gpu: bool,
+    vllm_cpu: bool,
+    llama: bool,
     pub recognized: bool,
     pub broken: bool,
 }
@@ -305,12 +308,19 @@ impl Inventory {
                     });
                 }
                 "PROVIDERS" => {
-                    if let Some((provider, state)) = line.split_once(':')
-                        && state.trim().starts_with("available")
-                    {
+                    if let Some((provider, state)) = line.split_once(':') {
+                        let status = state.split_ascii_whitespace().next();
                         match provider {
-                            "vllm-gpu" | "vllm-cpu" => out.vllm = true,
-                            "llama-server" => out.llama = true,
+                            "nvidia_gpu" => {
+                                out.nvidia = match status {
+                                    Some("detected") => Some(true),
+                                    Some("none") => Some(false),
+                                    _ => None,
+                                }
+                            }
+                            "vllm-gpu" => out.vllm_gpu = status == Some("available"),
+                            "vllm-cpu" => out.vllm_cpu = status == Some("available"),
+                            "llama-server" => out.llama = status == Some("available"),
                             _ => {}
                         }
                     }
@@ -320,6 +330,56 @@ impl Inventory {
         }
         out
     }
+    fn gpu_possible(&self) -> bool {
+        // Older manager versions may list the runtime without a hardware row.
+        // Let Check launch decide unless the GPU is explicitly absent.
+        self.vllm_gpu && self.nvidia != Some(false)
+    }
+
+    pub fn prefer_gguf(&self, item: &Choice) -> bool {
+        item.gguf && (!item.hf || (!self.gpu_possible() && !self.vllm_cpu))
+    }
+
+    pub fn launch_hint(&self, item: &Choice, provider: u32) -> Result<&'static str, &'static str> {
+        let cpu = item.gguf && self.llama;
+        let gpu = item.hf && self.gpu_possible();
+        let cpu_hf = item.hf && self.vllm_cpu;
+        match provider {
+            3 if cpu => Ok(
+                "GGUF is set to use the CPU through llama-server. Choose Check launch before starting.",
+            ),
+            3 if !item.gguf => Err(
+                "This model has no GGUF file. Choose a vLLM provider in Launch options or import a trusted GGUF file for CPU use.",
+            ),
+            3 => Err("This GGUF needs llama-server. Install it before starting the model."),
+            1 if !gpu && cpu => {
+                Err("GPU inference is unavailable. Choose GGUF · CPU in Launch options.")
+            }
+            1 if !gpu && cpu_hf => Err(
+                "GPU inference is unavailable. Choose vLLM · CPU in Launch options and check compatibility.",
+            ),
+            2 if !cpu_hf && cpu => {
+                Err("The vLLM CPU runtime is unavailable. Choose GGUF · CPU in Launch options.")
+            }
+            2 if !cpu_hf => Err(
+                "The vLLM CPU runtime is unavailable. Choose the configured provider or import a local GGUF file.",
+            ),
+            0 if cpu || gpu || cpu_hf => {
+                Ok("Choose Check launch to verify the selected files and runtime before starting.")
+            }
+            1 if gpu => Ok("Choose Check launch to verify GPU compatibility and available memory."),
+            2 if cpu_hf => {
+                Ok("Choose Check launch to verify that the model supports CPU inference.")
+            }
+            _ if self.nvidia == Some(false) => Err(
+                "No NVIDIA GPU was detected. For CPU use, import a trusted GGUF file below. GPU inference in a VM requires a compatible GPU passed through to the guest.",
+            ),
+            _ => Err(
+                "Hugging Face models need vLLM. See the Complete media guide for the optional runtime, or import a trusted GGUF file for CPU use.",
+            ),
+        }
+    }
+
     pub fn preferred(&self, preferred: Option<&str>) -> usize {
         self.choices
             .iter()
@@ -364,7 +424,7 @@ impl Server {
         match self {
             Self::Stopped => "No local model is running.".to_string(),
             Self::Failed => {
-                "The server reported a failure. Review the technical details before retrying."
+                "Open Server details for the service diagnostic. Review Launch options and choose Check launch before retrying."
                     .to_string()
             }
             Self::Unknown => "Could not confirm whether a model is running.".to_string(),
@@ -383,6 +443,81 @@ impl Server {
                 format!("{mode} · {provider}{origin}{idle}")
             }
         }
+    }
+}
+
+// Only an explicit Start creates a follow-up window. The status command is
+// read-only, and the next read is measured from the previous completion.
+pub struct Launch {
+    target: String,
+    started: Instant,
+    next: Option<u64>,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Progress {
+    Preparing,
+    Waiting,
+    Check,
+    Expired,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Outcome {
+    Ready,
+    DifferentModel,
+    Failed,
+    Stopped,
+    Unknown,
+}
+
+impl Launch {
+    const LIMIT: u64 = 300;
+    const INTERVAL: u64 = 5;
+    pub fn new(target: &Target) -> Self {
+        let target = match target {
+            Target::Custom(name) => format!("custom:{name}"),
+            other => other.name().to_owned(),
+        };
+        Self {
+            target,
+            started: Instant::now(),
+            next: None,
+        }
+    }
+
+    pub fn elapsed(&self) -> u64 {
+        self.started.elapsed().as_secs()
+    }
+
+    pub fn submitted(&mut self) {
+        self.next = Some(0);
+    }
+
+    pub fn progress(&self, seconds: u64) -> Progress {
+        if seconds >= Self::LIMIT {
+            return Progress::Expired;
+        }
+        match self.next {
+            None => Progress::Preparing,
+            Some(at) if seconds >= at => Progress::Check,
+            Some(_) => Progress::Waiting,
+        }
+    }
+
+    pub fn observe(&mut self, server: &Server, raw: &str, seconds: u64) -> Option<Outcome> {
+        Some(match server {
+            Server::Failed => Outcome::Failed,
+            Server::Stopped => Outcome::Stopped,
+            Server::Unknown => Outcome::Unknown,
+            Server::Starting | Server::Running => match field(raw, "mode") {
+                None | Some("unknown" | "") => Outcome::Unknown,
+                Some(mode) if mode != self.target => Outcome::DifferentModel,
+                Some(_) if *server == Server::Running => Outcome::Ready,
+                Some(_) => {
+                    self.next = Some(seconds.saturating_add(Self::INTERVAL));
+                    return None;
+                }
+            },
+        })
     }
 }
 
@@ -422,13 +557,40 @@ mod tests {
     fn inventory_only_offers_registered_payloads() {
         let raw = "MODELS\n  light\n    hf: /models/light -> absent\n    gguf: /models/light.gguf -> invalid (truncated)\n  full [active]\n    hf: /models/full -> present (hf, test, 1 GiB)\n    gguf: /models/full.gguf -> absent\nCUSTOM MODELS\n  my-file [default] (gguf, 250 MiB, checksums=1)\n    path: /user/my-file.gguf\n  old [missing] (gguf, 9 GiB, checksums=1)\nPROVIDERS\n  llama-server: available (/usr/bin/llama-server)\n  vllm-gpu: missing (/example)";
         let inventory = Inventory::parse(raw);
-        assert!(inventory.recognized && inventory.broken && inventory.llama && !inventory.vllm);
+        assert!(inventory.recognized && inventory.broken && inventory.llama && !inventory.vllm_gpu);
         assert_eq!(inventory.choices.len(), 2);
         assert_eq!(inventory.choices[0].target, Target::Full);
         assert!(inventory.choices[1].gguf);
         assert_eq!(inventory.preferred(Some("full")), 0);
         assert_eq!(inventory.preferred(None), 1);
         assert!(Inventory::parse("unsupported").choices.is_empty());
+    }
+    #[test]
+    fn light_in_a_vm_distinguishes_an_installed_gpu_runtime_from_a_gpu() {
+        let raw = "MODELS\n  light\n    hf: /m/light -> present (hf, bnb4, 1 GiB)\n    gguf: /m/light.gguf -> present (1 GiB)\nPROVIDERS\n  nvidia_gpu: none (cuda only)\n  vllm-gpu: available (/bin/vllm)\n  vllm-cpu: missing (/cpu/vllm)\n  llama-server: available (/bin/llama-server)";
+        let vm = Inventory::parse(raw);
+        let light = &vm.choices[0];
+        assert!(vm.prefer_gguf(light));
+        assert!(vm.launch_hint(light, 3).is_ok());
+        assert!(vm.launch_hint(light, 1).unwrap_err().contains("GGUF"));
+        assert!(vm.launch_hint(light, 2).is_err());
+
+        let hf = Inventory::parse(&raw.replace("present (1 GiB)", "absent"));
+        assert!(
+            hf.launch_hint(&hf.choices[0], 0)
+                .unwrap_err()
+                .contains("No NVIDIA GPU")
+        );
+        assert!(hf.launch_hint(&hf.choices[0], 3).is_err());
+
+        let native =
+            Inventory::parse(&raw.replace("none (cuda only)", "detected (cuda, total=16384 MiB)"));
+        assert!(!native.prefer_gguf(light));
+        assert!(native.launch_hint(light, 1).is_ok());
+        let legacy = Inventory::parse(&raw.replace("nvidia_gpu:", "unknown:"));
+        assert!(legacy.launch_hint(light, 0).is_ok());
+        let cpu = Inventory::parse(&raw.replace("vllm-cpu: missing", "vllm-cpu: available"));
+        assert!(cpu.launch_hint(light, 2).is_ok());
     }
     #[test]
     fn added_media_keeps_origin_visible_on_no_model_install() {
@@ -457,6 +619,53 @@ mod tests {
         let full = install.guide(&inventory);
         assert!(full.detail.contains("upstream Qwen") && full.show_settings);
     }
+    #[test]
+    fn cold_start_waits_for_submission_and_spaces_readiness_checks() {
+        let mut watch = Launch::new(&Target::Light);
+        assert_eq!(watch.progress(12), Progress::Preparing);
+        watch.submitted();
+        assert_eq!(watch.progress(12), Progress::Check);
+        assert_eq!(watch.observe(&Server::Starting, "mode: light", 13), None);
+        assert_eq!(watch.progress(17), Progress::Waiting);
+        assert_eq!(watch.progress(18), Progress::Check);
+        // An explicit refresh during warmup moves the next read forward too.
+        assert_eq!(watch.observe(&Server::Starting, "mode: light", 121), None);
+        assert_eq!(watch.progress(122), Progress::Waiting);
+        assert_eq!(watch.progress(299), Progress::Check);
+        assert_eq!(watch.progress(300), Progress::Expired);
+        assert_eq!(Launch::new(&Target::Full).progress(301), Progress::Expired);
+    }
+
+    #[test]
+    fn only_a_healthy_matching_server_is_a_success() {
+        let mut watch = Launch::new(&Target::Custom("blue".into()));
+        watch.submitted();
+        for (status, expected) in [
+            (
+                "state: running\nmode: custom:blue\nhealth: ready",
+                Outcome::Ready,
+            ),
+            (
+                "state: running\nmode: custom:red\nhealth: ready",
+                Outcome::DifferentModel,
+            ),
+            ("state: starting\nmode: light", Outcome::DifferentModel),
+            (
+                "state: running\nmode: custom:blue\nhealth: unreachable",
+                Outcome::Unknown,
+            ),
+            ("state: running\nhealth: ready", Outcome::Unknown),
+            ("state: failed", Outcome::Failed),
+            ("state: stopped (no-ai)", Outcome::Stopped),
+            ("", Outcome::Unknown),
+        ] {
+            assert_eq!(
+                watch.observe(&Server::parse(status), status, 45),
+                Some(expected)
+            );
+        }
+    }
+
     #[test]
     fn readiness_requires_health() {
         assert_eq!(

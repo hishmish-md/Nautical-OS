@@ -100,12 +100,13 @@ nautical-ui --settings</code></pre>
           <thead><tr><th>Complete profile</th><th>Total VRAM target</th><th>CPU alternative</th></tr></thead>
           <tbody>
             <tr><td>Light · tuned Qwen2.5 3B</td><td>8 GB</td><td>Q8_0 GGUF</td></tr>
-            <tr><td>Full · tuned Qwen2.5 7B</td><td>12 GB</td><td>Full GGUF</td></tr>
+            <tr><td>Full · tuned Qwen2.5 7B</td><td>12 GB</td><td>Q6_K GGUF</td></tr>
           </tbody>
         </table>
       </div>
       <p>Both use bitsandbytes (BNB) 4-bit NF4 weights with vLLM on supported NVIDIA hardware. Each target includes the graphical desktop. Actual memory use varies with context length, the driver and other apps. Run <strong>Tools → Check hardware</strong> and confirm available memory on your own machine.</p>
-      <p>Automatic selection budgets 1 GiB for the desktop. With too little free VRAM or no suitable NVIDIA device, it can choose the matching CPU GGUF through <code>llama-server</code> when available. CPU inference uses system RAM. Use <strong>Models → Check launch</strong> to review the provider before starting.</p>
+      <p>The automatic budget counts other apps against the total, allows 256 MiB for temporary use and keeps 1 GiB free on the physical GPU. With too little free VRAM or no suitable NVIDIA device, Nautical can choose the matching CPU GGUF through <code>llama-server</code>. CPU inference uses system RAM. Use <strong>Models → Check launch</strong> to review the provider before starting.</p>
+      <p>In a virtual machine, select the installed model and <strong>GGUF · CPU</strong> under <strong>Launch options</strong>. Choose <strong>Start model</strong>. The first launch can take a few minutes while files are verified and loaded. Wait for <strong>Running</strong> before asking a question. If needed, use <strong>Refresh</strong> to check again.</p>
       <pre><code>nautical-model list
 nautical-model start light --dry-run
 nautical-model start light
@@ -164,6 +165,11 @@ nautical ask --project workshop -- "What do you remember about this project?"</c
       </ul>
 
       <h2 id="docs-and-changes">I have a new tool</h2>
+      <p>Open <strong>Documentation → Quick reference</strong> for built-in notes on packages, services, development, Docker and Nautical. Search for a term such as “inode” or “staging”. No model or network connection is required. Use the terminal to list topics or read one by its ID.</p>
+      <pre><code>nautical guide
+nautical guide pacman-files
+nautical guide docker-running</code></pre>
+      <p>For an exact option, ask a question such as “What does the --extract flag of tar do?” With local documentation enabled, Nautical can quote the matching section directly. If it cannot verify the spelling, check the tool name and installed version.</p>
       <p>Start with its installed manual. This example indexes <code>tar</code> and searches its documentation without running the program.</p>
       <pre><code>nautical docs index tar
 nautical docs search --tool tar -- extract</code></pre>

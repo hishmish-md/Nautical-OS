@@ -250,6 +250,23 @@ class HardwareChecks(unittest.TestCase):
         gpu = self.collect(host)["checks"]["nvidia.telemetry"]["evidence"]["gpus"][0]
         self.assertFalse(gpu["light_memory_gate"])
 
+    def test_automatic_vram_gates_include_desktop_load_and_default_limits(self):
+        # (total MiB, free MiB, Light, Full). The two session targets are independent.
+        for total, free, light, full in (
+                (8192, 8192, True, False),    # 85% default fraction limits Full.
+                (12288, 8192, True, True),   # Exactly 1 GiB left after Full's minimum.
+                (16384, 12288, True, True),  # Exactly 3,840 MiB remain for Light.
+                (16384, 12287, False, True),
+                (16384, 11520, False, True),  # Exactly 7,168 MiB remain for Full.
+                (16384, 11519, False, False),
+                (16384, 10240, False, False),
+                (16384, 0, False, False)):
+            with self.subTest(total=total, free=free):
+                row = f"NVIDIA GeForce RTX 5060 Ti, 599.80.01, {total}, {free}, 12.0"
+                gpu, = PROBE["nvidia_rows"](row, True)
+                self.assertEqual(gpu["after_desktop_reserve_mib"], max(0, free - 1024))
+                self.assertEqual((gpu["light_memory_gate"], gpu["full_memory_gate"]), (light, full))
+
     def test_non_nautical_refuses_extended_probes(self):
         host = Fixture()
         host.files["/usr/share/nautical/os-release"] = "ID=arch\n"

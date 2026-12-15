@@ -151,18 +151,22 @@ def nvidia_rows(output, with_capability):
             name, driver, total, free, *extra = [part.strip() for part in row]
             if not all(re.fullmatch(r"[0-9]{1,7}", item) for item in (total, free)):
                 continue
-            full, available = int(total), int(free)
-            if not 0 <= available <= full or not full:
+            capacity, available = int(total), int(free)
+            if not 0 <= available <= capacity or not capacity:
                 continue
             family = re.fullmatch(r"(?:NVIDIA )?(?:GeForce )?((?:RTX|GTX) [0-9]{3,4}"
                                   r"(?: Ti)?(?: SUPER)?(?: Laptop GPU)?)", name)
             cap = allowed(extra[0], r"[0-9]{1,2}\.[0-9]") if extra else None
-            # Match runtime/src/provider.rs. These are memory gates, not actual inference results.
-            budget = max(0, available - 1024)
+            # Mirror compute_gpu_memory_plan with default preferences. Never read a user's config.
+            remaining = max(0, available - 1024)
+            limit = min(remaining, capacity * 85 // 100)
+            committed = capacity - available + 256  # Existing use plus transient allowance.
+            light = min(limit, 4352, max(0, 8192 - committed))
+            full = min(limit, 8192, max(0, 12288 - committed))
             devices.append({"model": family.group(1) if family else "other NVIDIA",
                             "driver": allowed(driver, DRIVER), "compute_capability": cap,
-                            "total_mib": full, "free_mib": available, "after_desktop_reserve_mib": budget,
-                            "light_memory_gate": budget >= 3840, "full_memory_gate": budget >= 7168})
+                            "total_mib": capacity, "free_mib": available, "after_desktop_reserve_mib": remaining,
+                            "light_memory_gate": light >= 3840, "full_memory_gate": full >= 7168})
     except csv.Error:
         return []
     return devices
@@ -337,7 +341,7 @@ class Report:
             return
         mismatch = any(self.driver and gpu["driver"] and self.driver != gpu["driver"] for gpu in rows)
         self.note("nvidia.telemetry", "fail" if mismatch else "pass",
-                  "Management and kernel drivers differ." if mismatch else "Point-in-time NVIDIA memory and capability.",
+                  "Management and kernel drivers differ." if mismatch else "NVIDIA memory and default launch estimates.",
                   rtx_5060_ti=any(gpu["model"] == "RTX 5060 Ti" for gpu in rows), gpus=rows)
 
     def kernels(self):

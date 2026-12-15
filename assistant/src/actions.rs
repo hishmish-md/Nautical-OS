@@ -44,20 +44,27 @@ pub fn diagnose(
                 )
             })
             .transpose()?;
-        let current = collect::diagnostic(
-            host,
-            prefs,
-            policy,
-            opts.mode(),
-            opts.project.as_deref(),
-            opts.service.as_deref(),
-        )?;
+        let current = if opts.mode() == "security" {
+            collect::security::report(host, paths, prefs, policy)
+        } else {
+            collect::diagnostic(
+                host,
+                prefs,
+                policy,
+                opts.mode(),
+                opts.project.as_deref(),
+                opts.service.as_deref(),
+            )?
+        };
         if let Some(saved) = baseline {
             return reports::comparison(&saved, current.1);
         }
         current
     };
     if opts.save {
+        if opts.mode() == "security" {
+            collect::security::check_destination(&paths.data)?;
+        }
         private_dir(&paths.data)?;
         let mut tmp = tempfile::NamedTempFile::new_in(&paths.data)?;
         serde_json::to_writer(tmp.as_file_mut(), &json!({"message":message,"data":data}))?;

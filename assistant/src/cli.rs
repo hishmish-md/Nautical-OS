@@ -55,6 +55,11 @@ pub enum Cmd {
     },
     /// Review, edit or forget durable notes.
     Memory(Memory),
+    /// Browse the built-in offline quick reference, optionally by topic ID.
+    Guide {
+        /// Topic ID from the reference list.
+        id: Option<String>,
+    },
     /// Work with manuals and local documentation.
     Docs {
         #[command(subcommand)]
@@ -180,7 +185,7 @@ pub struct Diagnose {
     /// Memory, failed units, root filesystem capacity and inodes (default).
     #[arg(long, group = "mode")]
     quick: bool,
-    /// Include all targeted checks, selected packages and firewall services.
+    /// General system checks, selected packages and firewall services.
     #[arg(long, group = "mode")]
     full: bool,
     /// Graphics, driver, video memory and DRM.
@@ -204,6 +209,9 @@ pub struct Diagnose {
     /// Firmware mode, boot time and failed services.
     #[arg(long, group = "mode")]
     boot: bool,
+    /// Local package integrity, firewall unit state and Nautical privacy metadata.
+    #[arg(long, group = "mode", conflicts_with = "project")]
+    security: bool,
     /// Save the latest report to private per-user data storage.
     #[arg(long, conflicts_with = "last")]
     pub save: bool,
@@ -231,6 +239,8 @@ impl Diagnose {
             "desktop"
         } else if self.boot {
             "boot"
+        } else if self.security {
+            "security"
         } else {
             "quick"
         }
@@ -364,6 +374,10 @@ mod tests {
             "memory snapshot --ttl-days 7",
             "diagnose --quick --save",
             "diagnose --quick --compare",
+            "diagnose --security",
+            "diagnose --security --save",
+            "diagnose --security --compare",
+            "diagnose --security --explain",
             "diagnose --docker --project harbor --service web --compare",
             "diagnose --quick --explain",
             "diagnose --last --explain",
@@ -378,6 +392,9 @@ mod tests {
         }
         for args in [
             "diagnose --full --quick",
+            "diagnose --security --full",
+            "diagnose --security --project test",
+            "diagnose --security --last",
             "diagnose --compare --save",
             "diagnose --compare --last",
             "diagnose --compare --explain",

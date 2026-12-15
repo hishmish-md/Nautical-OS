@@ -83,7 +83,7 @@ Supported keys:
 - `cpu_threads` (`1..=256` or `auto`, default `auto`)
 - `cpu_kv_cache_space_gib` (`1..=128`, default `4`)
 - `max_num_seqs_gpu` (`1..=256`, default `1`)
-- `max_num_seqs_cpu` (`1..=64`, default `1`)
+- `max_num_seqs_cpu` (`1..=64`, default `1`) controls concurrent CPU requests. GGUF sessions share the configured context pool and turn off the extra RAM prompt cache and slot inspection endpoint. An active request still needs its working memory. Stop a model to release its process.
 - `idle_unload_minutes` (`0..=1440`, default `30`; `0` disables idle unloading)
 - `verify_checksums` (`true`/`false`, default `true`)
 - `allow_gguf_fallback` (`true`/`false`, default `true`)

@@ -5,6 +5,7 @@ mod config;
 mod docs;
 mod engine;
 mod evidence;
+mod guide;
 mod history;
 mod host;
 mod model;
@@ -15,6 +16,7 @@ mod readings;
 mod relevance;
 mod reports;
 mod store;
+mod unit_report;
 mod window;
 
 use crate::{
@@ -104,6 +106,7 @@ fn chat(guard: &Guard<'_>, instructions: &str, mut shared: Option<&history::Shar
 fn run(cli: Cli) -> Result<Reply> {
     let host = Linux;
     let command = match cli.command {
+        Cmd::Guide { id } => return guide::browse(id.as_deref()),
         Cmd::Completions { shell } => {
             ensure!(!cli.json, "Completions require plain output");
             let mut output = Vec::new();
@@ -140,7 +143,14 @@ fn run(cli: Cli) -> Result<Reply> {
         return project::scan(cmd, &paths);
     }
     let policy = Policy::load()?;
-    let prefs = Prefs::load(&paths)?;
+    // These fixed checks use only policy-controlled collectors. Skip assistant
+    // preferences and model configuration when inspecting their metadata.
+    let prefs = match &command {
+        Cmd::Diagnose(opts) if !opts.explain && (opts.mode() == "security" || opts.last) => {
+            Prefs::default()
+        }
+        _ => Prefs::load(&paths)?,
+    };
     let command = match command {
         Cmd::Status => {
             let model = LocalModel::new(&prefs)?;

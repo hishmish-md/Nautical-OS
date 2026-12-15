@@ -229,12 +229,17 @@ fn gib(mib: u64) -> String {
 impl Gpu {
     fn summary(self, driver_ok: bool) -> Result<String, Issue> {
         let remaining = self.free_mib.saturating_sub(1024);
-        if self.total_mib == 0
-            || self.total_mib > 9_999_999
-            || self.free_mib > self.total_mib
-            || self.after_desktop_reserve_mib != remaining
-            || self.light_memory_gate != (remaining >= 3840)
-            || self.full_memory_gate != (remaining >= 7168)
+        if !(1..=9_999_999).contains(&self.total_mib) || self.free_mib > self.total_mib {
+            return Err(Issue::Invalid);
+        }
+        // Mirror the default runtime budget, including existing use and transient allocations.
+        let limit = remaining.min(self.total_mib * 85 / 100);
+        let committed = self.total_mib - self.free_mib + 256;
+        let light = limit.min(4352).min(8192_u64.saturating_sub(committed));
+        let full = limit.min(8192).min(12288_u64.saturating_sub(committed));
+        if self.after_desktop_reserve_mib != remaining
+            || self.light_memory_gate != (light >= 3840)
+            || self.full_memory_gate != (full >= 7168)
         {
             return Err(Issue::Invalid);
         }
@@ -251,12 +256,13 @@ impl Gpu {
         };
         let estimate = if !driver_ok {
             "Review the driver before considering GPU inference."
-        } else if self.full_memory_gate {
-            "Light and Full meet the memory estimate."
-        } else if self.light_memory_gate {
-            "Only Light meets the memory estimate."
         } else {
-            "Neither profile meets the memory estimate."
+            match (self.light_memory_gate, self.full_memory_gate) {
+                (true, true) => "Light and Full fit their default GPU budgets.",
+                (true, false) => "Only Light fits its default GPU budget.",
+                (false, true) => "Only Full fits. Light has a smaller GPU budget.",
+                (false, false) => "Neither profile fits its default GPU budget.",
+            }
         };
         Ok(format!(
             "{name}  ·  {} free of {}. {} after a 1 GiB desktop reserve. {estimate}",
@@ -570,7 +576,7 @@ mod tests {
         checks["system"]["evidence"]["mode"] = json!("installed");
         checks["system.reference"]["evidence"]["usable_memory_mib"] = json!(31744);
         checks["nvidia.telemetry"]["evidence"]["gpus"] = json!([{
-            "model":"RTX 5060 Ti", "total_mib":16384, "free_mib":4864,
+            "model":"RTX 5060 Ti", "total_mib":8192, "free_mib":4864,
             "after_desktop_reserve_mib":3840,"light_memory_gate":true,"full_memory_gate":false
         }]);
         json!({"schema":"nautical-hardware-v1","mode":"installed","result":"pass",
@@ -592,6 +598,33 @@ mod tests {
         assert!(parse(Kind::Hardware, 0, &data).is_err());
         data["checks"]["nvidia.telemetry"]["evidence"]["gpus"][0]["full_memory_gate"] = json!(true);
         assert!(parse(Kind::Hardware, 1, &data).is_err());
+    }
+
+    #[test]
+    fn automatic_vram_gates_are_independent_and_include_desktop_load() {
+        for (total, free, light, full, expected) in [
+            (8192_u64, 8192_u64, true, false, "Only Light"),
+            (12288, 8192, true, true, "Light and Full"),
+            (16384, 12288, true, true, "Light and Full"),
+            (16384, 12287, false, true, "Only Full"),
+            (16384, 11520, false, true, "Only Full"),
+            (16384, 11519, false, false, "Neither profile"),
+            (16384, 10240, false, false, "Neither profile"),
+            (16384, 0, false, false, "Neither profile"),
+        ] {
+            let mut data = hardware();
+            let gpu = &mut data["checks"]["nvidia.telemetry"]["evidence"]["gpus"][0];
+            gpu["total_mib"] = json!(total);
+            gpu["free_mib"] = json!(free);
+            gpu["after_desktop_reserve_mib"] = json!(free.saturating_sub(1024));
+            gpu["light_memory_gate"] = json!(light);
+            gpu["full_memory_gate"] = json!(full);
+            let report = parse(Kind::Hardware, 0, &data).unwrap();
+            assert!(report.observations[1].1.contains(expected));
+            data["checks"]["nvidia.telemetry"]["evidence"]["gpus"][0]["light_memory_gate"] =
+                json!(!light);
+            assert!(parse(Kind::Hardware, 0, &data).is_err());
+        }
     }
 
     #[test]

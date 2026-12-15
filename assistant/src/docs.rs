@@ -43,7 +43,7 @@ static SCRIPT: LazyLock<Regex> = LazyLock::new(|| {
         .unwrap()
 });
 static FONT: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\\f(?:\[[^\]]+\]|[A-Za-z0-9])").unwrap());
+    LazyLock::new(|| Regex::new(r"\\[fF](?:\[[^\]]+\]|\([A-Za-z0-9]{2}|[A-Za-z0-9])").unwrap());
 
 fn html(s: &str) -> String {
     let a = SCRIPT.replace_all(s, " ");
@@ -71,7 +71,23 @@ fn man(s: &str) -> String {
             }
             if matches!(
                 tag,
-                ".TH" | ".Dt" | ".if" | ".ie" | ".de" | ".so" | ".nr" | ".ds" | ".tr" | ".el"
+                ".TH"
+                    | ".Dt"
+                    | ".if"
+                    | ".ie"
+                    | ".de"
+                    | ".so"
+                    | ".nr"
+                    | ".ds"
+                    | ".tr"
+                    | ".el"
+                    | ".RS"
+                    | ".RE"
+                    | ".sp"
+                    | ".ne"
+                    | ".TP"
+                    | ".PD"
+                    | ".in"
             ) {
                 continue;
             }
@@ -84,6 +100,11 @@ fn man(s: &str) -> String {
             .replace("\\-", "-")
             .replace("\\&", "")
             .replace("\\~", " ")
+            .replace("\\(aq", "'")
+            .replace("\\(cq", "’")
+            .replace("\\(lq", "“")
+            .replace("\\(rq", "”")
+            .replace("\\(en", "–")
             .replace("\\(em", "—");
         result.push_str(&cleaned);
         result.push('\n')
@@ -388,28 +409,41 @@ fn live_version(host: &dyn Host, store: &Store, policy: &Policy, tool: &str) -> 
 // sentence. Prefer an explicit option and the named tool to general words in
 // every manual. Only probe regular files in the fixed local manual trees.
 fn named_tool(store: &Store, query: &str, terms: &[String]) -> Result<Option<String>> {
+    select_tool(store, query, terms, |tool| {
+        local_manual_path(tool).is_some()
+    })
+}
+
+fn select_tool(
+    store: &Store,
+    query: &str,
+    terms: &[String],
+    has_manual: impl Fn(&str) -> bool,
+) -> Result<Option<String>> {
     let lower = query.to_ascii_lowercase();
-    let asks_about_usage = [
-        "how ",
-        "manual",
-        "man ",
-        "syntax",
-        "options",
-        "--",
-        "flag",
-        "document",
-        "docs ",
-        "usage",
-        "example",
-        "tool ",
-        "command ",
-        "reference",
-        "what does",
-        "explain",
-        "help ",
-    ]
-    .iter()
-    .any(|s| lower.contains(s));
+    let teaching = relevance::instructional(&lower);
+    let asks_about_usage = teaching
+        || [
+            "how ",
+            "manual",
+            "man ",
+            "syntax",
+            "options",
+            "--",
+            "flag",
+            "document",
+            "docs ",
+            "usage",
+            "example",
+            "tool ",
+            "command ",
+            "reference",
+            "what does",
+            "explain",
+            "help ",
+        ]
+        .iter()
+        .any(|s| lower.contains(s));
     let mut candidates = Vec::new();
     for word in terms.iter().filter(|t| protocol::tool_name(t)) {
         let indexed = store.indexed_tool(word)?;
@@ -427,10 +461,13 @@ fn named_tool(store: &Store, query: &str, terms: &[String]) -> Result<Option<Str
         .iter()
         .any(|prefix| lower.contains(&format!("{prefix}{word}")))
             || lower.contains(&format!("{word} -"));
-        if !indexed && ((!explicit && !asks_about_usage) || local_manual_path(word).is_none()) {
+        if !indexed && ((!explicit && !asks_about_usage) || !has_manual(word)) {
             continue;
         }
-        candidates.push(((explicit, indexed), word));
+        // In a definition the first meaningful word is often the executable.
+        // A cached page for an incidental word must not hide a new named tool.
+        let subject = teaching && terms.first() == Some(word);
+        candidates.push(((explicit, subject, indexed), word));
     }
     candidates.sort_by_key(|(key, _)| std::cmp::Reverse(*key));
     Ok(candidates.first().map(|(_, word)| (*word).clone()))
@@ -462,8 +499,8 @@ fn focus(rows: &mut [Doc], terms: &[String]) {
         let haystack = format!("{} {}", row.title, row.excerpt).to_ascii_lowercase();
         let score: usize = terms
             .iter()
-            .filter(|t| haystack.contains(t.as_str()))
-            .map(|t| if t.starts_with('-') { 10 } else { 1 })
+            .filter_map(|t| relevance::term_match(&haystack, t))
+            .map(|(score, _)| score)
             .sum();
         std::cmp::Reverse(score)
     });
@@ -490,13 +527,49 @@ pub fn model_context(
             terms.push(tool.clone())
         }
         let mut rows = version_search(store, &tool, installed.as_deref(), &terms.join(" "))?;
+        // Introductory sections often use different vocabulary from the
+        // question. Never substitute them for an explicitly requested option.
+        if rows.is_empty()
+            && relevance::instructional(&query.to_ascii_lowercase())
+            && !terms.iter().any(|word| word.starts_with('-'))
+        {
+            rows = version_search(store, &tool, installed.as_deref(), &tool)?;
+        }
+        let switches = relevance::long_options(query);
+        if !switches.is_empty() {
+            rows.retain(|row| {
+                let body = format!("{} {}", row.title, row.excerpt);
+                let present = relevance::long_options(&body);
+                switches.iter().any(|item| present.contains(item))
+            });
+        }
         focus(&mut rows, &terms);
+        // Querying installed state differs from searching downloadable files.
+        // Use the manual's own operation headings to break the ambiguity.
+        if tool == "pacman" && query.to_ascii_lowercase().contains("installed") {
+            rows.sort_by_key(|doc| !doc.title.to_ascii_lowercase().starts_with("query options"));
+        }
         rows.truncate(2);
         return Ok(rows);
+    }
+    // An option on a different tool can have the opposite effect. When the
+    // question names no known tool, never guess the owner from a switch alone.
+    if !relevance::long_options(query).is_empty() {
+        return Ok(vec![]);
     }
     let mut versions = std::collections::BTreeMap::new();
     let mut selected = Vec::new();
     for row in store.search(&terms.join(" "), None, None)? {
+        // FTS returns OR matches. A single common word such as "file" can
+        // otherwise introduce a wholly unrelated manual into a conversation.
+        let text = format!("{} {}", row.title, row.excerpt).to_ascii_lowercase();
+        let hits = terms
+            .iter()
+            .filter(|term| relevance::term_match(&text, term).is_some())
+            .count();
+        if hits < 2 && !(hits == 1 && terms.len() == 1 && terms[0].len() >= 5) {
+            continue;
+        }
         if row.version != "unversioned" {
             let current = versions
                 .entry(row.tool.clone())
@@ -658,6 +731,37 @@ mod tests {
             sections(&man(".SH OPTIONS\n.B \\-\\-check\n.nf"), "demo")[0].1,
             "--check"
         );
+    }
+    #[test]
+    fn first_use_can_select_an_unindexed_manual_over_an_incidental_cached_page() -> Result<()> {
+        let db = Store::temp();
+        db.index(
+            &Source {
+                tool: "process",
+                version: "unversioned",
+                origin: "test",
+                license: "fixture",
+                sha: "p",
+                automatic: false,
+            },
+            &[("Description".into(), "Process monitor.".into())],
+        )?;
+        for question in [
+            "What is a sciflux process?",
+            "How do I list process groups with sciflux?",
+            "Which option prints process IDs in sciflux?",
+        ] {
+            let terms = relevance::terms(question);
+            let selected = select_tool(&db, question, &terms, |name| name == "sciflux")?;
+            assert_eq!(selected.as_deref(), Some("sciflux"), "{question}");
+        }
+        // An ordinary statement must not cause an automatic filesystem probe.
+        let question = "Sciflux crashed.";
+        let selected = select_tool(&db, question, &relevance::terms(question), |_| {
+            panic!("unexpected probe")
+        })?;
+        assert!(selected.is_none());
+        Ok(())
     }
     #[test]
     fn model_version_is_only_a_hint() -> Result<()> {

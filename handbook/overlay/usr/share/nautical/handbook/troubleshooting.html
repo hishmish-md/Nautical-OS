@@ -70,8 +70,16 @@ nautical diagnose --gpu
 nautical diagnose --storage
 nautical diagnose --docker
 nautical diagnose --desktop
-nautical diagnose --boot</code></pre>
+nautical diagnose --boot
+nautical diagnose --security</code></pre>
       <p>These checks work without a model. For a desktop session summary, use <code>nautical-fallback-diagnostics --print</code>. For maintenance readiness, use <code>nautical-recovery maintenance</code>.</p>
+      <p><strong>Local security</strong> checks selected package files, local permissions and firewall service states. Review unexpected results individually. An active firewall service cannot establish which rules are in effect.</p>
+
+      <h2 id="diagnose-unit">Check a failed system service</h2>
+      <p>Replace <code>cups.service</code> with one exact system unit, including the suffix. The first question reads its state. The second also checks up to 24 accessible journal entries from this boot when local policy allows it. Neither question needs a running model.</p>
+      <pre><code>nautical ask -- "Is cups.service active?"
+nautical ask -- "Why did cups.service fail?"</code></pre>
+      <p>The report groups messages into counts. A missing file and a denied permission call for different checks. Compare the expected path with the installed files or review who owns the path and which account the service runs under. Journal text stays out of the model. This report leaves the service unchanged.</p>
 
       <h2 id="compare-diagnoses">Compare a saved report with a fresh check</h2>
       <ol>

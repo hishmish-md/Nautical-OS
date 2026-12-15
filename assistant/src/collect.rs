@@ -8,6 +8,8 @@ use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 
+pub mod security;
+
 pub fn inspect(
     host: &dyn Host,
     prefs: &Prefs,
@@ -259,7 +261,17 @@ fn owner(host: &dyn Host, path: &str) -> Result<Value> {
         "Expected one package owner"
     );
     let info = host.get("pacman", &["-Q", "--", package])?;
-    Ok(json!({"file_path":path,"owner_package":package,"version":info.split_whitespace().nth(1)}))
+    let mut words = info.split_whitespace();
+    ensure!(
+        words.next() == Some(package),
+        "Could not confirm package owner"
+    );
+    let version = words.next().context("Missing owner version")?;
+    ensure!(
+        crate::protocol::version(version) && words.next().is_none(),
+        "Unexpected owner version"
+    );
+    Ok(json!({"file_path":path,"owner_package":package,"version":version}))
 }
 fn integrity(host: &dyn Host, name: &str) -> Result<Value> {
     let r = host.run("pacman", &["-Qkk", "--", name], 12, 65536)?;
@@ -879,12 +891,21 @@ fn report_with(
                 .map(|s| json!({"timing":limit(&sanitize(&s),400)})),
         );
     }
+    render(mode, epoch(), checks, opts.project, opts.service)
+}
+
+fn render(
+    mode: &str,
+    when: i64,
+    checks: Vec<Value>,
+    project: Option<&str>,
+    service: Option<&str>,
+) -> (String, Value) {
     let warnings = checks.iter().filter(|v| v["status"] == "attention").count();
     let unavailable = checks
         .iter()
         .filter(|v| v["status"] == "unavailable")
         .count();
-    let when = epoch();
     let mut report = format!(
         "Nautical {mode} · {when} UTC (Unix seconds)\n{} checks · {warnings} need attention · {unavailable} unavailable",
         checks.len()
@@ -918,7 +939,7 @@ fn report_with(
     (
         report,
         json!({"mode":mode,"timestamp":when,"attention":warnings,"unavailable":unavailable,
-            "scope":{"project":opts.project,"service":opts.service},"checks":checks}),
+            "scope":{"project":project,"service":service},"checks":checks}),
     )
 }
 

@@ -41,7 +41,11 @@ Screenshots show working development builds in QEMU. Open **Nautical Handbook** 
 
 ```sh
 nautical diagnose --quick
+nautical diagnose --security
+nautical guide pacman-files
 nautical ask -- "How much RAM is available right now?"
+nautical ask -- "Which package owns /usr/bin/pacman?"
+nautical ask -- "Why did cups.service fail?"
 nautical docs search --tool pacman -- integrity
 nautical prompt init
 nautical-host --text
@@ -50,6 +54,8 @@ nautical-recovery status
 ```
 
 The [Rust assistant](assistant/README.md) combines a model, local documentation, measured system state and optional memory. The CLI and [desktop](app/README.md) share the backend. History, saved project knowledge, microphone use and scheduled diagnostics have separate controls. You can edit the master prompt. Permissions stay in the operation registry and policy. A model answer cannot authorize a package transaction or a service restart.
+
+Use **Diagnostics → Local security** to check selected packages, the pacman database, local file permissions and firewall managers. A named service diagnosis summarizes recent journal categories locally. Look up a command in **Documentation** before acting on model advice. [AUR recipe review](workbench/docs/AUR_REVIEW_GUIDE.md) is opt-in and lets you compare later edits with a saved copy.
 
 ## Change a component
 

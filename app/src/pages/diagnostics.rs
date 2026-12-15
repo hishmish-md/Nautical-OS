@@ -7,7 +7,7 @@ use crate::{
 use gtk::{Align, prelude::*};
 use std::rc::Rc;
 
-const MODES: [(&str, &str); 8] = [
+const MODES: [(&str, &str); 9] = [
     ("Quick overview", "--quick"),
     ("Full report", "--full"),
     ("Graphics", "--gpu"),
@@ -15,6 +15,7 @@ const MODES: [(&str, &str); 8] = [
     ("Docker", "--docker"),
     ("Desktop", "--desktop"),
     ("Boot", "--boot"),
+    ("Local security", "--security"),
     ("Last saved report", "--last"),
 ];
 
@@ -122,6 +123,13 @@ pub(super) fn build(ui: &Rc<Ui>) -> gtk::ScrolledWindow {
     controls.append(&run);
     form.append(&controls);
 
+    let security = label(
+        "Review package integrity, local permissions and firewall services. A running service alone cannot confirm which rules apply.",
+        "muted",
+    );
+    security.set_visible(false);
+    form.append(&security);
+
     let filters = row(10);
     for (field, name) in [
         (&fields.project, "Compose project"),
@@ -165,6 +173,7 @@ pub(super) fn build(ui: &Rc<Ui>) -> gtk::ScrolledWindow {
         fields.mode.connect_selected_notify(move |mode| {
             let flag = MODES.get(mode.selected() as usize).map(|item| item.1);
             let previous = flag == Some("--last");
+            security.set_visible(flag == Some("--security"));
             filters.set_visible(matches!(flag, Some("--docker" | "--full")));
             save.set_sensitive(!previous);
             if previous {

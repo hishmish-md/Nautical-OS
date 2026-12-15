@@ -248,6 +248,19 @@ pub(super) fn compare(name: &str, old: &Rows<'_>, new: &Rows<'_>) -> Delta {
                 ("wayland_display_present", "Wayland display"),
             ],
         ),
+        "Assistant settings privacy" | "Assistant data privacy" | "Desktop state privacy" => {
+            if a["checked"] != b["checked"] {
+                skipped(
+                    "The number of visible private items differs. Review the current reading separately.",
+                )
+            } else if a == b {
+                unchanged()
+            } else {
+                changed(
+                    "Privacy review counts changed. Check current ownership, links and access bits.",
+                )
+            }
+        }
         "Package database" => {
             if a["status"] == b["status"] {
                 unchanged()

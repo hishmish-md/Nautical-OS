@@ -2,7 +2,7 @@ mod message;
 
 use crate::{
     Mode, Page, Ui,
-    bridge::{Job, Preview, Reply, Stop},
+    bridge::{Job, Preview, Recovery, Reply, Stop},
     state::{self, Exchange},
     visual,
     widgets::*,
@@ -465,7 +465,7 @@ impl Ui {
                 u.review(&preview)
             } else {
                 let block = u.answer(&reply.message, reply.ok);
-                u.references(&reply);
+                u.references(&block, &reply);
                 block
             };
             if reply.retainable() {
@@ -517,18 +517,27 @@ impl Ui {
         self.chat.messages.append(&block);
         block
     }
-    fn references(self: &Rc<Self>, reply: &Reply) {
-        if reply.data["mode"] == "offline" {
-            let r = row(8);
-            let models = button("Models", "");
-            let diagnostics = button("Diagnostics", "");
-            self.click(&models, |u| u.goto(Page::Models));
-            self.click(&diagnostics, |u| u.goto(Page::Diagnostics));
-            r.append(&models);
-            r.append(&diagnostics);
-            self.chat.messages.append(&r);
+    fn references(self: &Rc<Self>, block: &gtk::Box, reply: &Reply) {
+        if let Some(recovery) = reply.recovery() {
+            let destinations: &[(Page, &str)] = match recovery {
+                Recovery::LocalTools => &[
+                    (Page::Models, "Models"),
+                    (Page::Docs, "Manuals"),
+                    (Page::Diagnostics, "Diagnostics"),
+                ],
+                Recovery::Manuals => &[(Page::Docs, "Open Documentation")],
+            };
+            let links = row(6);
+            for &(page, title) in destinations {
+                let link = button(title, "");
+                link.set_tooltip_text(Some(page.name()));
+                self.click(&link, move |u| u.goto(page));
+                links.append(&link);
+            }
+            block.append(&links);
         }
-        if let Some(ids) = reply.data["sources"].as_array()
+        if reply.ok
+            && let Some(ids) = reply.data["sources"].as_array()
             && !ids.is_empty()
         {
             let section = gtk::Expander::new(Some("Local references"));
