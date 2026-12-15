@@ -87,3 +87,5 @@ done
 Keep the finished ISO, its `.sig` and `.sha256`, `nautical-builder.asc` and `signing-fingerprint.txt`. Retain the corresponding Git archive, `payload/nautical/x86_64/packages.txt`, `profile.json` and GPU lockfile. The signing key is a local development key without a passphrase. Protect the builder and back up private material separately. Never package its secret key or copy it to a release folder.
 
 Target templates are cached by the explicit package set. For a new Arch mirror snapshot use a fresh workspace. A new workspace creates a different development key unless a trusted operator provisions the original private key first. Keep the old package set and media until recovery has been checked. See the [offline VM test](try.md), [secondary disk fixture](../qa/witness/) and [hardware checks](../qa/hardware/README.md).
+
+After verifying a pair, you can [build a smaller update image](../tools/update-media/README.md) to transfer the signed Nautical packages alone. This image cannot boot a computer. The existing [interactive updater](../installer/updates/README.md) checks the signing key and installed profile again on the destination.

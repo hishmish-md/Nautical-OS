@@ -6,7 +6,7 @@ Designed around white translucent frosted glass with cool blue accents (**Light*
 ## Installer & Locale Integration
 
 - **Locale**: No fixed `LANG` or `LC_ALL` is hardcoded in Hyprland, `environment.d`, or Openbox; the system locale chosen during install (`/etc/locale.conf`) is inherited cleanly.
-- **Keyboard Layout**: `hyprland.lua` loads installer keyboard choices via `local ok, keyboard = pcall(dofile, "/etc/nautical/keyboard.lua")` with fallback `{ layout = "us", variant = "" }`. Openbox `autostart` also mirrors `/etc/nautical/keyboard.lua` via `setxkbmap` when present.
+- **Keyboard layout** comes from Calamares. SDDM and Openbox use `/etc/X11/xorg.conf.d/00-keyboard.conf`. Hyprland reads the same layouts, variants and switching shortcut from `/etc/nautical/keyboard.lua`, with US as its fallback. For paired layouts such as US and Arabic, use the installer’s group shortcut (usually Alt + Shift) to return to US for a Latin password at the lock screen.
 - **First-Login Welcome**: Both Hyprland (`hl.on("hyprland.start", ...)`) and Openbox (`autostart`) invoke `nautical-launch-ui --welcome-once` after startup (silent no-op if `/usr/bin/nautical-ui` is absent).
 - **Installed OS Cleanliness**: No `/usr/bin/nautical-install` launcher or installer desktop shortcut is shipped in the installed OS overlay, and no duplicate launcher for `org.nautical.Assistant` is created.
 

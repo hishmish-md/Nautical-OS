@@ -67,6 +67,20 @@ impl Reply {
             None
         }
     }
+    pub fn guide_id(&self) -> Option<&str> {
+        if !self.ok
+            || !matches!(self.data["mode"].as_str(), Some("observation" | "offline"))
+            || self.data["reason"] != "quick_reference"
+            || self.data["decision"] != "answer"
+            || self.data["applied"] != false
+            || !self.data["preview"].is_null()
+        {
+            return None;
+        }
+        self.data["guide_id"]
+            .as_str()
+            .filter(|id| crate::reference::valid_id(id))
+    }
     pub fn retainable(&self) -> bool {
         self.ok
             && self.data["preview"].is_null()
@@ -719,6 +733,31 @@ mod tests {
         assert_eq!(reply.recovery(), Some(Recovery::Manuals));
         reply.data = serde_json::json!({"mode":"observation","decision":"clarify"});
         assert_eq!(reply.recovery(), None);
+    }
+    #[test]
+    fn reference_navigation_requires_structured_topic_metadata() {
+        let mut reply = Reply {
+            ok: true,
+            message: "Nautical quick reference · Example · other-topic".into(),
+            data: serde_json::json!({"mode":"observation", "reason":"quick_reference",
+                "decision":"answer","applied":false,"preview":null,"guide_id":"cargo-lockfile"}),
+        };
+        assert_eq!(reply.guide_id(), Some("cargo-lockfile"));
+        assert!(!reply.retainable());
+        for (key, value) in [
+            ("mode", serde_json::json!("model")),
+            ("reason", serde_json::json!("manual_excerpt")),
+            ("decision", serde_json::json!("clarify")),
+            ("applied", serde_json::json!(true)),
+            ("preview", serde_json::json!({})),
+            ("guide_id", serde_json::json!("foo --voice")),
+        ] {
+            let mut other = reply.clone();
+            other.data[key] = value;
+            assert!(other.guide_id().is_none());
+        }
+        reply.ok = false;
+        assert!(reply.guide_id().is_none());
     }
     #[test]
     fn sensitive_results_never_retained() {

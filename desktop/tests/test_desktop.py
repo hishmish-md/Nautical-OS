@@ -127,6 +127,14 @@ class TestNauticalDesktop(unittest.TestCase):
         self.assertIn('export XDG_CURRENT_DESKTOP="Openbox"', x11)
         self.assertIn('hl.env("XDG_CURRENT_DESKTOP", "Hyprland")', wayland)
 
+    def test_keyboard_pair_and_switch_are_kept_across_sessions(self) -> None:
+        wayland = (SKEL_CFG / "hypr" / "hyprland.lua").read_text(encoding="utf-8")
+        for field in ("layout", "variant", "options"):
+            self.assertIn(f"kb_{field} = keyboard.{field} or ", wayland)
+        # SDDM and Openbox share the Xorg layout configured by Calamares.
+        for script in (SKEL_CFG / "openbox/autostart", BIN_DIR / "nautical-openbox-session"):
+            self.assertNotIn("setxkbmap", script.read_text(encoding="utf-8"))
+
     def test_hyprland_057_parser_fixes_preserved(self) -> None:
         lua_text = (SKEL_CFG / "hypr" / "hyprland.lua").read_text(encoding="utf-8")
         theme_lua = (SKEL_CFG / "nautical" / "generated" / "hypr-theme.lua").read_text(encoding="utf-8")

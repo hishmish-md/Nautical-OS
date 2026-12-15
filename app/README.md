@@ -14,6 +14,7 @@ The GTK4 app combines a local chat window, desktop settings, onboarding, diagnos
 | `nautical-ui --tools` | Offline updates, hardware readiness, companion apps and Workbench examples |
 | `nautical-ui --models` | Local model server, sample checks, importer and Complete media guide |
 | `nautical-ui --docs` | Quick reference, manuals, local imports and optional online references |
+| `nautical-ui --docs=cargo-lockfile` | Quick reference filtered by a built-in topic ID |
 | `nautical-ui --memory` | Project notes, folder inventories, shared notes and project overview |
 | `nautical-ui --settings` | Prompt, style, privacy, permissions and appearance |
 | `nautical-ui --welcome` | Setup guide |
@@ -36,6 +37,8 @@ The main application ID is `org.nautical.Assistant`. Hyprland places the sidebar
 ## Quick reference
 
 In **Documentation → Quick reference**, type a few words or choose **Browse**. Search by title, topic ID, keyword, source or explanation. Select a topic from the menu or use the arrows to move between matches. **Clear** restores the list. The manual search below works independently. Empty chats in the full window and sidebar also offer **Quick reference** under **Quick actions**.
+
+When the assistant answers from a built-in guide, choose **Open in Quick reference** to revisit that topic. The compact windows pass only the topic ID to the main window. The reader highlights inline terms and **Copy answer** keeps the original text, including code fences.
 
 The first search or **Browse** request reads `nautical --json guide` once. Filtering and browsing stay in memory. Examples are selectable text. No command runs from an example, no model is started, and no guide search is sent over the network or added to history. If the guide is unavailable, check for a compatible Nautical assistant package.
 

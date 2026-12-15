@@ -1,5 +1,6 @@
 //! Assemble a bounded conversation. Only typed observations can follow a model
 //! answer. A terminal proposal returns to the caller without executing anything.
+mod draft;
 mod guidance;
 
 use crate::{
@@ -753,6 +754,9 @@ impl Guard<'_> {
             "Question is empty after filtering"
         );
         let lower = query.to_ascii_lowercase();
+        if !self.prefs.chat_only && draft::requested(&lower) {
+            return draft::compose(model, &query, instructions, self.prefs.context_length);
+        }
         if !self.prefs.chat_only
             && let Some(reply) = self.recall(&lower)?
         {
@@ -771,12 +775,13 @@ impl Guard<'_> {
                 "Use one system package name or a public system file path. No lookup was made"
             );
         }
+        let guides = !self.prefs.chat_only
+            && package.is_none()
+            && query == question.query.trim()
+            && for_op(Docs).enabled(self.prefs, self.policy)
+            && for_op(ReadDoc).enabled(self.prefs, self.policy);
         if !self.prefs.chat_only && package.is_none() && relevance::instructional(&lower) {
-            if query == question.query.trim()
-                && for_op(Docs).enabled(self.prefs, self.policy)
-                && for_op(ReadDoc).enabled(self.prefs, self.policy)
-                && let Some(reply) = crate::guide::answer(&lower)
-            {
+            if guides && let Some(reply) = crate::guide::answer(&lower) {
                 return Ok(reply);
             }
             return self.teach(model, instructions, question, &query);
@@ -794,6 +799,11 @@ impl Guard<'_> {
                     "evidence":[{"operation":spec.name,"at":observed,"result":result}],"sources":[]}),
                 ));
             }
+        }
+        // Short reference lookups come after live readings. An unmatched
+        // phrase must not change the request, model menu or teaching mode.
+        if guides && let Some(reply) = crate::guide::shorthand(&lower) {
+            return Ok(reply);
         }
         let mut specs = offered(self, &lower);
         let window = Window(self.prefs.context_length);

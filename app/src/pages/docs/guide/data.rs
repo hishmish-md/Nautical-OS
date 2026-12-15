@@ -44,13 +44,7 @@ pub(super) fn parse(data: &Value) -> Option<Vec<Topic>> {
     let mut topics = Vec::with_capacity(rows.len());
     for row in rows {
         let id = field(&row["id"], 64, false)?;
-        if id.len() < 2
-            || !id.as_bytes()[0].is_ascii_lowercase()
-            || !id
-                .bytes()
-                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
-            || !seen.insert(id)
-        {
+        if !crate::reference::valid_id(id) || !seen.insert(id) {
             return None;
         }
         let title = field(&row["title"], 200, false)?;
@@ -180,6 +174,21 @@ mod tests {
         assert!(matches(&topics, ".*").is_empty());
         assert_eq!(matches(&topics, "<df> &"), [1]);
         assert!(matches(&topics, "available service").is_empty());
+    }
+
+    #[test]
+    fn topic_link_and_file_name_keep_the_full_title_and_case() {
+        let mut data = guide();
+        data["topics"][0]["body"] = json!("See cargo-lockfile.");
+        data["topics"][1] = json!({
+            "id":"cargo-lockfile", "title":"Understand Cargo.toml and Cargo.lock",
+            "source":"The Cargo Book", "body":"Read `Cargo.toml` and `Cargo.lock`."
+        });
+        let topics = parse(&data).unwrap();
+        assert_eq!(matches(&topics, "Cargo.lock"), [1]);
+        assert_eq!(matches(&topics, "cargo-lockfile"), [1, 0]);
+        assert_eq!(topics[1].title, "Understand Cargo.toml and Cargo.lock");
+        assert_eq!(topics[1].body, "Read `Cargo.toml` and `Cargo.lock`.");
     }
 
     #[test]

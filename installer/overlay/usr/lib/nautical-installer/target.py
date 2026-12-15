@@ -129,11 +129,61 @@ def command(*args):
 
 
 def write_keyboard(root, layout, variant):
-    layout, variant = layout or "us", variant or ""
-    check(re.fullmatch(r"[a-zA-Z0-9_,+-]+", layout) and re.fullmatch(r"[a-zA-Z0-9_,+-]*", variant),
-          "Invalid keyboard layout.")
-    (root / "etc/nautical/keyboard.lua").write_text(
-        f'return {{ layout = "{layout}", variant = "{variant}" }}\n')
+    """Keep the final Calamares X11 keyboard groups in Hyprland and its locker."""
+    layout = "us" if layout in (None, "") else layout
+    variant = "" if variant is None else variant
+    token = r"[a-zA-Z0-9_][a-zA-Z0-9_-]{0,63}"
+    check(isinstance(layout, str) and re.fullmatch(token, layout)
+          and isinstance(variant, str) and (not variant or re.fullmatch(token, variant)),
+          "Invalid keyboard layout or variant.")
+
+    # Global storage's keyboardLayout holds only the selected group. Read the
+    # final X11 pair, since going Back can also leave stale additional keys.
+    x11 = root / "etc/X11/xorg.conf.d/00-keyboard.conf"
+    lua = root / "etc/nautical/keyboard.lua"
+    check(x11.resolve() == x11 and x11.is_file() and x11.stat().st_nlink == 1
+          and x11.stat().st_size <= 8192 and lua.resolve() == lua
+          and (not lua.exists() or (lua.is_file() and lua.stat().st_nlink == 1)),
+          "Unexpected keyboard configuration path.")
+    text = x11.read_text(encoding="utf-8")
+    fields = {}
+    for line in text.splitlines():
+        if not line.lstrip().startswith("Option"):
+            continue
+        match = re.fullmatch(r'\s*Option\s+"Xkb(Layout|Variant|Options)"\s+"([^"]*)"\s*', line)
+        check(match and match[1] not in fields, "Unexpected or duplicate X11 keyboard option.")
+        fields[match[1]] = match[2]
+
+    options = ""
+    if fields.get("Layout") == layout:
+        check(fields.get("Variant") == variant and not fields.get("Options"),
+              "The X11 keyboard differs from the selected layout.")
+    else:
+        # The pinned non-ascii-layouts table provides a default US first group.
+        switch = fields.get("Options", "")
+        check(layout != "us" and fields.get("Layout") == f"us,{layout}"
+              and re.fullmatch(r"grp:[A-Za-z0-9_]{1,64}", switch),
+              "Invalid keyboard pair or layout shortcut.")
+        layout = f"us,{layout}"
+        options = f', options = "{switch}"'
+        paired_variant = f",{variant}" if variant else ""
+        check(fields.get("Variant") in (variant, paired_variant),
+              "The X11 keyboard variant differs from the selected variant.")
+        # Calamares 3.4.3 removes empty variant slots. Keep the empty US
+        # slot so a non-default variant applies only to the second group.
+        if fields["Variant"] != paired_variant:
+            corrected, count = re.subn(
+                r'(?m)^([ \t]*Option[ \t]+"XkbVariant"[ \t]+")' + re.escape(variant) + '"',
+                lambda m: m[1] + paired_variant + '"', text)
+            check(count == 1, "Cannot align X11 keyboard variants.")
+            pending = x11.with_name(".00-keyboard.nautical")
+            with pending.open("x", encoding="utf-8", newline="\n") as stream:
+                stream.write(corrected)
+            pending.replace(x11)
+        variant = paired_variant
+
+    lua.write_text(f'return {{ layout = "{layout}", variant = "{variant}"{options} }}\n',
+                   encoding="ascii", newline="\n")
 
 
 def boot_theme(root, encrypted):

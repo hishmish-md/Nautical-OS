@@ -22,7 +22,9 @@ pub(super) fn build(ui: &Rc<Ui>) -> gtk::ScrolledWindow {
     query.update_property(&[gtk::accessible::Property::Label(
         "Search indexed manuals and documents",
     )]);
-    body.append(&guide::panel(&query));
+    let (reference, filter) = guide::panel(&query);
+    ui.guide_filter.set(Some(&filter));
+    body.append(&reference);
     let go = action("system-search-symbolic", "Search", "primary");
     let sources = button("Sources", "");
     controls.append(&query);

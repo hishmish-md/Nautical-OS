@@ -19,6 +19,8 @@ Start with a [disposable x86-64 UEFI guest](../docs/try.md) and an empty virtual
 
 The selection is recorded in `/etc/nautical/model-profile`. Start the selected runtime from the assistant after signing in. No model server starts during installation or login.
 
+The keyboard choice is separate from regional formats. When Calamares pairs a non-Latin layout with US, both graphical sessions keep the pair and the group switch. Use your chosen layout shortcut (usually Alt + Shift) to switch back to US for a Latin password at login or screen unlock.
+
 ## Disk and boot boundaries
 
 Setup requires 64-bit UEFI. It refuses detected Secure Boot. This release supports a separate internal SSD or an isolated virtual disk. Shared drives, partition resizing, removable and USB targets, manual partitioning, LVM and BIOS boot are excluded.

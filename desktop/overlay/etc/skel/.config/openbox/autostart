@@ -7,22 +7,7 @@ THEME="$(nautical-theme status 2>/dev/null || echo light)"
 WALLPAPER_PNG="$XDG_CACHE_HOME/nautical/wallpaper-${THEME}.png"
 WALLPAPER_SVG="/usr/share/nautical/wallpapers/nautical-${THEME}.svg"
 
-# Apply installer keyboard layout if /etc/nautical/keyboard.lua exists
-if [ -f /etc/nautical/keyboard.lua ] && command -v setxkbmap >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then
-    KB_ARGS="$(python3 -c '
-import re, pathlib
-text = pathlib.Path("/etc/nautical/keyboard.lua").read_text(encoding="utf-8", errors="ignore")
-m_l = re.search(r"layout\s*=\s*[\"'\'']([^\"'\'']+)[\"'\'']", text)
-m_v = re.search(r"variant\s*=\s*[\"'\'']([^\"'\'']*)[\"'\'']", text)
-layout = m_l.group(1) if m_l else "us"
-variant = m_v.group(1) if m_v else ""
-print(f"{layout} {variant}".strip())
-' 2>/dev/null || true)"
-    if [ -n "$KB_ARGS" ]; then
-        # shellcheck disable=SC2086
-        setxkbmap $KB_ARGS 2>/dev/null || true
-    fi
-fi
+# Keep the X11 groups and switch configured by Calamares for SDDM and i3lock.
 
 # Render sea-horizon SVG wallpaper to PNG if not yet cached
 if [ ! -f "$WALLPAPER_PNG" ] && [ -f "$WALLPAPER_SVG" ] && command -v rsvg-convert >/dev/null 2>&1; then

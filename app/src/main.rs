@@ -4,6 +4,7 @@ mod chat;
 mod checks;
 mod model_status;
 mod pages;
+mod reference;
 mod state;
 mod visual;
 mod widgets;
@@ -20,7 +21,7 @@ use widgets::*;
 
 const USAGE: &str =
     "Usage: nautical-ui [--sidebar | --float | --voice | --welcome | --welcome-once |
-                    --settings | --diagnostics | --models | --memory | --docs | --tools]
+                    --settings | --diagnostics | --models | --memory | --docs[=TOPIC] | --tools]
 Without arguments, open the main assistant. Voice opens an eight-second local recording.
 Ctrl+L focuses the message, Ctrl+Space records while held, Ctrl+, opens settings.";
 
@@ -95,6 +96,7 @@ impl Page {
         match arg {
             "" | "--voice" | "--float" | "--sidebar" => Some(Self::Chat),
             "--welcome-once" => Some(Self::Welcome),
+            v if reference::flag_topic(v).is_some() => Some(Self::Docs),
             v => Self::ALL.into_iter().find(|p| p.flag() == v),
         }
     }
@@ -115,6 +117,7 @@ struct Ui {
     banner: gtk::Label,
     chat: chat::Chat,
     chat_only: glib::WeakRef<gtk::Switch>,
+    guide_filter: glib::WeakRef<gtk::Entry>,
     watches: RefCell<Vec<gio::FileMonitor>>,
 }
 
@@ -285,6 +288,7 @@ impl Ui {
             banner,
             chat,
             chat_only: glib::WeakRef::new(),
+            guide_filter: glib::WeakRef::new(),
             watches: RefCell::new(Vec::new()),
         });
         ui.apply_theme();
@@ -365,6 +369,20 @@ impl Ui {
             if let Err(e) = self.paths.patch_ui(|s| s.welcome_seen = true) {
                 self.toast(&e.to_string());
             }
+        }
+    }
+    fn open_topic(self: &Rc<Self>, id: &str) {
+        // Only the built-in topic identifier crosses into the full window.
+        if self.mode != Mode::Main {
+            launch(&format!("--docs={id}"));
+            return;
+        }
+        self.goto(Page::Docs);
+        if let Some(field) = self.guide_filter.upgrade() {
+            field.set_text(id);
+            field.emit_activate();
+            field.grab_focus();
+            field.select_region(0, -1);
         }
     }
     fn rebuild(self: &Rc<Self>, page: Page) {
@@ -774,7 +792,11 @@ fn main() -> glib::ExitCode {
             .borrow_mut()
             .get_or_insert_with(|| Ui::new(app, paths.clone(), mode))
             .clone();
-        ui.goto(page);
+        if let Some(id) = reference::flag_topic(&arg) {
+            ui.open_topic(id);
+        } else {
+            ui.goto(page);
+        }
         ui.window.present();
         if arg == "--voice" {
             ui.capture("listen");
@@ -804,5 +826,7 @@ mod tests {
             assert_eq!(Page::parse(p.flag()), Some(p));
         }
         assert!(Page::parse("--invalid").is_none());
+        assert_eq!(Page::parse("--docs=cargo-lockfile"), Some(Page::Docs));
+        assert!(Page::parse("--docs=../guide").is_none());
     }
 }

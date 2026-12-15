@@ -34,6 +34,22 @@ pub fn label(text: &str, style: &str) -> gtk::Label {
     label
 }
 
+pub fn guide_prose(raw: &str) -> gtk::Label {
+    let (text, spans) = crate::reference::inline(raw).unwrap_or_else(|| (raw.to_owned(), vec![]));
+    let body = label(&text, "");
+    body.set_selectable(true);
+    let attrs = gtk::pango::AttrList::new();
+    attrs.insert(gtk::pango::AttrInt::new_insert_hyphens(false));
+    for span in spans {
+        let mut font = gtk::pango::AttrString::new_family("monospace");
+        font.set_start_index(span.start);
+        font.set_end_index(span.end);
+        attrs.insert(font);
+    }
+    body.set_attributes(Some(&attrs));
+    body
+}
+
 pub fn one_line(text: &str, style: &str) -> gtk::Label {
     let l = label(text, style);
     l.set_wrap(false);

@@ -9,7 +9,7 @@ use std::{
     rc::Rc,
 };
 
-pub(super) fn panel(manual: &gtk::Entry) -> gtk::Box {
+pub(super) fn panel(manual: &gtk::Entry) -> (gtk::Box, gtk::Entry) {
     let section = column(8);
     section.add_css_class("media-guide");
     let caption = row(9);
@@ -86,12 +86,36 @@ pub(super) fn panel(manual: &gtk::Entry) -> gtk::Box {
             toggle.set_active(true);
         }
     });
-    section
+    (section, filter)
+}
+
+// Use the full title for both the picker and the popup. Let GTK measure
+// the actual font and available width, including in narrow tiled windows.
+fn title_factory() -> gtk::SignalListItemFactory {
+    let factory = gtk::SignalListItemFactory::new();
+    factory.connect_setup(|_, item| {
+        if let Some(item) = item.downcast_ref::<gtk::ListItem>() {
+            let title = label("", "");
+            title.set_hexpand(true);
+            title.set_max_width_chars(58);
+            item.set_child(Some(&title));
+        }
+    });
+    factory.connect_bind(|_, item| {
+        if let Some(item) = item.downcast_ref::<gtk::ListItem>()
+            && let Some(title) = item.child().and_downcast::<gtk::Label>()
+            && let Some(text) = item.item().and_downcast::<gtk::StringObject>()
+        {
+            title.set_text(&text.string());
+        }
+    });
+    factory
 }
 
 fn browse(content: &gtk::Box, filter: &gtk::Entry, manual: &gtk::Entry, topics: Vec<Topic>) {
     let nav = row(8);
     let pick = gtk::DropDown::from_strings(&[]);
+    pick.set_factory(Some(&title_factory()));
     pick.update_property(&[gtk::accessible::Property::Label(
         "Matching quick reference topics",
     )]);
@@ -177,8 +201,6 @@ struct Browser {
     empty: gtk::Box,
 }
 
-const TITLE_LIMIT: usize = 30;
-
 impl Browser {
     fn filter(&self, query: &str) {
         let current = self
@@ -191,18 +213,10 @@ impl Browser {
             .filter(|_| query.trim().is_empty())
             .and_then(|old| matches.iter().position(|i| *i == old))
             .unwrap_or(0);
-        let titles: Vec<_> = matches
+        let names: Vec<_> = matches
             .iter()
-            .map(|&i| {
-                let full = &self.topics[i].title;
-                if full.chars().count() > TITLE_LIMIT {
-                    format!("{}…", full.chars().take(TITLE_LIMIT).collect::<String>())
-                } else {
-                    full.clone()
-                }
-            })
+            .map(|&i| self.topics[i].title.as_str())
             .collect();
-        let names: Vec<_> = titles.iter().map(String::as_str).collect();
         self.replacing.set(true);
         self.visible.replace(matches);
         self.pick.set_model(Some(&gtk::StringList::new(&names)));
@@ -229,18 +243,17 @@ impl Browser {
         self.next.set_sensitive(position + 1 < visible.len());
         self.count
             .set_text(&format!("{} of {}", position + 1, visible.len()));
-        // Long titles must not force a wider window. Preserve the full title here.
-        if topic.title.chars().count() > TITLE_LIMIT {
-            self.details.append(&label(&topic.title, "suggestion-text"));
-        }
+        self.pick.set_tooltip_text(Some(&topic.title));
         let append = |text: &str, code: bool| {
             if !text.is_empty() {
-                let body = label(text, if code { "mono" } else { "" });
                 if code {
+                    let body = label(text, "mono");
                     body.add_css_class("report");
+                    body.set_selectable(true);
+                    self.details.append(&body);
+                } else {
+                    self.details.append(&guide_prose(text));
                 }
-                body.set_selectable(true);
-                self.details.append(&body);
             }
         };
         if let Some((before, code, after)) = data::example(&topic.body) {

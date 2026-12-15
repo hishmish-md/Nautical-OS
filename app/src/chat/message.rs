@@ -310,8 +310,9 @@ pub(super) fn text_view(ui: &Ui, raw: &str, code: bool, error: bool) -> gtk::Wid
     }
 }
 
-pub(super) fn render(ui: &Rc<Ui>, block: &gtk::Box, source: &Rc<str>, ok: bool) {
-    if has_controls(source) {
+pub(super) fn render(ui: &Rc<Ui>, block: &gtk::Box, source: &Rc<str>, ok: bool, guide: bool) {
+    let controls = has_controls(source);
+    if controls {
         block.append(&label(
             "Hidden control characters are shown as ⟦U+…⟧. Copy is off for affected text.",
             "error",
@@ -339,7 +340,9 @@ pub(super) fn render(ui: &Rc<Ui>, block: &gtk::Box, source: &Rc<str>, ok: bool) 
                 if position + 1 < count {
                     prose = without_eol(without_eol(prose));
                 }
-                if !prose.is_empty() {
+                if guide && !controls && source.len() <= 2048 && !prose.is_empty() {
+                    block.append(&guide_prose(prose));
+                } else if !prose.is_empty() {
                     block.append(&text_view(ui, prose, false, false));
                 }
             }

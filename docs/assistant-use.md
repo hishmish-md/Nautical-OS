@@ -55,6 +55,8 @@ Wait for **Running**. If loading stalls, select **Refresh** and check **Server d
 
 For a general model or a `chat_only` recommendation, enable **Settings → Assistant → Chat only**. This disables model-selected operations. Enabled notes and references can still supply context.
 
+In the default assistant mode, a short, self-contained writing request such as “Suggest two names for a log viewer” uses just the brief and writing preferences. The assistant omits history, saved notes, manual retrieval and operations for this turn. Check any claims in generated project descriptions. A model can add details you never specified.
+
 In the default mode, ask the model to explain a reading or look up a tool. It can request permitted observations and propose a change. Use `nautical chat --project workshop` for a conversation and `/exit` to leave. Choose **Stop** in Models or run `nautical-model stop` to release resources. Closing chat leaves the server running.
 
 Inference uses a local server with no automatic cloud fallback. A separately configured server may log or forward requests. Verify generated advice against measurements and manuals.

@@ -779,6 +779,42 @@ fn multi_turn_budget_preserves_current_request_and_whole_observation_pairs() -> 
 }
 
 #[test]
+fn self_contained_drafts_cannot_use_tools_or_history() -> Result<()> {
+    let host = Fake::default();
+    let db = Store::temp();
+    let prefs = Prefs::default();
+    let policy = Policy::default();
+    let ctx = guard(&db, &host, &prefs, &policy);
+    let mut brief = query("Suggest two names for a log viewer.");
+    brief.history.push(Message {
+        role: "user".into(),
+        content: "Reuse secret-old-description for my log viewer".into(),
+    });
+    let model = Script::new(&[
+        json!({"decision":"answer","operation":null,"arguments":{},"summary":"Beam, Watch"}),
+        operation("inspect", "system.resources", json!({})),
+        operation("propose", "maintenance.preview", json!({})),
+        json!({"decision":"answer","operation":null,"arguments":{},"summary":"I updated the file."}),
+    ]);
+    let (answer, data) = ctx.ask(&model, "Plain words only", &brief)?;
+    assert!(answer.starts_with("Beam, Watch") && answer.contains("Draft ·"));
+    assert_eq!(data["reason"], "draft");
+    assert!(data["preview"].is_null() && data["applied"] == false);
+    let input = serde_json::to_string(&model.requests.borrow()[0])?;
+    assert!(input.contains("Plain words only") && !input.contains("secret-old-description"));
+    assert!(!input.contains("system.resources"));
+    for _ in 0..2 {
+        assert!(ctx.ask(&model, "", &brief).is_err());
+    }
+    let (_, held) = ctx.ask(&model, "", &brief)?;
+    assert_eq!(held["withheld"], "unsupported_action_claim");
+    let (_, offline) = ctx.ask(&model, "", &brief)?;
+    assert_eq!(offline["mode"], "offline");
+    assert!(host.calls.borrow().is_empty());
+    Ok(())
+}
+
+#[test]
 fn educational_examples_need_no_model_or_host_and_honor_preferences() -> Result<()> {
     let db = Store::temp();
     let host = Fake::default();
@@ -793,6 +829,31 @@ fn educational_examples_need_no_model_or_host_and_honor_preferences() -> Result<
         assert!(data["preview"].is_null());
     }
     for (q, expected, phrase) in [
+        (
+            "Why keep Cargo.lock in version control?",
+            "cargo-lockfile",
+            "Committing",
+        ),
+        ("Why commit Cargo.lock?", "cargo-lockfile", "Committing"),
+        ("Explain Cargo.lock", "cargo-lockfile", "Committing"),
+        ("Cargo.lock?", "cargo-lockfile", "Committing"),
+        (
+            "Please explain Cargo.lock in simple terms.",
+            "cargo-lockfile",
+            "Committing",
+        ),
+        (
+            "systemd timer vs service?",
+            "systemd-timers",
+            "timer is a unit",
+        ),
+        (
+            "Systemd timers versus services",
+            "systemd-timers",
+            "timer is a unit",
+        ),
+        ("hard link vs symlink", "shell-links", "same inode"),
+        ("hard link vs. symbolic link?", "shell-links", "same inode"),
         (
             "How is a systemd timer different from a service? Explain it in two sentences.",
             "systemd-timers",
@@ -832,9 +893,24 @@ fn educational_examples_need_no_model_or_host_and_honor_preferences() -> Result<
             ..Default::default()
         },
     ] {
+        for q in ["What is a systemd unit?", "hard link vs symlink"] {
+            let script = Script::new(&[answer()]);
+            let (_, data) = guard(&db, &host, &p, &policy).ask(&script, "", &query(q))?;
+            assert!(data.get("guide_id").is_none());
+            assert_eq!(script.requests.borrow().len(), 1);
+        }
+    }
+    for disabled in ["documentation.read", "documentation.search"] {
+        let policy = Policy {
+            disabled_operations: vec![disabled.into()],
+            ..Default::default()
+        };
         let script = Script::new(&[answer()]);
-        let (_, data) =
-            guard(&db, &host, &p, &policy).ask(&script, "", &query("What is a systemd unit?"))?;
+        let (_, data) = guard(&db, &host, &prefs, &policy).ask(
+            &script,
+            "",
+            &query("Why keep Cargo.lock in version control?"),
+        )?;
         assert!(data.get("guide_id").is_none());
         assert_eq!(script.requests.borrow().len(), 1);
     }

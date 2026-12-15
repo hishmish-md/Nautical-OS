@@ -1,0 +1,415 @@
+#!/usr/bin/python -ISB
+"""Build a non-bootable ISO9660 image of signed Nautical package updates."""
+import argparse
+import base64
+from dataclasses import dataclass
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import re
+import stat
+import subprocess
+import sys
+import tarfile
+import tempfile
+
+ARCH = "x86_64"
+MIB = 1024 ** 2
+REPO_CONF = b"[nautical]\nSigLevel = Required DatabaseRequired\nServer = file:///usr/share/nautical/repo\n"
+PACKAGES = {"nautical-" + n for n in (
+    "keyring", "identity", "art", "desktop", "assistant", "model", "ui",
+    "voice-en", "workbench", "host", "recovery", "handbook")}
+LIVE_ONLY = "nautical-calamares"
+DB, FILES = "nautical.db.tar.gz", "nautical.files.tar.gz"
+ALIASES = {n.replace(".tar.gz", "") + s: n + s for n in (DB, FILES) for s in ("", ".sig")}
+VERSION_RE = r"[0-9]+(?:\.[0-9]+){1,3}-[1-9][0-9]{0,6}"
+FPR_RE = r"[0-9A-F]{40}"
+NAME_RE = r"[a-z0-9][a-z0-9._-]{0,220}"
+OUT_RE = r"[A-Za-z0-9][A-Za-z0-9._-]{0,200}\.iso"
+ENV = {"HOME": "/", "PATH": "/usr/bin", "LC_ALL": "C", "GNUPGHOME": "/nonexistent"}
+NOFOLLOW = getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_BINARY", 0)
+GPGV_FAIL = {b"BADSIG", b"ERRSIG", b"NO_PUBKEY", b"EXPSIG", b"EXPKEYSIG", b"REVKEYSIG",
+             b"KEYEXPIRED", b"SIGEXPIRED", b"NODATA", b"BADARMOR", b"FAILURE"}
+
+
+class Stop(RuntimeError):
+    pass
+
+
+def require(ok, msg):
+    if not ok:
+        raise Stop(msg)
+
+
+def sha256_hex(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def run_cmd(argv, reason):
+    res = subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                         stderr=subprocess.DEVNULL, timeout=300, env=ENV)
+    require(res.returncode == 0, reason)
+    return res.stdout
+
+
+def real_dir(path):
+    require(".." not in path.parts, f"Parent reference not allowed: {path}")
+    full = path if path.is_absolute() else Path.cwd() / path
+    for part in (*reversed(full.parents), full):
+        require(stat.S_ISDIR(part.lstat().st_mode), f"Expected real directory without symlinks: {part}")
+    return full
+
+
+def read_regular(base, parts, limit):
+    cur = base
+    for part in parts[:-1]:
+        cur = cur / part
+        require(stat.S_ISDIR(cur.lstat().st_mode), f"Expected real directory: {cur}")
+    target = cur / parts[-1]
+    require(stat.S_ISREG(target.lstat().st_mode), f"Expected regular file (no symlinks): {target}")
+    fd = os.open(target, os.O_RDONLY | NOFOLLOW)
+    with os.fdopen(fd, "rb") as fh:
+        st = os.fstat(fd)
+        require(stat.S_ISREG(st.st_mode) and st.st_nlink >= 1 and 0 < st.st_size <= limit,
+                f"Invalid file type, link count or size: {target}")
+        data = fh.read(st.st_size + 1)
+        require(len(data) == st.st_size, f"Input file changed during read: {target}")
+        return data
+
+
+def verify_sig(data, sig, key_path, fpr, tmp_dir):
+    require(sig and sig[0] & 0x80, "A binary detached signature is required.")
+    dpath, spath = tmp_dir / "verify.data", tmp_dir / "verify.sig"
+    dpath.write_bytes(data)
+    spath.write_bytes(sig)
+    try:
+        out = run_cmd(["/usr/bin/gpgv", "--keyring", str(key_path), "--status-fd=1",
+                       "--weak-digest", "SHA1", "--", str(spath), str(dpath)],
+                      "Signature verification failed.")
+    finally:
+        for p in (dpath, spath):
+            if p.exists():
+                p.unlink()
+    rows = [r.split() for r in out.splitlines() if r.startswith(b"[GNUPG:] ")]
+    valid = [r for r in rows if len(r) >= 11 and r[1] == b"VALIDSIG"]
+    require(len(valid) == 1 and valid[0][9] in (b"8", b"9", b"10", b"12", b"14")
+            and valid[0][10] == b"00" and valid[0][2] == fpr.encode("ascii")
+            and not any(len(r) > 1 and r[1] in GPGV_FAIL for r in rows),
+            "Signature verification did not match the trusted fingerprint.")
+
+
+@dataclass(frozen=True)
+class Package:
+    name: str
+    version: str
+    filename: str
+    size: int
+    unpacked: int
+    sha256: str
+    signature: bytes
+    dependencies: tuple
+
+
+def one(fields, key):
+    vals = fields.get(key, [])
+    require(len(vals) == 1, f"Missing or ambiguous metadata field: {key}")
+    return vals[0]
+
+
+def parse_desc(data, directory, allow_live):
+    fields = {}
+    for group in data.decode().strip().split("\n\n"):
+        label, *vals = group.splitlines()
+        require(re.fullmatch(r"%[A-Z0-9_]+%", label) and label not in fields and vals,
+                "Invalid signed package record.")
+        fields[label] = vals
+    name, version = one(fields, "%NAME%"), one(fields, "%VERSION%")
+    filename = f"{name}-{version}-{ARCH}.pkg.tar.zst"
+    require((name in PACKAGES or allow_live and name == LIVE_ONLY)
+            and one(fields, "%BASE%") == name and one(fields, "%ARCH%") == ARCH
+            and len(version) <= 40 and re.fullmatch(VERSION_RE, version)
+            and directory == f"{name}-{version}" and one(fields, "%FILENAME%") == filename,
+            "Unexpected package name, architecture, version or filename.")
+    sha = one(fields, "%SHA256SUM%")
+    size, unpacked = int(one(fields, "%CSIZE%")), int(one(fields, "%ISIZE%"))
+    sig = base64.b64decode(one(fields, "%PGPSIG%"), validate=True)
+    require(re.fullmatch(r"[a-f0-9]{64}", sha) and 0 < size <= 256 * MIB
+            and 0 < unpacked <= 512 * MIB and 0 < len(sig) <= 8192, "Invalid repository metadata.")
+    deps = tuple(fields.get("%DEPENDS%", []))
+    if name != LIVE_ONLY:
+        require(not {"%CONFLICTS%", "%PROVIDES%", "%REPLACES%", "%GROUPS%"} & fields.keys()
+                and len(deps) <= 256 and all(re.fullmatch(r"[a-z0-9][a-z0-9+_.-]{0,90}", d) for d in deps),
+                "Unsupported package relationships in release.")
+    return Package(name, version, filename, size, unpacked, sha, sig, deps)
+
+
+def parse_db(data, has_files=False, allow_live=False):
+    pkgs, listings, seen = {}, {}, set()
+    with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as tf:
+        for entry in tf:
+            name = entry.name
+            require(name not in seen and len(seen) < 100 and entry.size <= MIB,
+                    "Excessive or duplicated repository index entries.")
+            seen.add(name)
+            directory, _, part = name.partition("/")
+            if entry.isdir():
+                require(not part and entry.size == 0, "Invalid directory in repository index.")
+                continue
+            require(entry.isreg() and part in (("files", "desc") if has_files else ("desc",)),
+                    "Unexpected member in repository index.")
+            text = tf.extractfile(entry).read()
+            if part == "desc":
+                pkg = parse_desc(text, directory, allow_live)
+                require(pkg.name not in pkgs, "Duplicate package in repository index.")
+                pkgs[pkg.name] = pkg
+            else:
+                require(text.startswith(b"%FILES%\n"), "Invalid package file listing.")
+                listings[directory] = text.decode().strip().splitlines()[1:]
+    names = {f"{p.name}-{p.version}" for p in pkgs.values()}
+    require(names and {s.split("/")[0] for s in seen} == names and
+            (not has_files or listings.keys() == names), "Incomplete signed repository index.")
+    return pkgs, listings
+
+
+def load_indexes(work, rel_dir, key_path, fpr, tmp_dir, allow_live):
+    raw, pkgs, listings = {}, {}, {}
+    for name in (DB, FILES):
+        data = read_regular(work, (*rel_dir, name), 4 * MIB)
+        sig = read_regular(work, (*rel_dir, name + ".sig"), 8192)
+        verify_sig(data, sig, key_path, fpr, tmp_dir)
+        recs, files = parse_db(data, has_files=(name == FILES), allow_live=allow_live)
+        require(not pkgs or pkgs == recs, "Signed db and files indexes disagree.")
+        pkgs = recs
+        if name == FILES:
+            listings = files
+        raw[name], raw[name + ".sig"] = data, sig
+    return pkgs, listings, raw
+
+
+def load_receipt(work, key_path, fpr, tmp_dir):
+    data = read_regular(work, ("out", "verified.json"), MIB)
+    sig = read_regular(work, ("out", "verified.json.sig"), 8192)
+    verify_sig(data, sig, key_path, fpr, tmp_dir)
+    doc = json.loads(data)
+    require(isinstance(doc, dict) and doc.get("fingerprint") == fpr
+            and set(doc) == {"version", "pkgrel", "revision", "images", "fingerprint"},
+            "Receipt fingerprint does not match trusted --fingerprint.")
+    ver, pkgrel = doc.get("version"), doc.get("pkgrel")
+    rev, images = doc.get("revision"), doc.get("images")
+    require(isinstance(ver, str) and re.fullmatch(r"[0-9]+(?:\.[0-9]+){1,3}", ver)
+            and type(pkgrel) is int and 1 <= pkgrel <= 9999999,
+            "Invalid version or pkgrel in verified.json.")
+    require(isinstance(rev, str) and re.fullmatch(r"[a-f0-9]{40}", rev),
+            "Invalid revision in verified.json.")
+    require(isinstance(images, list) and len(images) == 2, "Expected a pair of images.")
+    for img in images:
+        require(isinstance(img, dict) and set(img) == {"edition", "filename", "bytes", "sha256"}
+                and img.get("edition") in ("desktop", "complete")
+                and img.get("filename") == f"nautical-{ver}-{img['edition']}-{ARCH}.iso"
+                and type(img.get("bytes")) is int and img["bytes"] > 0
+                and isinstance(img.get("sha256"), str) and re.fullmatch(r"[a-f0-9]{64}", img["sha256"]),
+                "Malformed image record in verified.json.")
+    require(images[0]["edition"] != images[1]["edition"], "Duplicate image edition.")
+    return ver, pkgrel, f"{ver}-{pkgrel}"
+
+
+def inspect_pkg(data, pkg, key_bytes, fpr, expected_files, installed):
+    special = {}
+    if pkg.name == "nautical-keyring":
+        special = {"usr/share/pacman/keyrings/nautical.gpg": key_bytes,
+                   "usr/share/pacman/keyrings/nautical-trusted": f"{fpr}:4:\n".encode("ascii"),
+                   "usr/share/pacman/keyrings/nautical-revoked": b""}
+    elif pkg.name == "nautical-identity":
+        special = {"etc/pacman.d/nautical.conf": REPO_CONF, "usr/share/nautical/profile.json": None}
+    fields, seen, listing = {}, set(), set()
+    with tarfile.open(fileobj=io.BytesIO(data), mode="r:zst", stream=True) as tf:
+        for item in tf:
+            name = item.name
+            require(name not in seen and len(seen) < 20000 and len(name) < 1024 and name.isprintable()
+                    and "\\" not in name and all(p not in ("", ".", "..") for p in name.split("/"))
+                    and item.size <= 512 * MIB, "Unsafe package archive member.")
+            seen.add(name)
+            if name in (".BUILDINFO", ".MTREE", ".PKGINFO"):
+                require(item.isreg(), "Invalid package metadata.")
+                if name == ".PKGINFO":
+                    require(item.size <= MIB, "Oversized .PKGINFO.")
+                    for line in tf.extractfile(item).read().decode().splitlines():
+                        if line and not line.startswith("#"):
+                            k, sep, v = line.partition(" = ")
+                            require(sep, "Malformed .PKGINFO line.")
+                            fields.setdefault(k, []).append(v)
+                continue
+            if pkg.name == LIVE_ONLY:
+                continue
+            require((item.isreg() or item.isdir()) and item.uid == item.gid == 0
+                    and not item.mode & 0o6002, "Unsafe package archive member.")
+            require(name.split("/")[0] in ("etc", "usr", "opt", "var")
+                    and not name.startswith(("usr/share/libalpm/", "usr/share/nautical/repo",
+                                             "etc/pacman.conf", "var/lib/pacman/", "etc/pacman.d/hooks/")),
+                    "Unexpected managed path in package.")
+            if item.isreg() and name.startswith(("usr/share/pacman/", "etc/pacman.d/")):
+                require(name in special, "Package would modify pacman policy or trust.")
+            listing.add(name + ("/" if item.isdir() else ""))
+            if name in special:
+                require(item.isreg() and item.size < MIB, "Invalid trust or profile file.")
+                want, content = special.pop(name), tf.extractfile(item).read()
+                if want is None:
+                    prof = json.loads(content)
+                    require(isinstance(prof, dict) and prof.get("arch") == ARCH
+                            and isinstance(prof.get("packages"), list)
+                            and sorted(prof["packages"]) == sorted(installed),
+                            "Package profile.json disagrees with installed-only index.")
+                elif name.endswith("nautical-revoked"):
+                    require(not content.strip(), "Unexpected revoked key data in keyring package.")
+                else:
+                    require(content == want, "Package key or repository config mismatch.")
+    require(one(fields, "pkgname") == one(fields, "pkgbase") == pkg.name
+            and one(fields, "pkgver") == pkg.version and one(fields, "arch") == ARCH
+            and int(one(fields, "size")) == pkg.unpacked, "Package .PKGINFO mismatch.")
+    if pkg.name != LIVE_ONLY:
+        require(not special and sorted(listing) == sorted(expected_files)
+                and tuple(fields.get("depend", [])) == pkg.dependencies
+                and not {"conflict", "replaces", "provides", "group", "install"} & fields.keys(),
+                "Package metadata or file listing disagrees with signed index.")
+
+
+def check_repo_dir(repo_dir, full):
+    expected = set(ALIASES.values()) | {p.filename + s for p in full.values() for s in ("", ".sig")}
+    current = set(os.listdir(repo_dir))
+    require(expected <= current <= expected | ALIASES.keys(), "Missing or extra files in WORK/repo.")
+    for name in current:
+        st = (repo_dir / name).lstat()
+        if name in ALIASES:
+            require(stat.S_ISLNK(st.st_mode) and os.readlink(repo_dir / name) == ALIASES[name],
+                    "Unexpected repository alias symlink in WORK/repo.")
+        else:
+            require(re.fullmatch(NAME_RE, name) and stat.S_ISREG(st.st_mode) and st.st_nlink >= 1,
+                    "Unsafe or non-regular file in WORK/repo.")
+
+
+def write_staged(path, data):
+    with path.open("xb") as fh:
+        fh.write(data)
+        if os.name == "posix":
+            os.fchmod(fh.fileno(), 0o644)
+
+
+def verify_roundtrip(iso_path, expected_inv, verify_dir):
+    run_cmd(["/usr/bin/xorriso", "-osirrox", "on", "-indev", str(iso_path),
+             "-extract", "/", str(verify_dir)], "ISO9660 roundtrip extraction failed.")
+    allowed_dirs = {"nautical", "nautical/repo", f"nautical/{ARCH}"}
+    actual = {}
+    try:
+        for root, dirs, files in os.walk(verify_dir, followlinks=False):
+            rpath = Path(root)
+            for d in dirs:
+                p = rpath / d
+                require(stat.S_ISDIR(p.lstat().st_mode), "Symlink directory in extracted ISO.")
+                rel = p.relative_to(verify_dir).as_posix()
+                require(rel in allowed_dirs, f"Unexpected directory in ISO: {rel}")
+            for f in files:
+                p = rpath / f
+                st = p.lstat()
+                require(stat.S_ISREG(st.st_mode) and st.st_nlink == 1, f"Non-regular file in ISO: {f}")
+                data = p.read_bytes()
+                actual[p.relative_to(verify_dir).as_posix()] = (len(data), sha256_hex(data))
+        require(actual == expected_inv, "Roundtrip ISO inventory or hash mismatch.")
+    finally:
+        for root, _, _ in os.walk(verify_dir, topdown=False):
+            os.chmod(root, 0o700)
+
+
+def build_carrier(work_arg, output_arg, fpr):
+    require(sys.version_info >= (3, 14), "Python 3.14 or later is required for zstd tar inspection.")
+    require(re.fullmatch(FPR_RE, fpr), "Supply an uppercase 40-hex --fingerprint.")
+    work = real_dir(work_arg)
+    require(".." not in output_arg.parts and re.fullmatch(OUT_RE, output_arg.name),
+            "Output must be a clean canonical .iso filename.")
+    out_dir = real_dir(output_arg.parent)
+    output = out_dir / output_arg.name
+    require(not output.is_relative_to(work), "Output ISO must not be placed inside WORK.")
+    require(not os.path.lexists(output), "Output path already exists; refusing to overwrite.")
+
+    key_bytes = read_regular(work, ("keyring", "nautical.gpg"), MIB)
+    require(key_bytes[0] & 0x80, "Public keyring must be binary OpenPGP data.")
+    with tempfile.TemporaryDirectory(dir=out_dir, prefix=".nautical-update-media-") as td:
+        base = Path(td)
+        key_path = base / "nautical.gpg"
+        key_path.write_bytes(key_bytes)
+        ver, pkgrel, release_ver = load_receipt(work, key_path, fpr, base)
+        full, full_files, full_raw = load_indexes(work, ("repo",), key_path, fpr, base, allow_live=True)
+        check_repo_dir(work / "repo", full)
+        subset, sub_files, sub_raw = load_indexes(
+            work, ("payload", "nautical", ARCH), key_path, fpr, base, allow_live=False)
+        require({"nautical-keyring", "nautical-identity"} <= subset.keys() <= PACKAGES
+                and subset.keys() <= full.keys() <= subset.keys() | {LIVE_ONLY}
+                and all(full[n] == p and full_files[f"{n}-{p.version}"] == sub_files[f"{n}-{p.version}"]
+                        and p.version == release_ver for n, p in subset.items()),
+                "Repository indexes, installed subset, or receipt release version disagree.")
+
+        stage = base / "stage"
+        s_repo, s_sub = stage / "nautical" / "repo", stage / "nautical" / ARCH
+        s_repo.mkdir(parents=True)
+        s_sub.mkdir(parents=True)
+        inv = {}
+        for folder, rel_prefix, blob_map in ((s_repo, "nautical/repo", full_raw),
+                                             (s_sub, f"nautical/{ARCH}", sub_raw)):
+            for name, data in sorted(blob_map.items()):
+                write_staged(folder / name, data)
+                inv[f"{rel_prefix}/{name}"] = (len(data), sha256_hex(data))
+        for name, pkg in sorted(full.items()):
+            data = read_regular(work, ("repo", pkg.filename), pkg.size)
+            sig = read_regular(work, ("repo", pkg.filename + ".sig"), 8192)
+            require(len(data) == pkg.size and sha256_hex(data) == pkg.sha256 and sig == pkg.signature,
+                    f"Package bytes or signature mismatch for {pkg.filename}.")
+            verify_sig(data, sig, key_path, fpr, base)
+            inspect_pkg(data, pkg, key_bytes, fpr, full_files[f"{pkg.name}-{pkg.version}"], subset.keys())
+            for fname, blob in ((pkg.filename, data), (pkg.filename + ".sig", sig)):
+                write_staged(s_repo / fname, blob)
+                inv[f"nautical/repo/{fname}"] = (len(blob), sha256_hex(blob))
+
+        volid = re.sub(r"[^A-Z0-9_]", "_", f"NAUTICAL_UPD_{ver}_{pkgrel}".upper())[:32]
+        iso_tmp = base / "carrier.iso"
+        run_cmd(["/usr/bin/xorriso", "-as", "mkisofs", "-R", "-V", volid, "-o", str(iso_tmp), str(stage)],
+                "xorriso ISO9660 image creation failed.")
+        verify_dir = base / "verify"
+        verify_dir.mkdir()
+        verify_roundtrip(iso_tmp, inv, verify_dir)
+        with iso_tmp.open("rb") as fh:
+            if os.name == "posix":
+                os.fchmod(fh.fileno(), 0o644)
+                os.fsync(fh.fileno())
+        try:
+            os.link(iso_tmp, output)
+        except FileExistsError as err:
+            raise Stop("Output path already exists; refusing to overwrite.") from err
+        if os.name == "posix":
+            dfd = os.open(out_dir, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | NOFOLLOW)
+            try:
+                os.fsync(dfd)
+            finally:
+                os.close(dfd)
+    return release_ver, len(subset), len(full), output.stat().st_size
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    ap.add_argument("--work", type=Path, required=True, help="verified release WORK directory")
+    ap.add_argument("--output", type=Path, required=True, help="new .iso output path (never overwrites)")
+    ap.add_argument("--fingerprint", required=True, help="trusted 40 uppercase hex signing key fingerprint")
+    args = ap.parse_args()
+    ver, n_sub, n_full, nbytes = build_carrier(args.work, args.output, args.fingerprint)
+    print(f"Published {args.output} ({nbytes} bytes) for release {ver} ({n_sub} installed, {n_full} repo packages).")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Stop as err:
+        sys.exit(f"Stopped. {err}")
+    except FileNotFoundError as err:
+        sys.exit(f"Missing required input or system tool: {err.filename or err}")
+    except (OSError, ValueError, KeyError, tarfile.TarError, subprocess.SubprocessError) as err:
+        sys.exit(f"Stopped safely on {type(err).__name__}: {err}")

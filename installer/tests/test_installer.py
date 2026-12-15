@@ -207,6 +207,91 @@ class DiskTests(TempCase):
         self.assertIn("sd-encrypt", (root / "etc/mkinitcpio.conf.d/90-nautical.conf").read_text())
 
 
+class KeyboardTests(TempCase):
+    def setUp(self):
+        super().setUp()
+        config = load(CONFIG / "modules/keyboard.conf")
+        self.x11 = self.folder / config["xOrgConfFileName"].lstrip("/")
+        self.lua = self.folder / "etc/nautical/keyboard.lua"
+        for path in (self.x11, self.lua):
+            path.parent.mkdir(parents=True)
+
+    def keyboard(self, layouts, variants="", switcher=None):
+        # Calamares 3.4.3 SetKeyboardLayoutJob::writeX11Data output.
+        lines = ['Section "InputClass"', '        Identifier "system-keyboard"',
+                 '        MatchIsKeyboard "on"', f'        Option "XkbLayout" "{layouts}"',
+                 f'        Option "XkbVariant" "{variants}"']
+        if switcher is not None:
+            lines.append(f'        Option "XkbOptions" "{switcher}"')
+        lines.append("EndSection")
+        text = "\n".join(lines) + "\n"
+        self.x11.write_text(text)
+        return text
+
+    def test_single_layout_keeps_user_choice_and_x11(self):
+        original = self.keyboard("us", "altgr-intl")
+        target.write_keyboard(self.folder, "us", "altgr-intl")
+        self.assertEqual(self.lua.read_text(), 'return { layout = "us", variant = "altgr-intl" }\n')
+        self.assertEqual(self.x11.read_text(), original)
+
+    def test_us_arabic_preserves_custom_switch_and_both_layouts(self):
+        original = self.keyboard("us,ara", switcher="grp:win_space_toggle")
+        target.write_keyboard(self.folder, "ara", "")
+        self.assertEqual(self.lua.read_text(),
+                         'return { layout = "us,ara", variant = "", options = "grp:win_space_toggle" }\n')
+        self.assertEqual(self.x11.read_text(), original)
+
+    def test_second_layout_variant_does_not_replace_us_variant(self):
+        original = self.keyboard("us,ara", "azerty", "grp:alt_shift_toggle")
+        target.write_keyboard(self.folder, "ara", "azerty")
+        self.assertEqual(self.x11.read_text(), original.replace('"azerty"', '",azerty"'))
+        self.assertEqual(self.lua.read_text(),
+                         'return { layout = "us,ara", variant = ",azerty", options = "grp:alt_shift_toggle" }\n')
+        corrected = self.x11.read_bytes()
+        target.write_keyboard(self.folder, "ara", "azerty")
+        self.assertEqual(self.x11.read_bytes(), corrected)
+
+    def test_malformed_or_ambiguous_layouts_are_rejected_before_writing(self):
+        for layouts, variants, switcher, selected, variant in (
+                ("us,ara", "", 'grp:x";os.exit()--', "ara", ""),
+                ("us,ara", "", "grp:alt_shift_toggle,other:option", "ara", ""),
+                ("us,ara", "", "grp:" + "x" * 200, "ara", ""),
+                ("us,ara", "", None, "ara", ""),
+                ("us,ara,ru", "", "grp:alt_shift_toggle", "ara", ""),
+                ("us,ara", "dvorak", "grp:alt_shift_toggle", "ara", "azerty"),
+                ("us,ara", "", "grp:alt_shift_toggle", "ru", ""),
+                ("us", "", None, "us,ara", ""),
+                ("us", "", None, "us", '";print("oops")'),
+                ("us", "", None, False, "")):
+            with self.subTest(layout=layouts, switch=switcher):
+                original = self.keyboard(layouts, variants, switcher)
+                with self.assertRaises(InstallError):
+                    target.write_keyboard(self.folder, selected, variant)
+                self.assertFalse(self.lua.exists())
+                self.assertEqual(self.x11.read_text(), original)
+
+    def test_duplicate_group_switch_is_rejected(self):
+        original = self.keyboard("us,ara", switcher="grp:alt_shift_toggle")
+        self.x11.write_text(original.replace('EndSection', 'Option "XkbOptions" "grp:ctrl_shift_toggle"\nEndSection'))
+        with self.assertRaises(InstallError):
+            target.write_keyboard(self.folder, "ara", "")
+        self.assertFalse(self.lua.exists())
+
+    @unittest.skipUnless(os.environ.get("CALAMARES_SOURCE"), "Set CALAMARES_SOURCE to check upstream layout pairs")
+    def test_all_pinned_non_ascii_layouts_retain_ascii_input(self):
+        source = Path(os.environ["CALAMARES_SOURCE"]) / "src/modules/keyboard"
+        table = (source / "non-ascii-layouts").read_text(encoding="utf-8")
+        pairs = [row.split() for row in table.splitlines() if row.strip() and not row.startswith("#")]
+        self.assertIn("ara", {row[0] for row in pairs})
+        for selected, extra, extra_variant, _ in pairs:
+            with self.subTest(layout=selected):
+                self.assertEqual((extra, extra_variant), ("us", "-"))
+                self.keyboard(f"{extra},{selected}", switcher="grp:alt_shift_toggle")
+                target.write_keyboard(self.folder, selected, "")
+                self.assertIn(f'layout = "us,{selected}"', self.lua.read_text())
+                self.assertIn('options = "grp:alt_shift_toggle"', self.lua.read_text())
+
+
 class FstabTests(TempCase):
     def setUp(self):
         super().setUp()

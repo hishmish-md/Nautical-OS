@@ -430,7 +430,7 @@ impl Ui {
         self.goto(Page::Chat);
         for item in &rows {
             self.chat.bubble(self, &item.question);
-            self.answer(&item.answer, true);
+            self.answer(&item.answer, true, None);
         }
         self.chat.rows.replace(rows);
         if let Some(last) = self.chat.messages.last_child() {
@@ -468,7 +468,7 @@ impl Ui {
             let block = if let Some(preview) = reply.preview() {
                 u.review(&preview)
             } else {
-                let block = u.answer(&reply.message, reply.ok);
+                let block = u.answer(&reply.message, reply.ok, reply.guide_id());
                 u.references(&block, &reply);
                 block
             };
@@ -495,7 +495,7 @@ impl Ui {
         });
         self.chat.request.replace(Some(signal));
     }
-    fn answer(self: &Rc<Self>, text: &str, ok: bool) -> gtk::Box {
+    fn answer(self: &Rc<Self>, text: &str, ok: bool, topic: Option<&str>) -> gtk::Box {
         let block = column(8);
         block.add_css_class("reply");
         let top = row(7);
@@ -517,16 +517,30 @@ impl Ui {
             top.append(&speak);
         }
         block.append(&top);
-        message::render(self, &block, &source, ok);
+        message::render(self, &block, &source, ok, topic.is_some());
+        if let Some(id) = topic {
+            let open = action("help-browser-symbolic", "Open in Quick reference", "");
+            open.set_halign(Align::Start);
+            let id = id.to_owned();
+            self.click(&open, move |u| u.open_topic(&id));
+            block.append(&open);
+        }
         self.chat.messages.append(&block);
         block
     }
     fn references(self: &Rc<Self>, block: &gtk::Box, reply: &Reply) {
-        if let Some(recovery) = reply.recovery() {
+        if reply.guide_id().is_none()
+            && let Some(recovery) = reply.recovery()
+        {
+            let guides = if self.mode == Mode::Sidebar {
+                "Guides"
+            } else {
+                "Quick reference"
+            };
             let destinations: &[(Page, &str)] = match recovery {
                 Recovery::LocalTools => &[
                     (Page::Models, "Models"),
-                    (Page::Docs, "Manuals"),
+                    (Page::Docs, guides),
                     (Page::Diagnostics, "Diagnostics"),
                 ],
                 Recovery::Manuals => &[(Page::Docs, "Open Documentation")],
@@ -661,7 +675,7 @@ impl Ui {
         let signal = start(job, move |r| {
             if let Some(u) = weak.upgrade() {
                 u.chat.finish(&pending);
-                let block = u.answer(&r.message, r.ok);
+                let block = u.answer(&r.message, r.ok, None);
                 u.chat.reveal(&block, true);
             }
         });

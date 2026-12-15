@@ -181,15 +181,136 @@ pub fn browse(id: Option<&str>) -> Result<Reply> {
     Ok((text, json!({"schema":1,"topics":rows})))
 }
 
-pub fn answer(query: &str) -> Option<Reply> {
-    let topic = single(query)?;
-    Some((
+fn reply(topic: &Topic) -> Reply {
+    (
         display(topic),
         json!({
             "mode":"observation","decision":"answer","reason":"quick_reference","guide_id":topic.id,
             "applied":false,"preview":null,"evidence":[],"sources":[]
         }),
-    ))
+    )
+}
+
+pub fn answer(query: &str) -> Option<Reply> {
+    single(query).map(reply)
+}
+
+/// A glossary lookup is narrower than a full tutorial. Keep the expanded
+/// wording local to the reference catalog, never the model or a tool.
+pub fn shorthand(lower: &str) -> Option<Reply> {
+    if lower.len() > 144
+        || lower.contains(['\n', '\r'])
+        || lower.contains(" -")
+        || lower.contains("--")
+        || lower.starts_with(['-', '.'])
+    {
+        return None;
+    }
+    let question = lower.ends_with('?');
+    let text = lower
+        .trim_end_matches(['?', '.'])
+        .trim()
+        .trim_start_matches("please ");
+    let text = [
+        " please",
+        " briefly",
+        " in simple terms",
+        " in plain english",
+        " in short",
+    ]
+    .iter()
+    .find_map(|end| text.strip_suffix(end))
+    .unwrap_or(text)
+    .trim_end_matches(',');
+    if !text
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || matches!(c, ' ' | '.' | '-' | '_'))
+    {
+        return None;
+    }
+    let normalized = words(text);
+    let comparison = normalized.contains(" vs ")
+        || normalized.contains(" versus ")
+        || text.starts_with("compare ");
+    let intro = [
+        "explain ",
+        "briefly explain ",
+        "describe ",
+        "tell me about ",
+        "compare ",
+        "why keep ",
+        "why commit ",
+        "why track ",
+        "why check in ",
+        "why have ",
+        "why add ",
+    ]
+    .iter()
+    .find_map(|prefix| text.strip_prefix(prefix));
+    if intro.is_none() && !comparison && !question {
+        return None;
+    }
+    let subject = words(intro.unwrap_or(text));
+    let tokens: Vec<_> = subject.split_whitespace().collect();
+    // Some topic keywords are verbs used in longer how-to questions.
+    // Do not turn a terse action, a state query or a personal request into a definition.
+    let reserved = [
+        "add", "apply", "approve", "check", "choose", "confirm", "diagnose", "display", "enable",
+        "execute", "find", "import", "install", "list", "load", "logs", "next", "notes", "now",
+        "read", "ready", "recall", "register", "reload", "remember", "restart", "run", "save",
+        "scan", "set", "show", "start", "stop", "switch", "then", "unload", "verify", "view",
+        "write",
+    ];
+    if tokens.is_empty() || tokens.len() > 12 || tokens.iter().any(|t| reserved.contains(t)) {
+        return None;
+    }
+    // Reuse the ordinary concept guard, including its live-state exclusions.
+    let mut hint = format!("what is {text}");
+    if !crate::relevance::instructional(&hint) {
+        return None;
+    }
+    if comparison {
+        hint.push_str(" difference");
+    }
+    let topic = single(&hint)?;
+    // The ordinary catalog matcher only needs a few anchors. For shorthand
+    // require every subject word, including both sides of a comparison.
+    let mut known = String::new();
+    for term in topic.groups.iter().flatten() {
+        let phrase = words(term);
+        if subject.contains(&phrase) {
+            known.push_str(&phrase);
+        }
+    }
+    // A short qualifier such as "in version control" may occur in the
+    // explanation rather than its keywords. Require the complete phrase.
+    if let [.., "in" | "under" | "to", first, second] = tokens.as_slice() {
+        let phrase = format!(" {first} {second} ");
+        if words(&topic.body).contains(&phrase) {
+            known.push_str(&phrase);
+        }
+    }
+    let mut found = false;
+    let mut divided = false;
+    for word in tokens {
+        if comparison && matches!(word, "vs" | "versus" | "and" | "with" | "to") {
+            if divided || !found {
+                return None;
+            }
+            divided = true;
+            found = false;
+        } else if matches!(
+            word,
+            "a" | "an" | "the" | "of" | "in" | "under" | "to" | "separate" | "linux"
+        ) {
+            continue;
+        } else if known.contains(&format!(" {word} ")) {
+            found = true;
+        } else {
+            return None;
+        }
+    }
+    (found && comparison == divided).then(|| reply(topic))
 }
 
 #[cfg(test)]
@@ -230,6 +351,71 @@ mod tests {
         assert!(browse(Some("../path")).is_err());
         Ok(())
     }
+    #[test]
+    fn shorthand_needs_a_complete_single_concept() {
+        for (q, id) in [
+            ("systemd unit?", "systemd-units"),
+            ("explain a process group", "shell-process-group"),
+            ("compare hard links and symbolic links", "shell-links"),
+            ("shell vs terminal?", "shell-terminal"),
+            ("ram versus swap", "memory-swap-ram"),
+            ("snapshot vs backup?", "nautical-backup"),
+            ("why track a rust lockfile?", "cargo-lockfile"),
+            (
+                "why keep a separate cargo.lock in version control?",
+                "cargo-lockfile",
+            ),
+            (
+                "why commit cargo.lock to version control?",
+                "cargo-lockfile",
+            ),
+            ("cargo.toml vs cargo.lock", "cargo-lockfile"),
+            ("stdout vs stderr", "shell-streams"),
+        ] {
+            assert_eq!(
+                shorthand(q).map(|r| r.1["guide_id"].clone()),
+                Some(json!(id)),
+                "{q}"
+            );
+        }
+        for q in [
+            "cargo.lock",
+            "why keep our cargo.lock?",
+            "why keep cargo.lock in my project?",
+            "explain this cargo.lock",
+            "why did cargo.lock change?",
+            "explain cargo.lock.bak",
+            "explain /tmp/cargo.lock",
+            "explain cargo.lock --locked",
+            "explain cargo.lock using a different tool",
+            "why commit cargo.lock and then restart cups.service?",
+            "why commit cargo.lock; delete it",
+            "explain cargo.lock and remove it",
+            "commit cargo.lock?",
+            "explain systemd service status",
+            "systemd timer active?",
+            "list systemd timers?",
+            "systemd timer vs service and reboot?",
+            "systemd timer vs backup?",
+            "hard link vs symlink with ln?",
+            "hard link vs symlink and snapshot vs backup?",
+            "hard link vs a network share?",
+            "hard link vs?",
+            "hard link vs symlink vs hard link?",
+            "compare systemd timer",
+            "hard link vs linux?",
+            "check nautical security?",
+            "nautical model ready?",
+            "project notes?",
+            "why keep the current version of cargo.lock?",
+            "explain free ram now",
+            "how much ram is available right now?",
+            "is systemd installed?",
+        ] {
+            assert!(shorthand(q).is_none(), "{q}");
+        }
+    }
+
     #[test]
     fn no_dynamic_or_ambiguous_lookups() {
         for q in [
