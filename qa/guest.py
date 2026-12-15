@@ -70,12 +70,15 @@ def boot(args):
             raise ValueError('--media-first requires an ISO')
         # Revisit rescue media after installing without altering the saved EFI variables.
         firmware = f'if=pflash,format=raw,snapshot=on,file={FIRMWARE}/OVMF_VARS.4m.fd'
+    if args.installed_first and (not args.iso or args.media_first):
+        raise ValueError('--installed-first requires an ISO and a normal installed boot')
+    disk_order, media_order = (1, 2) if args.installed_first else (2, 1)
     argv = ['qemu-system-x86_64', '-machine', 'q35,accel=kvm', '-cpu', 'host',
             '-m', str(args.ram), '-smp', '4', '-no-reboot', '-nic', 'none',
             '-drive', f'if=pflash,format=raw,readonly=on,file={FIRMWARE}/OVMF_CODE.4m.fd',
             '-drive', firmware,
             '-drive', disk,
-            '-device', 'virtio-blk-pci,drive=testdisk,serial=NAUTICAL-SCRATCH-01,bootindex=2',
+            '-device', f'virtio-blk-pci,drive=testdisk,serial=NAUTICAL-SCRATCH-01,bootindex={disk_order}',
             '-name', 'Nautical', '-display', display, '-vga', args.graphics, '-serial', 'file:serial.log',
             '-device', 'qemu-xhci', '-device', 'usb-tablet',
             '-qmp', 'unix:qmp,server=on,wait=off', '-pidfile', 'guest.pid']
@@ -86,7 +89,7 @@ def boot(args):
     if args.iso:
         iso = regular(args.iso)
         argv += ['-drive', f'if=none,id=media,file={iso},media=cdrom,readonly=on,format=raw',
-                 '-device', 'ide-cd,bus=ide.0,drive=media,bootindex=1']
+                 '-device', f'ide-cd,bus=ide.0,drive=media,bootindex={media_order}']
     if args.witness:
         witness = regular(args.witness)
         argv += ['-drive', f'file={witness},if=none,id=witness,format=raw,snapshot=on',
@@ -148,6 +151,7 @@ def main():
     parser.add_argument('--temporary', action='store_true', help='Discard guest disk and firmware changes on exit')
     parser.add_argument('--speakers', action='store_true', help='Enable audio output through the local PulseAudio server')
     parser.add_argument('--media-first',action='store_true',help='Use fresh temporary EFI variables for offline rescue')
+    parser.add_argument('--installed-first',action='store_true',help='Boot installed disk with read-only update media attached')
     args = parser.parse_args()
     if args.action == 'init':
         init(args.directory)

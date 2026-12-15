@@ -118,11 +118,14 @@ pub fn page_with_action(
     let inner = column(18);
     let title = title(head, description);
     title.first_child().unwrap().add_css_class("page-title");
-    let header = row(12);
-    header.append(&title);
-    if let Some(button) = action {
+    let header = if let Some(button) = action {
+        let header = row(12);
+        header.append(&title);
         header.append(button);
-    }
+        header
+    } else {
+        title
+    };
     header.set_margin_bottom(5);
     inner.append(&header);
     margin(&inner, 30, 28);

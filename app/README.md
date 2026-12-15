@@ -74,7 +74,7 @@ Both checks have a 105-second limit. Choose **Cancel check** to discard the resu
 
 ## Offline package updates
 
-Choose **Tools → Check for offline updates** on the installed system. The app runs `nautical-update status --json` to list installed versions and already mounted read-only ISO9660 roots. Nothing is mounted or opened during discovery. Choose **Preview** beside a matching Desktop or Complete release to run `nautical-update preview --media /mnt/release --json` with the selected mount root. The updater checks the signing key, package files, dependencies and installation profile. Status alone cannot verify a release.
+Choose **Tools → Check for offline updates** on the installed system. The app runs `nautical-update status --json` to list installed versions and already mounted read-only ISO9660 roots. Discovery reads the mount table without opening the listed media. Choose **Preview** beside a matching Desktop or Complete release to run `nautical-update preview --media /mnt/release --json` with the selected mount root. The updater checks the signing key, package files, dependencies and installation profile. Status alone cannot verify a release.
 
 A verified preview shows the signer fingerprint, version changes or cache-only refresh, compressed package size and plan code when applicable. Compare against the selected ISO only. Status has a 30-second limit and preview has three minutes. Cancel the check or leave Tools to discard the result. No update runs automatically.
 

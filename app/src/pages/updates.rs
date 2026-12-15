@@ -11,12 +11,11 @@ use gtk::{gio, glib, prelude::*};
 use std::{cell::RefCell, rc::Rc};
 
 const CHECK: &str = "Check for offline updates";
+const HINT: &str = "List installed versions and mounted ISOs without changing anything";
 
 pub(super) fn build(ui: &Rc<Ui>) -> (gtk::Button, gtk::Box) {
     let check = button(CHECK, "");
-    check.set_tooltip_text(Some(
-        "List installed versions and mounted ISOs without changing anything",
-    ));
+    check.set_tooltip_text(Some(HINT));
     let output = card();
     output.set_visible(false);
     let view = Rc::new(View {
@@ -93,9 +92,7 @@ impl View {
             button.set_label(CHECK);
             button.set_sensitive(true);
             button.remove_css_class("danger");
-            button.set_tooltip_text(Some(
-                "List installed versions and mounted ISOs without changing anything",
-            ));
+            button.set_tooltip_text(Some(HINT));
             clear(&view.output);
             if cancelled || !button.is_mapped() {
                 view.output.set_visible(false);
@@ -105,13 +102,18 @@ impl View {
                 match result {
                     Ok((request, Ok(report))) => view.show(&ui, request, report),
                     result => {
-                        view.heading("Offline update check unavailable");
+                        let preview = matches!(result, Ok((Request::Preview(_), _)));
+                        view.heading(if preview {
+                            "Could not verify this release"
+                        } else {
+                            "Update status unavailable"
+                        });
                         let message = match &result {
                             Ok((_, Err(message))) => *message,
                             _ => "The local check stopped. Try again.",
                         };
                         view.output.append(&label(message, "error"));
-                        if matches!(result, Ok((Request::Preview(_), _))) {
+                        if preview {
                             view.output.append(&instructions(false));
                         }
                     }
@@ -153,7 +155,7 @@ impl View {
                     return;
                 }
                 output.append(&label(
-                    "Choose a mounted ISO to verify. These releases are still unverified.",
+                    "These mounts are unverified. Choose an ISO to check its signatures and packages.",
                     "muted",
                 ));
                 for root in mounts {
@@ -204,7 +206,16 @@ impl View {
                 output.append(&key);
                 output.append(&versions(&installed, &updates));
                 if refresh || !updates.is_empty() {
-                    output.append(&label(&format!("Plan {plan}  ·  {:.1} MiB to stage. Keep space for the previous cache. Only existing Nautical packages are in scope.", stage_bytes as f64 / 1048576.), "muted"));
+                    let cache = if refresh {
+                        "Refreshing the offline cache needs space for both copies."
+                    } else {
+                        "The offline cache already matches."
+                    };
+                    let mib = stage_bytes as f64 / 1_048_576.;
+                    output.append(&label(
+                        &format!("Plan {plan}  ·  {mib:.1} MiB to stage. {cache} Arch packages and models stay unchanged."),
+                        "muted",
+                    ));
                     output.append(&instructions(true));
                 } else {
                     output.append(&label(
@@ -223,15 +234,21 @@ fn versions(installed: &Packages, updates: &Packages) -> gtk::Expander {
     } else {
         "Package changes"
     }));
+    let listed = if updates.is_empty() {
+        installed
+    } else {
+        updates
+    };
+    let width = listed.keys().map(String::len).max().unwrap_or_default();
     let lines = installed
         .iter()
         .filter_map(|(name, current)| {
             if updates.is_empty() {
-                Some(format!("{name}   {current}"))
+                Some(format!("{name:<width$}   {current}"))
             } else {
                 updates
                     .get(name)
-                    .map(|target| format!("{name}   {current} → {target}"))
+                    .map(|target| format!("{name:<width$}   {current} → {target}"))
             }
         })
         .collect::<Vec<_>>();
@@ -253,7 +270,7 @@ fn instructions(changes: bool) -> gtk::Expander {
     let body = column(9);
     body.set_margin_top(10);
     body.append(&label(
-        "Replace /mnt/release with the quoted ISO mount path. Keep the ISO mounted.",
+        "Keep the ISO mounted. Replace /mnt/release with its quoted mount path.",
         "muted",
     ));
     let preview = info("nautical-update preview --media /mnt/release");
@@ -264,7 +281,7 @@ fn instructions(changes: bool) -> gtk::Expander {
         let command = info("nautical-update apply --media /mnt/release");
         command.add_css_class("mono");
         body.append(&command);
-        body.append(&label("Type UPDATE and the matching code only after review. Check pacman’s separate prompt. Package changes and cache replacement are separate, with no automatic rollback.", "muted"));
+        body.append(&label("After review, type UPDATE, a space and the matching code. Check pacman’s prompt. Package and cache changes happen separately, without automatic rollback.", "muted"));
     }
     guide.set_child(Some(&body));
     guide
