@@ -88,17 +88,18 @@
             <tr>
               <td><strong>Light</strong></td>
               <td>80 GiB</td>
-              <td>Desktop and tuned Light 3B. The profile includes 4-bit NF4 weights for NVIDIA vLLM, a Q8_0 GGUF for CPU use and the local runtime.</td>
+              <td>Desktop and Light 3B. The profile includes 4-bit NF4 weights for NVIDIA vLLM, a Q8_0 GGUF for CPU use and the local runtime.</td>
             </tr>
             <tr>
               <td><strong>Full</strong></td>
               <td>80 GiB</td>
-              <td>Desktop and tuned Full 7B. The profile includes 4-bit NF4 weights for NVIDIA vLLM, a companion CPU GGUF and the local runtime.</td>
+              <td>Desktop and Full 7B. The profile includes 4-bit NF4 weights for NVIDIA vLLM, a companion CPU GGUF and the local runtime.</td>
             </tr>
           </tbody>
         </table>
       </div>
 
+      <p>The table describes the private Complete image with paired model exports. Read the live media disclosure before selecting a profile on another build. Light targets 8 GiB of total graphics memory use and Full targets 12 GiB, including your desktop. These targets vary with the workload. Both profiles can run on the CPU in a virtual machine. No model starts by itself.</p>
       <div class="callout ok">
         <div class="callout-title">Read-only pre-flight checks</div>
         <p>In the live desktop terminal, confirm 64-bit UEFI mode and inspect connected drives safely without modifying any disk:</p>

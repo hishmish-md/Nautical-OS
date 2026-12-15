@@ -99,12 +99,12 @@ nautical-ui --settings</code></pre>
         <table>
           <thead><tr><th>Complete profile</th><th>Total VRAM target</th><th>CPU alternative</th></tr></thead>
           <tbody>
-            <tr><td>Light · tuned Qwen2.5 3B</td><td>8 GB</td><td>Q8_0 GGUF</td></tr>
-            <tr><td>Full · tuned Qwen2.5 7B</td><td>12 GB</td><td>Q6_K GGUF</td></tr>
+            <tr><td>Light · Qwen2.5 3B</td><td>8 GiB</td><td>Q8_0 GGUF</td></tr>
+            <tr><td>Full · Qwen2.5 7B</td><td>12 GiB</td><td>Q6_K GGUF</td></tr>
           </tbody>
         </table>
       </div>
-      <p>Both use bitsandbytes (BNB) 4-bit NF4 weights with vLLM on supported NVIDIA hardware. Each target includes the graphical desktop. Actual memory use varies with context length, the driver and other apps. Run <strong>Tools → Check hardware</strong> and confirm available memory on your own machine.</p>
+      <p>The table describes the paired fine-tunes on the private Complete image. Other builds can bundle a different export. Review the selected model and its origin in <strong>Models</strong>. Both private profiles use bitsandbytes (BNB) 4-bit NF4 weights with vLLM on supported NVIDIA hardware. Each target includes the graphical desktop. Actual memory use varies with context length, the driver and other apps. Use <strong>Tools → Check hardware</strong> for a starting point. When Nautical Host is installed, compare <a href="development.html#graphics-memory">two readings</a> on your own NVIDIA desktop.</p>
       <p>The automatic budget counts other apps against the total, allows 256 MiB for temporary use and keeps 1 GiB free on the physical GPU. With too little free VRAM or no suitable NVIDIA device, Nautical can choose the matching CPU GGUF through <code>llama-server</code>. CPU inference uses system RAM. Use <strong>Models → Check launch</strong> to review the provider before starting.</p>
       <p>In a virtual machine, select the installed model and <strong>GGUF · CPU</strong> under <strong>Launch options</strong>. Choose <strong>Start model</strong>. The first launch can take a few minutes while files are verified and loaded. Wait for <strong>Running</strong> before asking a question. If needed, use <strong>Refresh</strong> to check again.</p>
       <pre><code>nautical-model list

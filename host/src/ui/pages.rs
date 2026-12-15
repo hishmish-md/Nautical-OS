@@ -11,6 +11,7 @@ use std::rc::Rc;
 pub(super) fn render(host: &Rc<Host>, data: &Overview, selected: Pane) {
     match selected {
         Pane::Overview => overview(host, data),
+        Pane::Graphics => super::graphics::render(host),
         Pane::Services => services(host, data),
         Pane::Containers => containers(host, data),
         Pane::Development => tools(host, data),

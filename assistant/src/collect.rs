@@ -273,16 +273,174 @@ fn owner(host: &dyn Host, path: &str) -> Result<Value> {
     );
     Ok(json!({"file_path":path,"owner_package":package,"version":version}))
 }
+// Only these fixed labels can cross from a pacman reading into a diagnostic.
+// A backup file can generate several notices while the altered count is zero.
+#[derive(Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+enum IntegrityFinding {
+    #[serde(rename = "No differences reported.")]
+    Clean,
+    #[serde(
+        rename = "A backup file differs. Check whether the configuration edit was intentional."
+    )]
+    Backup,
+    #[serde(rename = "File metadata differs. Review ownership, permissions or timestamps.")]
+    Metadata,
+    #[serde(rename = "A checksum could not be calculated. File permissions may limit access.")]
+    Unverified,
+    #[serde(rename = "Pacman reported a checksum mismatch.")]
+    Checksum,
+    #[serde(rename = "Pacman reported a missing file.")]
+    Missing,
+    #[serde(rename = "Other file differences or check warnings need review.")]
+    Other,
+    #[serde(rename = "Several kinds of file differences or warnings need review.")]
+    Mixed,
+    #[serde(rename = "Output was truncated. The check is incomplete.")]
+    Incomplete,
+}
+
+impl IntegrityFinding {
+    fn notice(name: &str, line: &str) -> Self {
+        if line.starts_with("warning: /") && line.ends_with(" missing") {
+            return Self::Missing;
+        }
+        let (backup, detail) = if let Some(s) = line.strip_prefix("backup file: ") {
+            (true, s)
+        } else if let Some(s) = line.strip_prefix("warning: ") {
+            (false, s)
+        } else {
+            return Self::Other;
+        };
+        let Some((_, reason)) = detail
+            .strip_prefix(name)
+            .and_then(|s| s.strip_prefix(": /"))
+            .and_then(|s| s.strip_suffix(')'))
+            .and_then(|s| s.rsplit_once(" ("))
+        else {
+            return Self::Other;
+        };
+        match reason {
+            "No such file or directory" | "File not found" => Self::Missing,
+            "Failed to calculate SHA256 checksum" | "Failed to calculate MD5 checksum" => {
+                Self::Unverified
+            }
+            _ if backup && reason.ends_with(" mismatch") => Self::Backup,
+            "GID mismatch"
+            | "UID mismatch"
+            | "Permissions mismatch"
+            | "Modification time mismatch" => Self::Metadata,
+            "SHA256 checksum mismatch" | "MD5 checksum mismatch" => Self::Checksum,
+            _ => Self::Other,
+        }
+    }
+
+    fn combine(self, next: Self) -> Self {
+        if self == next {
+            self
+        } else if self == Self::Missing || next == Self::Missing {
+            Self::Missing
+        } else if self == Self::Unverified || next == Self::Unverified {
+            Self::Unverified
+        } else if self == Self::Checksum || next == Self::Checksum {
+            Self::Checksum
+        } else {
+            Self::Mixed
+        }
+    }
+
+    fn evidence(self, name: &str, counts: Option<(u32, u32)>) -> Option<Value> {
+        let status = match self {
+            Self::Clean => "ok",
+            Self::Missing => "missing_files",
+            Self::Incomplete => "incomplete",
+            _ => "review_needed",
+        };
+        let mut data = json!({"package_name":name, "status":status, "finding":self,
+            "truncated":self == Self::Incomplete});
+        if self == Self::Incomplete {
+            return counts.is_none().then_some(data);
+        }
+        let (total, altered) = counts?;
+        if total == 0
+            || altered > total
+            || (matches!(self, Self::Clean | Self::Backup) && altered != 0)
+        {
+            return None;
+        }
+        data["total_files"] = json!(total);
+        data["altered_files"] = json!(altered);
+        Some(data)
+    }
+
+    fn project(name: &str, raw: &Value) -> Option<Value> {
+        let finding: Self = serde_json::from_value(raw.get("finding")?.clone()).ok()?;
+        let counts = match (raw.get("total_files"), raw.get("altered_files")) {
+            (Some(a), Some(b)) => {
+                Some((a.as_u64()?.try_into().ok()?, b.as_u64()?.try_into().ok()?))
+            }
+            (None, None) => None,
+            _ => return None,
+        };
+        let data = finding.evidence(name, counts)?;
+        data.as_object()?
+            .iter()
+            .all(|(k, v)| raw.get(k) == Some(v))
+            .then_some(data)
+    }
+}
+
+fn integrity_totals(name: &str, line: &str) -> Option<(u32, u32)> {
+    let line = line.strip_prefix(name)?.strip_prefix(": ")?;
+    let (total, rest) = line.split_once(" total ")?;
+    let rest = rest
+        .strip_prefix("files, ")
+        .or_else(|| rest.strip_prefix("file, "))?;
+    let altered = rest
+        .strip_suffix(" altered files")
+        .or_else(|| rest.strip_suffix(" altered file"))?;
+    if !total
+        .bytes()
+        .chain(altered.bytes())
+        .all(|b| b.is_ascii_digit())
+    {
+        return None;
+    }
+    Some((total.parse().ok()?, altered.parse().ok()?))
+}
+
+fn integrity_reading(name: &str, r: &crate::host::Output) -> Result<Value> {
+    use IntegrityFinding::*;
+    ensure!(matches!(r.code, 0 | 1), "Package integrity command failed");
+    let mut lines = r.out.lines();
+    let (finding, counts) = if r.truncated {
+        (Incomplete, None)
+    } else {
+        let counts = lines
+            .next_back()
+            .and_then(|s| integrity_totals(name, s))
+            .context("Missing integrity summary. Is the package installed?")?;
+        let notice = lines
+            .chain(r.err.lines())
+            .filter(|s| !s.trim().is_empty())
+            .map(|s| IntegrityFinding::notice(name, s))
+            .reduce(IntegrityFinding::combine);
+        let finding = match notice {
+            Some(Backup) if counts.1 > 0 => Mixed,
+            Some(value) => value,
+            None if counts.1 == 0 && r.code == 0 => Clean,
+            None => Other,
+        };
+        (finding, Some(counts))
+    };
+    finding
+        .evidence(name, counts)
+        .context("Invalid package integrity counts")
+}
+
 fn integrity(host: &dyn Host, name: &str) -> Result<Value> {
     let r = host.run("pacman", &["-Qkk", "--", name], 12, 65536)?;
-    ensure!(
-        r.code == 0 || r.code == 1,
-        "Package integrity command failed"
-    );
-    ensure!(
-        r.out.contains("total files") || r.out.contains("altered files"),
-        "Missing integrity summary. Is the package installed?"
-    );
+    let mut data = integrity_reading(name, &r)?;
+    // Keep the detailed direct inspection contract separate from diagnostics.
     let mut changed = vec![];
     let mut missing = vec![];
     for line in r.err.lines().chain(r.out.lines()) {
@@ -290,7 +448,7 @@ fn integrity(host: &dyn Host, name: &str) -> Result<Value> {
             continue;
         }
         let clean = limit(&sanitize(line), 200);
-        if line.contains("No such file") || line.contains("missing") {
+        if IntegrityFinding::notice(name, line) == IntegrityFinding::Missing {
             if missing.len() < 8 {
                 missing.push(clean)
             }
@@ -298,19 +456,10 @@ fn integrity(host: &dyn Host, name: &str) -> Result<Value> {
             changed.push(clean)
         }
     }
-    let status = if r.truncated {
-        "incomplete"
-    } else if !missing.is_empty() {
-        "missing_files"
-    } else if !changed.is_empty() || r.code != 0 || !r.out.contains(", 0 altered files") {
-        "review_needed"
-    } else {
-        "ok"
-    };
-    Ok(
-        json!({"package_name":name,"status":status,"modified":changed,"missing":missing,"truncated":r.truncated,
-        "summary":limit(&sanitize(r.out.lines().last().unwrap_or("")),240)}),
-    )
+    data["modified"] = json!(changed);
+    data["missing"] = json!(missing);
+    data["summary"] = json!(limit(&sanitize(r.out.lines().last().unwrap_or("")), 240));
+    Ok(data)
 }
 fn package_database(host: &dyn Host) -> Result<Value> {
     let r = host.run("pacman", &["-Dk"], 15, 32768)?;
@@ -853,10 +1002,19 @@ fn report_with(
         })
     };
     for (name, op, args) in check_plan(mode) {
-        push(
-            &name,
-            inspect(host, prefs, policy, op, args.as_object().unwrap()),
-        );
+        let result = inspect(host, prefs, policy, op, args.as_object().unwrap());
+        if op == Op::Integrity {
+            let package = args["package_name"].as_str().unwrap();
+            push(
+                &name,
+                result.and_then(|raw| {
+                    IntegrityFinding::project(package, &raw)
+                        .context("Package integrity unavailable")
+                }),
+            );
+        } else {
+            push(&name, result);
+        }
     }
     if matches!(mode, "full" | "docker") {
         let args = opts
@@ -947,6 +1105,97 @@ fn render(
 mod tests {
     use super::*;
     use crate::host::fixture::Fake;
+    #[test]
+    fn package_summaries_reject_invalid_counts_and_never_trust_partial_output() -> Result<()> {
+        use crate::host::Output;
+        let mut r = Output {
+            code: 0,
+            out: "sudo: 243 total files, 0 altered files".into(),
+            err: "warning: sudo: /private/CANARY (Failed to calculate SHA256 checksum)".into(),
+            truncated: true,
+        };
+        for text in [
+            "sudo: 243 total files, 0 altered files",
+            "sudo: /private/CANARY",
+        ] {
+            r.out = text.into();
+            let result = integrity_reading("sudo", &r)?;
+            assert_eq!(
+                result,
+                json!({"package_name":"sudo", "status":"incomplete",
+                "truncated":true, "finding":IntegrityFinding::Incomplete})
+            );
+            assert_eq!(
+                IntegrityFinding::project("sudo", &result),
+                Some(result.clone())
+            );
+            let mut forged = result;
+            forged["altered_files"] = json!(0);
+            forged["total_files"] = json!(243);
+            assert!(IntegrityFinding::project("sudo", &forged).is_none());
+        }
+        r.truncated = false;
+        r.err.clear();
+        for text in [
+            "other: 243 total files, 0 altered files",
+            "sudo: 2 total files, 3 altered files",
+            "sudo: 0 total files, 0 altered files",
+            "sudo: 4294967296 total files, 0 altered files",
+            "sudo: 1 total file, -1 altered file",
+            "sudo: 243 total files, 0 altered files CANARY",
+        ] {
+            r.out = text.into();
+            let problem = integrity_reading("sudo", &r).unwrap_err().to_string();
+            assert!(!problem.contains("CANARY"));
+        }
+        r.out = "sudo: 1 total file, 0 altered files".into();
+        assert_eq!(integrity_reading("sudo", &r)?["status"], "ok");
+        r.code = 1;
+        assert_eq!(integrity_reading("sudo", &r)?["status"], "review_needed");
+        Ok(())
+    }
+
+    #[test]
+    fn package_warnings_keep_unknown_and_mixed_results_under_review() -> Result<()> {
+        use IntegrityFinding::*;
+        for (warning, expected) in [
+            (
+                "warning: sudo: /private/CANARY (No such file or directory)",
+                Missing,
+            ),
+            (
+                "warning: sudo: /private/CANARY (SHA256 checksum mismatch)",
+                Checksum,
+            ),
+            ("warning: sudo: /private/CANARY (UID mismatch)", Metadata),
+            ("warning: sudo: /private/CANARY (Size mismatch)", Other),
+            ("unexpected CANARY", Other),
+            (
+                "warning: sudo: /private/CANARY (UID mismatch)\nunrecognized warning",
+                Mixed,
+            ),
+        ] {
+            let r = crate::host::Output {
+                code: 0,
+                out: "sudo: 1 total file, 1 altered file".into(),
+                err: warning.into(),
+                truncated: false,
+            };
+            let raw = integrity_reading("sudo", &r)?;
+            assert_eq!(raw["finding"], json!(expected));
+            assert_eq!(
+                raw["status"],
+                if expected == Missing {
+                    "missing_files"
+                } else {
+                    "review_needed"
+                }
+            );
+            assert!(!raw.to_string().contains("CANARY"));
+        }
+        Ok(())
+    }
+
     #[test]
     fn df_parsing() -> Result<()> {
         let h = Fake::default()

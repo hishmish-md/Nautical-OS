@@ -78,23 +78,25 @@ HANDBOOK_TOPICS: tuple[HandbookTopic, ...] = (
     HandbookTopic(
         slug="models",
         title="Media & Model Profiles",
-        subtitle="Desktop vs Complete ISO payloads, Light and Full profiles, and No-model installs.",
+        subtitle="Choose a model during installation or add one later.",
         sections=(
             HandbookSection(
-                heading="How Live Media Payloads Are Checked",
+                heading="What the installer offers",
                 paragraphs=(
-                    "System Check inspects /run/archiso/bootmnt/nautical using the same manifest and regular-file structure checks as the installer (x86_64/target.sfs, runtime/runtime.sfs, and models/{light,full}.sha256), without hashing gigabytes of data during welcome startup. The installer performs full SHA-256 verification when you select a profile.",
+                    "System Check looks for the files on the ISO. Before writing to the disk, the installer verifies the signatures and SHA-256 checksums for your selection.",
                 ),
                 bullets=(
-                    "Desktop ISO (No-model only): Contains x86_64/target.sfs and its .sha256 manifest, without local AI runtime or model bundles.",
-                    "Complete ISO: Includes target.sfs, runtime/runtime.sfs, and validated Light and/or Full model payloads.",
-                    "No model: Always supported whenever target.sfs is present—installs the desktop, development tools, and assistant without bundled weights (35 GiB+ disk).",
+                    "No model is the default and the only choice on the Desktop ISO. A dedicated empty disk of at least 35 GiB gives you the desktop, development tools and assistant.",
+                    "The Complete ISO also offers Light and Full on a dedicated empty disk of at least 80 GiB. Only the selected model is installed. Start it from Models after login.",
+                    "To add a model later, import your own in Models or use nautical-media with a read-only Complete ISO. Add the GPU runtime separately if needed. Check free space first.",
                 ),
             ),
             HandbookSection(
-                heading="Light & Full Model Notes",
+                heading="Running on GPU or CPU",
                 paragraphs=(
-                    "Light and Full each require an 80 GiB+ empty internal disk and appropriate GPU memory after login. When models/full/nautical-model.json sets fine_tuned to false, Full ships upstream Qwen 7B Instruct and is not fine-tuned for Nautical.",
+                    "On NVIDIA GPUs, Nautical targets 8 GiB of total VRAM for Light and 12 GiB for Full, including the desktop. Actual use varies with other apps and context length. Without CUDA, use the included GGUF on the CPU.",
+                    "The tuned Complete release includes Qwen2.5 models with 4-bit NF4 weights for NVIDIA. Light pairs 3B with a Q8_0 GGUF. Full pairs 7B with a Q6_K GGUF.",
+                    "Other builds can use different weights. The installer identifies the upstream Qwen 7B Instruct alternative when Full is marked as not fine-tuned.",
                 ),
             ),
         ),

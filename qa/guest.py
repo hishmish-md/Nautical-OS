@@ -64,7 +64,9 @@ def boot(args):
     if args.temporary:
         firmware += ',snapshot=on'
         disk += ',snapshot=on'
-    display = 'gtk,gl=off,clipboard=off,zoom-to-fit=on' if args.window else 'none'
+    # Let the guest set the initial size. GTK's zoom-to-fit can advertise the
+    # firmware's 640x480 window as the preferred mode to virtio at boot.
+    display = 'gtk,gl=off,clipboard=off,zoom-to-fit=off' if args.window else 'none'
     if args.media_first:
         if not args.iso:
             raise ValueError('--media-first requires an ISO')

@@ -9,7 +9,10 @@ use std::{
     },
     path::Path,
     process::{Command, Stdio},
-    sync::mpsc,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    },
     thread,
     time::{Duration, Instant},
 };
@@ -44,6 +47,10 @@ pub fn installed(path: &str) -> bool {
 fn uid() -> u32 {
     // SAFETY: getuid takes no arguments and returns the real local user ID.
     unsafe { libc::getuid() }
+}
+
+pub fn is_root() -> bool {
+    uid() == 0
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -115,8 +122,31 @@ fn probe(path: &'static str) -> Command {
     cmd
 }
 
-fn run(mut cmd: Command, seconds: u64) -> Check<String> {
-    const MAX: u64 = 384 * 1024;
+fn kill_group(child: &mut std::process::Child) {
+    // SAFETY: process_group(0) makes this unreaped child the leader
+    // of its own group, containing only our short-lived probe.
+    let pgid = child.id() as i32;
+    if pgid > 1 {
+        unsafe {
+            libc::kill(-pgid, libc::SIGKILL);
+        }
+    }
+    let _ = child.wait();
+}
+
+fn run(cmd: Command, seconds: u64) -> Check<String> {
+    run_bounded(cmd, seconds, 384 * 1024, None)
+}
+
+fn run_bounded(
+    mut cmd: Command,
+    seconds: u64,
+    max_bytes: u64,
+    cancel: Option<&AtomicBool>,
+) -> Check<String> {
+    if cancel.is_some_and(|flag| flag.load(Ordering::Relaxed)) {
+        return Err(Missing::Timeout);
+    }
     let mut child = cmd.spawn().map_err(|e| {
         if e.kind() == std::io::ErrorKind::NotFound {
             Missing::Absent
@@ -128,12 +158,19 @@ fn run(mut cmd: Command, seconds: u64) -> Check<String> {
     let (tx, rx) = mpsc::channel();
     thread::spawn(move || {
         let mut bytes = Vec::new();
-        let result = output.take(MAX + 1).read_to_end(&mut bytes).map(|_| bytes);
+        let result = output
+            .take(max_bytes.saturating_add(1))
+            .read_to_end(&mut bytes)
+            .map(|_| bytes);
         let _ = tx.send(result);
     });
     let limit = Duration::from_secs(seconds);
     let start = Instant::now();
     loop {
+        if cancel.is_some_and(|flag| flag.load(Ordering::Relaxed)) {
+            kill_group(&mut child);
+            return Err(Missing::Timeout);
+        }
         match child.try_wait() {
             Ok(Some(exit)) => {
                 if !exit.success() {
@@ -148,15 +185,7 @@ fn run(mut cmd: Command, seconds: u64) -> Check<String> {
                 return Err(Missing::Invalid);
             }
             Ok(None) => {
-                // SAFETY: process_group(0) makes this unreaped child the leader
-                // of its own group, containing only our short-lived probe.
-                let pgid = child.id() as i32;
-                if pgid > 1 {
-                    unsafe {
-                        libc::kill(-pgid, libc::SIGKILL);
-                    }
-                }
-                let _ = child.wait();
+                kill_group(&mut child);
                 return Err(Missing::Timeout);
             }
         }
@@ -165,7 +194,10 @@ fn run(mut cmd: Command, seconds: u64) -> Check<String> {
         .recv_timeout(Duration::from_millis(300))
         .map_err(|_| Missing::Timeout)?
         .map_err(|_| Missing::Invalid)?;
-    if bytes.len() as u64 > MAX {
+    if cancel.is_some_and(|flag| flag.load(Ordering::Relaxed)) {
+        return Err(Missing::Timeout);
+    }
+    if bytes.len() as u64 > max_bytes {
         return Err(Missing::Invalid);
     }
     String::from_utf8(bytes).map_err(|_| Missing::Invalid)
@@ -225,6 +257,28 @@ fn docker_command(scope: Scope) -> Command {
 pub fn docker(scope: Scope) -> Check<String> {
     scope.socket_available()?;
     run(docker_command(scope), 5)
+}
+
+pub const NVIDIA_SMI_PATH: &str = "/usr/bin/nvidia-smi";
+pub const NVIDIA_OUTPUT_LIMIT: u64 = 4096;
+
+fn nvidia_command() -> Command {
+    let mut cmd = probe(NVIDIA_SMI_PATH);
+    cmd.args([
+        "-i",
+        "0",
+        "--query-gpu=memory.total,memory.used,utilization.gpu",
+        "--format=csv,noheader,nounits",
+    ]);
+    cmd
+}
+
+/// Called only after an explicit button press and successful NVIDIA preflight.
+pub fn nvidia_memory(cancel: &AtomicBool) -> Check<String> {
+    if is_root() {
+        return Err(Missing::Access);
+    }
+    run_bounded(nvidia_command(), 3, NVIDIA_OUTPUT_LIMIT, Some(cancel))
 }
 
 #[derive(Clone, Copy)]
@@ -301,6 +355,30 @@ mod tests {
         assert!(
             cmd.get_envs()
                 .all(|(key, _)| key != "DOCKER_CONTEXT" && key != "DOCKER_TLS_VERIFY")
+        );
+    }
+
+    #[test]
+    fn fixed_nvidia_probe() {
+        let cmd = nvidia_command();
+        assert_eq!(cmd.get_program(), NVIDIA_SMI_PATH);
+        let args: Vec<_> = cmd.get_args().collect();
+        assert_eq!(
+            args,
+            [
+                "-i",
+                "0",
+                "--query-gpu=memory.total,memory.used,utilization.gpu",
+                "--format=csv,noheader,nounits",
+            ]
+        );
+        assert!(
+            cmd.get_envs()
+                .any(|(k, v)| k == "PATH" && v == Some(std::ffi::OsStr::new("/usr/bin")))
+        );
+        assert!(
+            cmd.get_envs()
+                .any(|(k, v)| k == "LC_ALL" && v == Some(std::ffi::OsStr::new("C")))
         );
     }
 }

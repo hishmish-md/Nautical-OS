@@ -89,7 +89,7 @@ nautical-recovery maintenance</code></pre>
       <p>No server starts at login. Open <strong>Models</strong> in Nautical Assistant to see what's installed.</p>
       <ul>
         <li><strong>No model.</strong> Use diagnostics, manual search, notes and measured questions without loading weights. <code>nautical-model status</code> normally shows <code>stopped (no-ai)</code>.</li>
-        <li><strong>Tuned Light 3B or Full 7B.</strong> Complete media provides both choices. The total VRAM targets are 8 GB for Light and 12 GB for Full, including the desktop. Both offer NVIDIA vLLM with bitsandbytes (BNB) 4-bit NF4 weights and a <a href="assistant.html#profiles-headroom">CPU GGUF alternative</a>. Try these commands individually for an installed Light profile, or substitute <code>full</code>.
+        <li><strong>Light 3B or Full 7B.</strong> Complete media provides both choices. The total VRAM targets are 8 GiB for Light and 12 GiB for Full, including the desktop. Both offer NVIDIA vLLM with bitsandbytes (BNB) 4-bit NF4 weights and a <a href="assistant.html#profiles-headroom">CPU GGUF alternative</a>. Try these commands individually for an installed Light profile, or substitute <code>full</code>.
           <pre><code>nautical-model list
 nautical-model start light --dry-run
 nautical-model start light

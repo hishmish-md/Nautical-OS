@@ -72,5 +72,9 @@ window.host {
 .host progressbar trough {border:none; background:@selection; min-height:6px; border-radius:6px;}
 .host progressbar progress {margin:0; min-width:0; border:none; background:@accent; min-height:6px; border-radius:6px;}
 .host progressbar.high progress {background:@warning;}
+.host levelbar.gpu-level trough {border:none; padding:0; background:@selection; min-height:8px; border-radius:6px;}
+.host levelbar.gpu-level block.filled {border:none; background:@accent; min-height:8px; border-radius:6px;}
+.host levelbar.gpu-level block.empty {border:none; background:transparent; min-height:8px; border-radius:6px;}
+.host levelbar.gpu-level.high block.filled {background:@warning;}
 .host expander title {color:@muted; font-size:13px; font-weight:560; padding: 5px 0;}
 .host expander:focus-visible {outline-color:@accent;}

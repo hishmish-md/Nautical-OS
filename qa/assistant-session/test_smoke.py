@@ -116,6 +116,23 @@ for end in socket.socketpair(socket.AF_UNIX):
         with self.assertRaises(smoke.Failed):
             smoke.check_security(data)
 
+    def test_security_package_findings_require_fixed_text_and_consistent_counts(self):
+        evidence = dict(package_name="sudo", status="review_needed", truncated=False, total_files=243,
+                        altered_files=1, finding="A checksum could not be calculated. File permissions may limit access.")
+        def check(ev):
+            smoke.check_package("Integrity · sudo", "attention", ev)
+
+        check(evidence)
+        check(dict(package_name="sudo", status="review_needed", truncated=False))
+        partial = dict(package_name="sudo", status="incomplete", truncated=True,
+                       finding="Output was truncated. The check is incomplete.")
+        check(partial)
+        for invalid in [dict(evidence, finding="private-canary"), dict(evidence, raw="private-canary"),
+                        dict(evidence, total_files=True), dict(evidence, altered_files=244),
+                        dict(evidence, finding="No differences reported."), dict(partial, altered_files=0)]:
+            with self.assertRaises(smoke.Failed):
+                check(invalid)
+
     def test_unavailable_session_still_has_unique_fixed_ids(self):
         def unavailable(*args, **kwargs):
             raise smoke.Failed()

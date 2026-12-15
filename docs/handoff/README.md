@@ -30,7 +30,10 @@ On Windows PowerShell:
 python .\docs\handoff\render.py --input .\verified.json --output ".\Start Here.html"
 ```
 
-Optional flag: `--images-dir <path>` overrides the default `../images` screenshot directory.
+Optional flags:
+
+- `--images-dir <path>` overrides the default `../images` screenshot directory.
+- `--companions` opts in to local prepared-host handoff links for the four sibling offline HTML guides (`Nautical Tour.html`, `Build Results.html`, `Details/Profiles.html`, `Details/Assistant Preferences.html`) and adds prepared Windows host guidance for `Details/Workspace/Practice Nautical.cmd`, `Details/Workspace/GPU Console.cmd`, and `Verify Release.cmd`. Default output remains strictly standalone with `#anchor` links only.
 
 ## Input Schema (`verified.json`)
 

@@ -66,15 +66,21 @@
       <p>Open <strong>Nautical Host</strong> from the application menu for a read-only GTK4 overview of this computer, or run a one-time terminal summary (works without a graphical session and requires no AI model):</p>
       <pre><code>nautical-host          # GTK4 window (F5 / Ctrl+R refresh, F1 handbook)
 nautical-host --text   # One-time plain-text summary</code></pre>
-      <p>Nautical Host runs no daemon, background polling, network requests, authentication prompts, or saved reports. It follows <code>active</code> in <code>$XDG_CONFIG_HOME/nautical/theme.toml</code> (<code>light</code> or <code>twilight</code>) and exposes six read-only panels:</p>
+      <p>Nautical Host runs no daemon, background polling, network requests, authentication prompts, or saved reports. It follows <code>active</code> in <code>$XDG_CONFIG_HOME/nautical/theme.toml</code> (<code>light</code> or <code>twilight</code>) and offers the following read-only panels.</p>
       <ul>
         <li><strong>Overview:</strong> Short aggregate CPU sample, available memory, root space available to regular users (excluding reserved blocks), and uptime.</li>
+        <li><strong>Graphics</strong> compares individual NVIDIA memory readings. It also explains local CPU options on machines without supported NVIDIA counters.</li>
         <li><strong>Services:</strong> System and user failed-unit counts separately, plus a fixed list of hosting, network, development, and recovery units/timers (active state is shown distinctly from startup enablement).</li>
         <li><strong>Firewall managers:</strong> Service activity and startup state for <code>nftables</code>, <code>ufw</code>, <code>firewalld</code>, and <code>iptables</code> when readable. Host does not read firewall rules, inspect ports, or send test traffic—service status alone does not establish effective firewall policy.</li>
         <li><strong>Containers:</strong> Optional one-time <strong>Read counts</strong> button for accessible active local Docker (<code>/run/user/&lt;uid&gt;/docker.sock</code> or <code>/run/docker.sock</code>). Leaving the panel or refreshing discards counts; normal refresh and <code>--text</code> never query containers; no container is started, stopped, or modified.</li>
         <li><strong>Developer tools:</strong> Reads <code>/usr/bin/nautical-workbench status --json</code> (uses <code>/usr/bin</code> only, excluding personal aliases).</li>
         <li><strong>Recovery:</strong> Snapper and <code>rsync</code> availability, snapshot timers, and visible numbered directories in <code>/.snapshots</code> (metadata only, up to 4,096 entries). A visible snapshot does not prove an independent backup exists.</li>
       </ul>
+
+      <h2 id="graphics-memory">Compare graphics memory before and after a model starts</h2>
+      <p>Open <strong>Nautical Host → Graphics</strong> as your normal user. On supported NVIDIA systems, take a reading with <strong>Sample GPU memory</strong> while your usual applications are open. Start Light or Full in <strong>Models</strong>. Wait until the model is running, ask a longer question and sample again. Take a final reading after stopping the model.</p>
+      <p>Each sample covers the entire first GPU. Changes can include other programs. A manual reading can miss short peaks. Compare the change from the first reading, the distance to the 8 or 12 GiB session target and physical free memory separately. The first GPU may differ from the one selected by another application. There is no automatic polling.</p>
+      <p>If counters are unavailable, use <a href="assistant.html#profiles-headroom">the CPU path</a> where appropriate or keep the model stopped. A virtual display cannot establish a physical GPU budget.</p>
 
       <h2 id="workbench-overview">Environment Checks with <code>nautical-workbench</code></h2>
       <p>Run these Workbench commands as your regular user. They inspect installed tools and show available templates without downloading anything.</p>

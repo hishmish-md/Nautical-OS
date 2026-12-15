@@ -66,6 +66,33 @@ GALLERY_IMAGE_SPECS = (
     ),
 )
 
+COMPANION_PAGES = (
+    (
+        "Nautical%20Tour.html",
+        "Desktop tour",
+        "Guided look at the Hyprland workspace, host tools, and offline apps.",
+        "compass",
+    ),
+    (
+        "Build%20Results.html",
+        "Light vs Full",
+        "Measured task scores, safety flags, GPU memory use and speed.",
+        "layers",
+    ),
+    (
+        "Details/Profiles.html",
+        "Package planner",
+        "Compare build profiles, optional components, and direct Arch packages.",
+        "drive",
+    ),
+    (
+        "Details/Assistant%20Preferences.html",
+        "Prompt editor",
+        "Draft the master prompt, personality preset, and assistant preferences.",
+        "terminal",
+    ),
+)
+
 
 def _is_strict_int(value: Any) -> bool:
     return isinstance(value, int) and not isinstance(value, bool)
@@ -287,6 +314,9 @@ def _icon(name: str, size: int = 18) -> str:
         "expand": (
             '<path d="M15 4h5v5M9 20H4v-5M20 4l-6 6M4 20l6-6"/>'
         ),
+        "arrow-right": (
+            '<path d="M5 12h14M13 6l6 6-6 6"/>'
+        ),
     }
     body = paths[name]
     return (
@@ -320,7 +350,37 @@ def _copy_block(label: str, text: str, multiline: bool = False) -> str:
     )
 
 
-def render_html(release: dict[str, Any], hero: dict[str, Any], gallery: list[dict[str, Any]]) -> str:
+def _render_companion_strip() -> str:
+    cards = []
+    for href, title, subtitle, icon_name in COMPANION_PAGES:
+        cards.append(
+            f'<a class="companion-card" href="{esc(href)}">'
+            '<div class="companion-card-head">'
+            f'<span class="companion-icon">{_icon(icon_name, 16)}</span>'
+            f'<span class="companion-title">{esc(title)}</span>'
+            f'<span class="companion-arrow">{_icon("arrow-right", 15)}</span>'
+            "</div>"
+            f'<span class="companion-sub">{esc(subtitle)}</span>'
+            "</a>"
+        )
+    return (
+        '<nav class="companion-strip" aria-label="Release companion pages">'
+        '<div class="companion-strip-head">'
+        '<h2 class="companion-strip-title">Release companions</h2>'
+        '<span class="muted">These guides open offline from the release folder.</span>'
+        "</div>"
+        f'<div class="companion-grid">{"".join(cards)}</div>'
+        "</nav>"
+    )
+
+
+def render_html(
+    release: dict[str, Any],
+    hero: dict[str, Any],
+    gallery: list[dict[str, Any]],
+    *,
+    companions: bool = False,
+) -> str:
     """Render the complete standalone offline HTML document."""
     version = release["version"]
     pkgrel = release["pkgrel"]
@@ -382,6 +442,117 @@ def render_html(release: dict[str, Any], hero: dict[str, Any], gallery: list[dic
             f'<div class="gallery-grid">{"".join(items)}</div>'
             "</div>"
         )
+
+    companion_strip_html = _render_companion_strip() if companions else ""
+
+    if companions:
+        horizon_lead_html = (
+            "An Arch-based x86-64 UEFI desktop for daily work, software development, and optional local AI. "
+            "For the quickest start on this prepared Windows PC, open <strong>Try Nautical.cmd</strong> "
+            "in File Explorer and sign in with the account shown in its launch window."
+        )
+        overview_step1_html = (
+            "Run <code>Verify Release.cmd</code> in File Explorer to check the signed folder and both images "
+            "on this PC, or verify against the 40-character signing fingerprint from a trusted source."
+        )
+        overview_step2_html = (
+            "Open <code>Try Nautical.cmd</code> in File Explorer for the quickest disposable preview using "
+            "the login shown in its launch window. See <strong>Try in VM</strong> for the installer, "
+            "persistent practice clone, and local GPU console."
+        )
+        verify_release_card_html = (
+            '<div class="card" style="margin-bottom: 1rem;">'
+            '<h3>Quick folder check on this Windows PC</h3>'
+            '<p>'
+            'Open <code>Verify Release.cmd</code> at the root of this release folder in File Explorer '
+            'to check the signed folder manifest and both ISO images on your PC. '
+            '<code>VM login.txt</code> is excluded from this check so private login details are never hashed or read.'
+            '</p>'
+            '<p class="muted">'
+            'If the release folder might have been changed, verify from a trusted source outside the folder '
+            'using the independent signing fingerprint and the signature commands below.'
+            '</p>'
+            '</div>'
+        )
+        try_notice_html = (
+            '<div class="notice notice-ok">'
+            f'{_icon("shield", 19)}'
+            '<div>'
+            '<strong>Prepared Windows launchers (open in File Explorer only, never from this browser)</strong> '
+            'For the quickest start, open <code>Try Nautical.cmd</code> in File Explorer and sign in with the '
+            'account shown in its launch window. All four prepared launchers are local to this builder PC and '
+            'are not portable. Close any open Nautical VM or GPU console before starting another.'
+            '</div>'
+            '</div>'
+        )
+        try_quick_badge = '<span class="pill pill-accent">Quickest start</span>'
+        try_optional_html = (
+            '<div class="subhead-row" style="margin-top: 1.25rem;">'
+            '<h3>Optional persistent and local GPU choices</h3>'
+            '<p class="muted">Open by filename in File Explorer only. Keep secrets out of both.</p>'
+            '</div>'
+            '<div class="grid-2" style="margin-bottom: 1rem;">'
+            '<div class="card">'
+            '<div class="subhead-row">'
+            '<h3><code>Details/Workspace/Practice Nautical.cmd</code></h3>'
+            '<span class="pill">Persistent clone</span>'
+            '</div>'
+            '<p>'
+            'Asks before making a separate persistent clone of the preview desktop so guest files, settings, '
+            'and installed software stay across sessions.'
+            '</p>'
+            '<ul class="clean-list muted">'
+            '<li>Requires at least 20 GiB of real free disk space on both Windows and WSL to start, plus room to grow as the sparse virtual disk expands.</li>'
+            '<li>Inherits the initial private VM account.</li>'
+            '<li>Use <strong>Shut Down</strong> inside Nautical and wait for the window to close so the guest shuts down cleanly.</li>'
+            '<li>Keep secrets out of this working copy, and close other previews before starting it.</li>'
+            '</ul>'
+            '</div>'
+            '<div class="card">'
+            '<div class="subhead-row">'
+            '<h3><code>Details/Workspace/GPU Console.cmd</code></h3>'
+            '<span class="pill">Local GPU session</span>'
+            '</div>'
+            '<p>'
+            'Runs a local, temporary NVIDIA GPU session in a restricted Arch WSL namespace on GPU 0 '
+            'with vLLM and the terminal assistant. Uses real NVIDIA VRAM with no external networking '
+            'and no VM or disk controls.'
+            '</p>'
+            '<ul class="clean-list muted">'
+            '<li>Press <kbd>L</kbd> for Light, <kbd>F</kbd> for Full, or <kbd>X</kbd> to leave. Wait a few minutes for startup.</li>'
+            '<li>Try <code>/examples</code>, <code>/status</code>, and <code>/check</code>. Enter <code>/quit</code> to release the model and close the session.</li>'
+            '<li>The model stays loaded until exit, while installed desktops have separate idle behavior.</li>'
+            '<li>Keep secrets out of this console, and do not conflate WSL GPU checks with native bare-metal GPU testing.</li>'
+            '</ul>'
+            '</div>'
+            '</div>'
+        )
+    else:
+        horizon_lead_html = (
+            "An Arch-based x86-64 UEFI desktop for daily work, software development, and optional local AI. "
+            "Choose an image below or open <strong>Try Nautical.cmd</strong> in File Explorer to explore the desktop without installing."
+        )
+        overview_step1_html = (
+            "Check both the GPG signature against the 40-character signing fingerprint and the SHA-256 "
+            "digest before booting either ISO."
+        )
+        overview_step2_html = (
+            "Use the release folder launchers <code>Try Nautical.cmd</code> or <code>Open Installer.cmd</code> "
+            "for temporary isolated offline VMs with no host disk access."
+        )
+        verify_release_card_html = ""
+        try_notice_html = (
+            '<div class="notice notice-ok">'
+            f'{_icon("shield", 19)}'
+            '<div>'
+            '<strong>Windows release folder launchers (run from File Explorer, never from this browser)</strong> '
+            'On the prepared Windows PC, double-click one of these files. They use the local NauticalBuilder WSL environment and start '
+            'temporary, isolated, offline virtual machines with <strong>no host disk access</strong>.'
+            '</div>'
+            '</div>'
+        )
+        try_quick_badge = '<span class="pill">Disposable desktop</span>'
+        try_optional_html = ""
 
     csp = (
         "default-src 'none'; "
@@ -717,7 +888,7 @@ html.js-ready.paged-mode .section-page.is-active {{ display: block; }}
 
 .meta-strip {{
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
   gap: 0.75rem;
   padding-top: 1rem;
   border-top: 1px solid rgba(255, 255, 255, 0.14);
@@ -727,6 +898,7 @@ html.js-ready.paged-mode .section-page.is-active {{ display: block; }}
   display: flex;
   flex-direction: column;
   gap: 0.15rem;
+  min-width: 0;
 }}
 
 .meta-label {{
@@ -789,20 +961,119 @@ p:last-child {{ margin-bottom: 0; }}
   border-radius: var(--radius);
   padding: 1.25rem;
   box-shadow: var(--shadow);
+  min-width: 0;
+  overflow-wrap: break-word;
 }}
 
 .card + .card {{ margin-top: 1rem; }}
 
 .grid-2 {{
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr));
   gap: 1rem;
 }}
 
 .grid-3 {{
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
   gap: 1rem;
+}}
+
+/* Companion strip (opt-in --companions mode) */
+.companion-strip {{
+  margin: 0 0 1.25rem;
+}}
+
+.companion-strip-head {{
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.9rem;
+  margin-bottom: 0.65rem;
+}}
+
+.companion-strip-title {{
+  margin: 0;
+  font-size: 0.96rem;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+}}
+
+.companion-grid {{
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 215px), 1fr));
+  gap: 0.75rem;
+}}
+
+.companion-card {{
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  min-width: 0;
+  padding: 0.9rem 1rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  color: var(--ink);
+  text-decoration: none;
+  overflow-wrap: break-word;
+  transition: border-color 0.14s ease, background-color 0.14s ease, transform 0.14s ease;
+}}
+
+.companion-card:hover {{
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  transform: translateY(-1px);
+}}
+
+.companion-card:focus-visible {{
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}}
+
+.companion-card-head {{
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  min-width: 0;
+}}
+
+.companion-icon {{
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}}
+
+.companion-title {{
+  font-size: 0.95rem;
+  font-weight: 620;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+}}
+
+.companion-arrow {{
+  margin-left: auto;
+  color: var(--accent);
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}}
+
+.companion-sub {{
+  font-size: 0.84rem;
+  line-height: 1.45;
+  color: var(--ink-muted);
 }}
 
 .notice {{
@@ -899,7 +1170,7 @@ p:last-child {{ margin-bottom: 0; }}
 
 .gallery-grid {{
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
   gap: 0.9rem;
 }}
 
@@ -1053,7 +1324,7 @@ code {{
 /* Non-automatic edition picker */
 .picker-grid {{
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
   gap: 0.9rem;
   margin: 0.85rem 0 1rem;
 }}
@@ -1217,9 +1488,9 @@ dialog.lightbox::backdrop {{
 }}
 
 @media print {{
-  .topbar, .copy-btn, .shot-hint, .picker-wrap, .page-nav-footer {{ display: none !important; }}
+  .topbar, .copy-btn, .shot-hint, .picker-wrap, .page-nav-footer, .companion-arrow {{ display: none !important; }}
   html.js-ready.paged-mode .section-page {{ display: block !important; }}
-  .card, .hero-figure {{ box-shadow: none; break-inside: avoid; }}
+  .card, .hero-figure, .companion-card {{ box-shadow: none; break-inside: avoid; }}
 }}
 </style>
 </head>
@@ -1293,8 +1564,7 @@ dialog.lightbox::backdrop {{
       <p class="horizon-eyebrow">Private development build</p>
       <h1 id="overview-heading">Nautical {esc(version)}</h1>
       <p class="horizon-lead">
-        An Arch-based x86-64 UEFI desktop for daily work, software development, and optional local AI.
-        Choose an image below or open <strong>Try Nautical.cmd</strong> to explore the desktop without installing.
+        {horizon_lead_html}
       </p>
       <div class="meta-strip">
         <div class="meta-cell">
@@ -1315,6 +1585,8 @@ dialog.lightbox::backdrop {{
         </div>
       </div>
     </div>
+
+    {companion_strip_html}
 
     <div class="notice notice-warn">
       {_icon("alert", 19)}
@@ -1344,15 +1616,13 @@ dialog.lightbox::backdrop {{
       <div class="card">
         <h3>{_icon("shield", 17)} 1. Verify first</h3>
         <p class="muted">
-          Check both the GPG signature against the 40-character signing fingerprint and the SHA-256
-          digest before booting either ISO.
+          {overview_step1_html}
         </p>
       </div>
       <div class="card">
         <h3>{_icon("monitor", 17)} 2. Try the desktop</h3>
         <p class="muted">
-          Use the release folder launchers <code>Try Nautical.cmd</code> or <code>Open Installer.cmd</code>
-          for temporary isolated offline VMs with no host disk access.
+          {overview_step2_html}
         </p>
       </div>
       <div class="card">
@@ -1399,8 +1669,8 @@ dialog.lightbox::backdrop {{
         <fieldset class="picker-group">
           <legend>Graphics / runtime path</legend>
           <label><input type="radio" name="pick-gpu" value="cpu" checked> VM or CPU-only</label>
-          <label><input type="radio" name="pick-gpu" value="vram8"> NVIDIA GPU (8 GB+ VRAM)</label>
-          <label><input type="radio" name="pick-gpu" value="vram12"> NVIDIA GPU (12 GB+ VRAM)</label>
+          <label><input type="radio" name="pick-gpu" value="vram8"> NVIDIA GPU (8 GiB+ VRAM)</label>
+          <label><input type="radio" name="pick-gpu" value="vram12"> NVIDIA GPU (12 GiB+ VRAM)</label>
         </fieldset>
       </div>
       <div class="picker-result" id="picker-output" aria-live="polite"
@@ -1408,7 +1678,7 @@ dialog.lightbox::backdrop {{
            data-desktop-size="{esc(desktop_size)}"
            data-complete-file="{esc(complete['filename'])}"
            data-complete-size="{esc(complete_size)}">
-        <strong>Suggested match: Desktop ISO + No model</strong> — use <code>{esc(desktop['filename'])}</code>
+        <strong>Suggested match — Desktop ISO + No model</strong> — use <code>{esc(desktop['filename'])}</code>
         ({esc(desktop_size)}). Requires at least 35 GiB on the target drive.
       </div>
     </div>
@@ -1421,10 +1691,10 @@ dialog.lightbox::backdrop {{
         </div>
         <p class="muted"><code>{esc(desktop['filename'])}</code> ({esc(desktop_bytes_fmt)})</p>
         <ul class="clean-list">
-          <li><strong>Installer model choice:</strong> No bundled model.</li>
-          <li><strong>Minimum target disk:</strong> 35 GiB.</li>
-          <li><strong>Included:</strong> Live UEFI session, installed desktop (Hyprland and Openbox), signed local pacman repository, assistant UI, offline Whisper English speech recognition, dev tools, Docker, recovery tools, and rescue console.</li>
-          <li><strong>Later expansion:</strong> Add a signed model add-on or import a compatible local GGUF later.</li>
+          <li><strong>Installer model choice</strong> — No bundled model.</li>
+          <li><strong>Minimum target disk</strong> — 35 GiB.</li>
+          <li><strong>Included</strong> — Live UEFI session, installed desktop (Hyprland and Openbox), signed local pacman repository, assistant UI, offline Whisper English speech recognition, dev tools, Docker, recovery tools, and rescue console.</li>
+          <li><strong>Later expansion</strong> — Add a signed model add-on or import a compatible local GGUF later.</li>
         </ul>
       </article>
 
@@ -1435,10 +1705,10 @@ dialog.lightbox::backdrop {{
         </div>
         <p class="muted"><code>{esc(complete['filename'])}</code> ({esc(complete_bytes_fmt)})</p>
         <ul class="clean-list">
-          <li><strong>Installer model choices:</strong> No model, Light, or Full (depending on disk size).</li>
-          <li><strong>Minimum target disk:</strong> 35 GiB without a model; 80 GiB with Light or Full.</li>
-          <li><strong>Included:</strong> Everything in Desktop plus signed Light and Full model payloads, optional GGUF CPU weights, and the local vLLM runtime SquashFS.</li>
-          <li><strong>Safe default:</strong> Selecting No model remains valid even when booting Complete.</li>
+          <li><strong>Installer model choices</strong> — No model, Light, or Full depending on disk size.</li>
+          <li><strong>Minimum target disk</strong> — 35 GiB without a model, or 80 GiB with Light or Full.</li>
+          <li><strong>Included</strong> — Everything in Desktop plus signed Light and Full model payloads, optional GGUF CPU weights, and the local vLLM runtime SquashFS.</li>
+          <li><strong>Safe default</strong> — Selecting No model remains valid even when booting Complete.</li>
         </ul>
       </article>
     </div>
@@ -1466,14 +1736,14 @@ dialog.lightbox::backdrop {{
             <td><strong>Light</strong></td>
             <td>Complete</td>
             <td>80 GiB</td>
-            <td>Tuned Qwen2.5 3B · 8 GB total VRAM target</td>
-            <td>NVIDIA serving uses vLLM. Optional GGUF path runs on CPU in a VM (<code>--cpu</code>; budget 8–12 GiB VM RAM).</td>
+            <td>Tuned Qwen2.5 3B · 8 GiB total VRAM target</td>
+            <td>NVIDIA serving uses vLLM. Optional GGUF path runs on CPU in a VM (<code>--cpu</code>, budget 8–12 GiB VM RAM).</td>
           </tr>
           <tr>
             <td><strong>Full</strong></td>
             <td>Complete</td>
             <td>80 GiB</td>
-            <td>Qwen2.5 7B · 12 GB total VRAM target</td>
+            <td>Qwen2.5 7B · 12 GiB total VRAM target</td>
             <td>VRAM target covers the whole graphical session. Identifies upstream Qwen 7B Instruct fallback when metadata declares <code>fine_tuned: false</code>.</td>
           </tr>
         </tbody>
@@ -1497,6 +1767,8 @@ dialog.lightbox::backdrop {{
       </div>
     </div>
 
+    {verify_release_card_html}
+
     <div class="card" style="margin-bottom: 1rem;">
       <h3>Trusted Signing Fingerprint (40 uppercase hex)</h3>
       <p class="muted">Compare every character against your builder record or a separate trusted channel.</p>
@@ -1505,14 +1777,14 @@ dialog.lightbox::backdrop {{
       </p>
       {_copy_block("signing fingerprint", fingerprint)}
       <p class="muted" style="margin-top: 0.65rem;">
-        Release revision: <code>{esc(revision)}</code> · Version <code>{esc(version)}</code> · Package release <code>{esc(pkgrel)}</code>
+        Release revision <code>{esc(revision)}</code> · Version <code>{esc(version)}</code> · Package release <code>{esc(pkgrel)}</code>
       </p>
     </div>
 
     <div class="grid-2" style="margin-bottom: 1rem;">
       <div class="card">
         <h3>Desktop ISO Digest</h3>
-        <p class="muted">Size: <strong>{esc(desktop_size)}</strong> ({esc(desktop_bytes_fmt)})</p>
+        <p class="muted">Size <strong>{esc(desktop_size)}</strong> ({esc(desktop_bytes_fmt)})</p>
         <p class="muted" style="margin-bottom: 0.2rem;">Filename</p>
         {_copy_block("Desktop ISO filename", desktop["filename"])}
         <p class="muted" style="margin: 0.65rem 0 0.2rem;">SHA-256</p>
@@ -1521,7 +1793,7 @@ dialog.lightbox::backdrop {{
 
       <div class="card">
         <h3>Complete ISO Digest</h3>
-        <p class="muted">Size: <strong>{esc(complete_size)}</strong> ({esc(complete_bytes_fmt)})</p>
+        <p class="muted">Size <strong>{esc(complete_size)}</strong> ({esc(complete_bytes_fmt)})</p>
         <p class="muted" style="margin-bottom: 0.2rem;">Filename</p>
         {_copy_block("Complete ISO filename", complete["filename"])}
         <p class="muted" style="margin: 0.65rem 0 0.2rem;">SHA-256</p>
@@ -1530,7 +1802,7 @@ dialog.lightbox::backdrop {{
     </div>
 
     <div class="card">
-      <h3>Recommended: Verify with local <code>verify_media.py</code></h3>
+      <h3>Verify with local <code>verify_media.py</code></h3>
       <p class="muted">
         Runs on Windows or Linux with Python 3 and <code>gpgv</code> (GnuPG or Git for Windows bundled <code>gpgv.exe</code>).
         Performs a single disk read with no key import and no network access. Expects the ISO alongside its
@@ -1543,7 +1815,7 @@ dialog.lightbox::backdrop {{
     <div class="grid-2" style="margin-top: 1rem;">
       <div class="card">
         <h3>Manual check on Linux</h3>
-        <p class="muted">From the release folder containing the ISO, <code>.sig</code>, <code>.sha256</code>, and <code>nautical-builder.asc</code>:</p>
+        <p class="muted">Run from the release folder containing the ISO, <code>.sig</code>, <code>.sha256</code>, and <code>nautical-builder.asc</code>.</p>
         {_copy_block("Linux gpgv and sha256sum", linux_gpg_block, multiline=True)}
       </div>
 
@@ -1567,48 +1839,49 @@ dialog.lightbox::backdrop {{
       </div>
     </div>
 
-    <div class="notice notice-ok">
-      {_icon("shield", 19)}
-      <div>
-        <strong>Windows release folder launchers (run from File Explorer, never from this browser):</strong>
-        On the prepared Windows PC, double-click one of these files. They use the local NauticalBuilder WSL environment and start
-        temporary, isolated, offline virtual machines with <strong>no host disk access</strong>.
-      </div>
-    </div>
+    {try_notice_html}
 
     <div class="grid-2" style="margin-bottom: 1rem;">
       <div class="card">
-        <h3><code>Try Nautical.cmd</code></h3>
+        <div class="subhead-row">
+          <h3><code>Try Nautical.cmd</code></h3>
+          {try_quick_badge}
+        </div>
         <p>
           Starts a disposable copy of the installed desktop with Light available on CPU. Use the test account shown in the launch window or in <code>VM login.txt</code>.
         </p>
         <ul class="clean-list muted">
-          <li>No host disk access, no network interface, no shared clipboard.</li>
+          <li>No host disk access, no network interface, and no shared clipboard.</li>
           <li>This prepared guest opens with Hyprland selected. Use F1 at login to choose another session.</li>
           <li>Guest disk and firmware changes disappear when the VM closes.</li>
         </ul>
       </div>
 
       <div class="card">
-        <h3><code>Open Installer.cmd</code></h3>
+        <div class="subhead-row">
+          <h3><code>Open Installer.cmd</code></h3>
+          <span class="pill">Disposable installer</span>
+        </div>
         <p>
           Boots the Complete ISO with one temporary 128 GiB virtual disk. Closing the window or rebooting discards this trial installation.
         </p>
         <ul class="clean-list muted">
-          <li>No host disk access, no network interface, no host firmware changes.</li>
+          <li>No host disk access, no network interface, and no host firmware changes.</li>
           <li>Exercises the real disk guard, optional LUKS2 encryption, and GRUB setup on a disposable virtual disk.</li>
           <li>Intended for safe end-to-end verification before considering dedicated hardware.</li>
         </ul>
       </div>
     </div>
 
+    {try_optional_html}
+
     <div class="card" style="margin-bottom: 1rem;">
       <h3>What to expect inside a VM</h3>
       <ul class="clean-list">
         <li>A fresh VM installation may select <strong>Openbox</strong> for virtual graphics compatibility. Press <strong>F1</strong> at login to choose <strong>Hyprland</strong> on supported graphics.</li>
-        <li><strong>Super key on Windows hosts:</strong> If Windows intercepts a <code>Super</code> shortcut while the VM window is focused, use the top panel or desktop menu instead.</li>
-        <li><strong>Offline by design:</strong> The VM omits network interfaces, GPU passthrough, and shared clipboard.</li>
-        <li><strong>CPU model testing:</strong> If testing the Light model on CPU inside a VM, allow 8–12 GiB of guest RAM and use <code>nautical-model start light --cpu</code> after installing.</li>
+        <li><strong>Super key on Windows hosts</strong> — If Windows intercepts a <code>Super</code> shortcut while the VM window is focused, use the top panel or desktop menu instead.</li>
+        <li><strong>Offline by design</strong> — The VM omits network interfaces, GPU passthrough, and shared clipboard.</li>
+        <li><strong>CPU model testing</strong> — If testing the Light model on CPU inside a VM, allow 8–12 GiB of guest RAM and use <code>nautical-model start light --cpu</code> after installing.</li>
       </ul>
     </div>
 
@@ -1616,7 +1889,7 @@ dialog.lightbox::backdrop {{
       <h3>Linux KVM / QEMU workflow</h3>
       <p class="muted">
         On a Linux workstation with KVM and OVMF, the repository helper creates an independent sparse 128 GiB virtual disk
-        with no network, no hardware passthrough, and no shared clipboard:
+        with no network, no hardware passthrough, and no shared clipboard.
       </p>
       {_copy_block(
           "Linux KVM trial commands",
@@ -1645,7 +1918,7 @@ dialog.lightbox::backdrop {{
     <div class="notice notice-warn">
       {_icon("alert", 19)}
       <div>
-        <strong>Strict disk and firmware boundaries:</strong>
+        <strong>Strict disk and firmware boundaries</strong> —
         <strong>Erase disk</strong> replaces all contents on the chosen drive. Cancel immediately if any disk name or size
         looks unfamiliar. Shared drives, dual-booting on a Windows disk, partition resizing, removable/USB targets,
         manual partitioning, LVM, BIOS boot, and Secure Boot are excluded. Keep verified backups and any BitLocker
@@ -1659,7 +1932,7 @@ dialog.lightbox::backdrop {{
         <li>
           <div>
             <strong>Boot verified media in 64-bit UEFI mode (Secure Boot off).</strong>
-            Choose the regular boot entry; Basic graphics is available if the live display is unusable.
+            Choose the regular boot entry. Basic graphics is available if the live display is unusable.
             Keep the installation medium attached until setup finishes.
           </div>
         </li>
@@ -1673,7 +1946,7 @@ dialog.lightbox::backdrop {{
         <li>
           <div>
             <strong>Choose locale, keyboard, and model tier.</strong>
-            Desktop offers <strong>No model</strong>; Complete offers <strong>No model</strong>, <strong>Light</strong>,
+            Desktop offers <strong>No model</strong>, while Complete offers <strong>No model</strong>, <strong>Light</strong>,
             or <strong>Full</strong> depending on target disk size. The model page displays detected graphics and RAM
             without assuming available VRAM.
           </div>
@@ -1682,7 +1955,7 @@ dialog.lightbox::backdrop {{
           <div>
             <strong>Confirm the dedicated empty drive and optional LUKS2.</strong>
             Verify the exact disk name and size before selecting <strong>Erase disk</strong>. Optional LUKS2 encrypts
-            system, home, and application data; keep a separate copy of the passphrase.
+            system, home, and application data. Keep a separate copy of the passphrase.
           </div>
         </li>
         <li>
@@ -1810,19 +2083,19 @@ dialog.lightbox::backdrop {{
         )}
         {_copy_block("Release memory when finished", "nautical-model stop")}
         <ul class="clean-list muted" style="margin-top: 0.7rem;">
-          <li><strong>Supported NVIDIA GPU:</strong> use <code>nautical-model start light</code> or <code>nautical-model start full</code>.</li>
+          <li><strong>Supported NVIDIA GPU</strong> — use <code>nautical-model start light</code> or <code>nautical-model start full</code>.</li>
           <li>Browse the offline reference with <code>nautical guide</code>. Find a manual by purpose with <code>nautical docs discover -- compress</code>.</li>
-          <li><strong>Safety boundary:</strong> services stay on loopback. A model response cannot authorize a package transaction or service restart.</li>
+          <li><strong>Safety boundary</strong> — services stay on loopback. A model response cannot authorize a package transaction or service restart.</li>
         </ul>
       </div>
 
       <div class="card">
         <h3>{_icon("lifebuoy", 17)} Recovery &amp; Backup Scope</h3>
         <ul class="clean-list">
-          <li><strong>GRUB boot entries:</strong> current <em>Nautical Linux</em>, <em>Nautical Linux LTS</em>, and <em>Nautical Linux LTS - Text recovery</em> (basic graphics, regular console login).</li>
-          <li><strong>ISO rescue console:</strong> if neither kernel boots, boot the verified ISO to access the local rescue console and prepare a one-boot recovery clone of a compatible root snapshot.</li>
-          <li><strong>Snapshot limits:</strong> Snapper creates an initial root snapshot (including the pacman database), but a root snapshot does <strong>not</strong> include <code>/home</code>, <code>/boot</code>, <code>/boot/efi</code>, or the model store.</li>
-          <li><strong>Backups:</strong> always keep independent backups of important user files, encryption passphrases, and keys.</li>
+          <li><strong>GRUB boot entries</strong> — current <em>Nautical Linux</em>, <em>Nautical Linux LTS</em>, and <em>Nautical Linux LTS - Text recovery</em> (basic graphics, regular console login).</li>
+          <li><strong>ISO rescue console</strong> — if neither kernel boots, boot the verified ISO to access the local rescue console and prepare a one-boot recovery clone of a compatible root snapshot.</li>
+          <li><strong>Snapshot limits</strong> — Snapper creates an initial root snapshot (including the pacman database), but a root snapshot does <strong>not</strong> include <code>/home</code>, <code>/boot</code>, <code>/boot/efi</code>, or the model store.</li>
+          <li><strong>Backups</strong> — always keep independent backups of important user files, encryption passphrases, and keys.</li>
         </ul>
       </div>
     </div>
@@ -1830,10 +2103,10 @@ dialog.lightbox::backdrop {{
     <div class="card">
       <h3>Experimental Status &amp; Known Limits</h3>
       <ul class="clean-list">
-        <li><strong>Verification scope:</strong> Private experimental release, <strong>VM-verified only</strong>. Passing VM fixtures does not establish physical hardware qualification.</li>
-        <li><strong>Pending hardware checks:</strong> Native NVIDIA graphics, suspend/resume, multiple monitors, and physical Windows coexistence remain separate hardware checks.</li>
-        <li><strong>Disk guard caveat:</strong> The guard checks device metadata, mount points, known filesystems, partition signatures, and the first/last MiB, but unrecognized raw data could still exist elsewhere on a disk. Use an intentionally empty drive.</li>
-        <li><strong>Independence:</strong> Nautical is independent of the Arch Linux project. Review third-party licenses and data provenance before redistributing any build.</li>
+        <li><strong>Verification scope</strong> — Private experimental release, <strong>VM-verified only</strong>. Passing VM fixtures does not establish physical hardware qualification.</li>
+        <li><strong>Pending hardware checks</strong> — Native NVIDIA graphics, suspend/resume, multiple monitors, and physical Windows coexistence remain separate hardware checks.</li>
+        <li><strong>Disk guard caveat</strong> — The guard checks device metadata, mount points, known filesystems, partition signatures, and the first/last MiB, but unrecognized raw data could still exist elsewhere on a disk. Use an intentionally empty drive.</li>
+        <li><strong>Independence</strong> — Nautical is independent of the Arch Linux project. Review third-party licenses and data provenance before redistributing any build.</li>
       </ul>
     </div>
   </section>
@@ -1913,7 +2186,7 @@ dialog.lightbox::backdrop {{
         var prevId = sections[idx - 1];
         pagerPrev.href = "#" + prevId;
         pagerPrev.setAttribute("data-nav", prevId);
-        pagerPrev.textContent = "Previous: " + labels[prevId];
+        pagerPrev.textContent = "Previous · " + labels[prevId];
         pagerPrev.style.visibility = "visible";
       }} else {{
         pagerPrev.style.visibility = "hidden";
@@ -1922,7 +2195,7 @@ dialog.lightbox::backdrop {{
         var nextId = sections[idx + 1];
         pagerNext.href = "#" + nextId;
         pagerNext.setAttribute("data-nav", nextId);
-        pagerNext.textContent = "Next: " + labels[nextId];
+        pagerNext.textContent = "Next · " + labels[nextId];
         pagerNext.style.visibility = "visible";
       }} else {{
         pagerNext.style.visibility = "hidden";
@@ -2020,19 +2293,19 @@ dialog.lightbox::backdrop {{
     var useComplete = ai === "yes" && disk === "80";
     var title, detail;
     if (ai === "none") {{
-      title = "Suggested match: Desktop ISO + No model";
-      detail = "Use " + desktopFile + " (" + desktopSize + "). Minimum target disk: 35 GiB. You can import a compatible GGUF or signed add-on later.";
+      title = "Suggested match — Desktop ISO + No model";
+      detail = "Use " + desktopFile + " (" + desktopSize + "). Minimum target disk is 35 GiB. You can import a compatible GGUF or signed add-on later.";
     }} else if (disk !== "80") {{
-      title = "Suggested match: Desktop ISO + No model (disk under 80 GiB)";
+      title = "Suggested match — Desktop ISO + No model (disk under 80 GiB)";
       detail = "Bundled Light and Full models require at least 80 GiB on the target drive. Use " + desktopFile + " (" + desktopSize + ") or provide an 80 GiB+ drive for Complete.";
     }} else if (gpu === "vram12") {{
-      title = "Suggested match: Complete ISO + Full (or Light)";
-      detail = "Use " + completeFile + " (" + completeSize + ") and select Full (Qwen2.5 7B, 12 GB VRAM target) or Light during installation. Requires 80 GiB+ disk.";
+      title = "Suggested match — Complete ISO + Full (or Light)";
+      detail = "Use " + completeFile + " (" + completeSize + ") and select Full (Qwen2.5 7B, 12 GiB VRAM target) or Light during installation. Requires an 80 GiB+ disk.";
     }} else if (gpu === "vram8") {{
-      title = "Suggested match: Complete ISO + Light";
-      detail = "Use " + completeFile + " (" + completeSize + ") and select Light (Qwen2.5 3B, 8 GB VRAM target) during installation. Requires 80 GiB+ disk.";
+      title = "Suggested match — Complete ISO + Light";
+      detail = "Use " + completeFile + " (" + completeSize + ") and select Light (Qwen2.5 3B, 8 GiB VRAM target) during installation. Requires an 80 GiB+ disk.";
     }} else {{
-      title = "Suggested match: Complete ISO + Light (CPU path)";
+      title = "Suggested match — Complete ISO + Light (CPU path)";
       detail = "Use " + completeFile + " (" + completeSize + ") and select Light. In a VM or without CUDA, start it manually after login with nautical-model start light --cpu (allow 8–12 GiB RAM).";
     }}
 
@@ -2144,6 +2417,11 @@ def build_parser() -> argparse.ArgumentParser:
         default=Path(__file__).resolve().parent.parent / "images",
         help="Directory containing real desktop PNG screenshots (default: ../images)",
     )
+    parser.add_argument(
+        "--companions",
+        action="store_true",
+        help="Include links to the four sibling offline companion pages and prepared Windows host launch choices.",
+    )
     return parser
 
 
@@ -2154,7 +2432,7 @@ def main(argv: list[str] | None = None) -> int:
         payload = json.loads(raw_json)
         release = validate_release(payload)
         hero, gallery = load_images(args.images_dir)
-        rendered = render_html(release, hero, gallery)
+        rendered = render_html(release, hero, gallery, companions=args.companions)
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(rendered, encoding="utf-8", newline="\n")
     except (ValueError, OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:

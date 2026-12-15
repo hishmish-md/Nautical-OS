@@ -98,6 +98,14 @@ The picker avoids desktop recent-file history. The app sends the selected path t
 
 Both checks have a 105-second limit. Choose **Cancel check** to discard the result. Leaving the page also cancels a running check. The app keeps no check history and never displays raw model output from a test. Missing helpers and unsupported reports leave readiness unconfirmed.
 
+## Reading a diagnostic report
+
+Choose a mode in **Diagnostics** and select **Run check**. Each report opens on **All**. Checks needing attention come first, followed by unavailable checks and other observations. Select **Attention** or **Unavailable** to narrow the list. Use Tab to reach the filters, arrow keys to move between them and Space to select. Expand a check to see the recorded values or the reason a reading was unavailable.
+
+Filtering keeps expanded rows open and never repeats a check. **Copy report** copies the assistant’s original plain text for all checks, including hidden rows. Review it before sharing. The optional local model explanation is separate from the observations.
+
+**Local security** checks selected packages, the local package database, firewall services and permissions on Nautical files. A local configuration edit can trigger a backup file warning even with zero altered files. If a checksum could not be calculated, the file contents remain unverified. A checksum mismatch means the current contents differ from the package record. Review intended changes before replacing files. Permission flags alone cannot establish a compromise. A service reading cannot show which firewall rules apply, and an unavailable reading leaves the service state unknown.
+
 ## Comparing diagnostic reports
 
 1. In **Diagnostics**, select a check. For Docker or Full, optionally enter a Compose project and service. These labels are independent of the current chat project. A service requires a project.

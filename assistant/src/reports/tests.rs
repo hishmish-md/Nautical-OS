@@ -90,12 +90,105 @@ fn kind<'a>(diff: &'a Value, name: &str) -> &'a str {
         .unwrap()
 }
 
+fn package_fixture() -> Fake {
+    let mut host = Fake::default().with("pacman -Dk", "");
+    for package in ["pacman", "systemd", "sudo", "archlinux-keyring", "hyprland"] {
+        host = host.with(
+            &format!("pacman -Qkk -- {package}"),
+            &format!("{package}: 3 total files, 0 altered files"),
+        );
+    }
+    host
+}
+
+#[test]
+fn package_findings_explain_review_without_paths_or_warning_text() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let policy = Policy::default();
+    let mut host = package_fixture().with(
+        "pacman -Qkk -- pacman",
+        "backup file: pacman: /private/CANARY (Modification time mismatch)\n\
+         backup file: pacman: /private/CANARY (Size mismatch)\n\
+         backup file: pacman: /private/CANARY (SHA256 checksum mismatch)\n\
+         pacman: 426 total files, 0 altered files",
+    );
+    for (package, n, reason) in [
+        ("systemd", 1995, "GID mismatch"),
+        ("sudo", 243, "Failed to calculate SHA256 checksum"),
+    ] {
+        host.outputs.insert(
+            format!("pacman -Qkk -- {package}"),
+            (
+                1,
+                format!("{package}: {n} total files, 1 altered file"),
+                format!("warning: {package}: /private/CANARY ({reason})"),
+            ),
+        );
+    }
+    let (message, data) = invoke(tmp.path(), &host, "--security --save", &policy)?;
+    assert_eq!(data["attention"], 3);
+    for (idx, total, altered, clue) in [
+        (0, 426, 0, "backup file differs"),
+        (1, 1995, 1, "metadata differs"),
+        (2, 243, 1, "checksum could not be calculated"),
+    ] {
+        let row = &data["checks"][idx as usize];
+        let ev = &row["evidence"];
+        assert_eq!(row["status"], "attention");
+        assert_eq!(ev["status"], "review_needed");
+        assert_eq!(ev["total_files"], total);
+        assert_eq!(ev["altered_files"], altered);
+        assert!(ev["finding"].as_str().unwrap().contains(clue) && message.contains(clue));
+    }
+    assert_eq!(data["checks"][3]["evidence"]["status"], "ok");
+    let saved = std::fs::read_to_string(tmp.path().join("data/diagnostics.json"))?;
+    let (last, restored) = invoke(tmp.path(), &Fake::default(), "--last", &policy)?;
+    assert_eq!(restored, data);
+    // A missing Docker fixture echoes its mock socket into the unavailable
+    // reason. The redactor replaces its user directory with "/private".
+    let host = host.with("docker", "");
+    let (full, extra) = invoke(tmp.path(), &host, "--full", &policy)?;
+    for row in &data["checks"].as_array().unwrap()[..2] {
+        let full_row = extra["checks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|candidate| candidate["check"] == row["check"])
+            .expect("Full diagnostics must include the same package check");
+        assert!(
+            full_row == row,
+            "Full package projection differs from security"
+        );
+    }
+    for (surface, value) in [
+        ("saved report", saved),
+        ("security text", message),
+        ("last report text", last),
+        ("security JSON", data.to_string()),
+        ("full text", full),
+        ("full JSON", extra.to_string()),
+    ] {
+        assert!(
+            !value.contains("CANARY") && !value.contains("/private/"),
+            "{surface}"
+        );
+    }
+    let mut old = data.clone();
+    for key in ["finding", "total_files", "altered_files"] {
+        old["checks"][0]["evidence"]
+            .as_object_mut()
+            .unwrap()
+            .remove(key);
+    }
+    assert!(collect::security::restore(&old).is_some());
+    Ok(())
+}
+
 #[test]
 fn security_uses_only_fixed_policy_bound_checks_and_returns_labels() -> Result<()> {
     let temp = tempfile::tempdir()?;
     let root = temp.path();
-    let host = Fake::default()
-        .with("pacman", "package: 3 total files, 0 altered files")
+    let host = package_fixture()
         .with(
             "pacman -Qkk -- sudo",
             "warning: /private/canary missing\nsudo: 4 total files, 1 altered files",
@@ -107,6 +200,7 @@ fn security_uses_only_fixed_policy_bound_checks_and_returns_labels() -> Result<(
     let (msg, data) = invoke(root, &host, "--security", &Policy::default())?;
     assert_eq!(data["mode"], "security");
     assert_eq!(data["attention"], 1);
+    assert_eq!(data["checks"][2]["evidence"]["status"], "missing_files");
     assert_eq!(data["checks"].as_array().unwrap().len(), 11);
     assert!(!data.to_string().contains("canary") && !msg.contains("canary"));
     assert!(!root.join("data").exists());
@@ -146,9 +240,7 @@ fn security_reconstructs_saved_text_and_rejects_untrusted_fields_before_collecti
     let temp = tempfile::tempdir()?;
     let root = temp.path();
     let policy = Policy::default();
-    let host = Fake::default()
-        .with("pacman", "package: 3 total files, 0 altered files")
-        .with("systemctl", "LoadState=loaded\nActiveState=inactive");
+    let host = package_fixture().with("systemctl", "LoadState=loaded\nActiveState=inactive");
     let (message, before) = invoke(root, &host, "--security --save", &policy)?;
     assert_eq!(before["attention"], 0);
     let file = root.join("data/diagnostics.json");
@@ -170,6 +262,19 @@ fn security_reconstructs_saved_text_and_rejects_untrusted_fields_before_collecti
     let no_calls = Fake::default();
     for (pointer, inserted) in [
         ("/data/checks/0/evidence/additional", json!("canary")),
+        ("/data/checks/0/evidence/finding", json!("canary")),
+        (
+            "/data/checks/0/evidence/finding",
+            json!("Pacman reported a missing file."),
+        ),
+        (
+            "/data/checks/0/evidence/finding",
+            json!({"No differences reported.":null}),
+        ),
+        ("/data/checks/0/evidence/truncated", json!(true)),
+        ("/data/checks/0/evidence/total_files", json!(false)),
+        ("/data/checks/0/evidence/altered_files", json!(1)),
+        ("/data/checks/0/evidence/total_files", json!(4294967296u64)),
         ("/data/checks/5/evidence/active_state", json!("canary")),
         ("/data/checks/1/check", json!("Integrity · pacman")),
         ("/data/attention", json!(17)),

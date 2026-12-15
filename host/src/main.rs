@@ -2,6 +2,7 @@
 //! bounded local observation. There are no timers, daemons or saved reports.
 mod art;
 mod commands;
+mod graphics;
 mod inventory;
 mod resources;
 mod ui;

@@ -1,6 +1,6 @@
 //! Operator-only checks. Live readings and saved reports pass through the
 //! same projection. Paths and command output cannot enter this profile.
-use super::{inspect, needs_attention, package_database, render};
+use super::{IntegrityFinding, inspect, needs_attention, package_database, render};
 use crate::{
     config::{Paths, Policy, Prefs, epoch},
     engine::Reply,
@@ -99,6 +99,7 @@ impl Check {
                 }
                 Some(json!({"unit":name,"scope":"system","active_state":state}))
             }
+            Package(name) if raw.get("finding").is_some() => IntegrityFinding::project(name, raw),
             Package(_) | Database => {
                 let status = raw["status"].as_str()?;
                 let truncated = raw["truncated"].as_bool()?;
@@ -110,6 +111,10 @@ impl Check {
                 }
                 let mut item = json!({"status":status,"truncated":truncated});
                 if let Package(name) = self {
+                    // Older saved reports contain only these three fields.
+                    if raw.as_object()?.len() != 3 || raw["package_name"] != name {
+                        return None;
+                    }
                     item["package_name"] = json!(name);
                 } else {
                     let warnings = raw["warnings"].as_u64().filter(|n| *n <= 32768)?;

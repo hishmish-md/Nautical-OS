@@ -196,11 +196,39 @@ class OwnerFolder(unittest.TestCase):
         self.put(launcher, b"changed")
         self.invoke("verify", "--quick", success=False)
 
+    def test_gpu_console_is_independent_and_signed_with_both_launchers(self):
+        gpu = "Details/Workspace/GPU Console.cmd"
+        practice = "Details/Workspace/Practice Nautical.cmd"
+        self.put(gpu + ".sig")
+        self.invoke("create", success=False)
+        self.put(gpu, b"")
+        self.invoke("create", success=False)
+        self.put(gpu)
+        files, _ = owner.inventory(self.root, True)
+        self.assertIn(gpu, files)
+        self.assertNotIn(practice, files)
+        self.put(practice)
+        self.invoke("create", success=False)
+        self.put(practice + ".sig")
+        (self.root / (gpu + ".sig")).unlink()
+        self.invoke("create", success=False)
+        self.put(gpu + ".sig")
+        self.prepare()
+        for mode in ((), ("--quick",)):
+            self.invoke("verify", *mode)
+            for path in (gpu, practice):
+                self.assertEqual(self.events.count(path), 1)
+                self.assertEqual(self.events.count(path + ".sig"), 1)
+        self.put(gpu + ".sig", b"changed")
+        self.invoke("verify", "--quick", success=False)
+
     def test_workspace_exception_requires_the_exact_path_and_pair(self):
         orphan = self.put("Details/Workspace/Practice Nautical.cmd.sig")
         self.invoke("create", success=False)
         orphan.unlink()
         for name in ("Details/Practice Nautical.cmd", "Details/Workspace/Another.cmd",
+                     "Details/GPU Console.cmd", "Details/Workspace/GPU Console.CMD",
+                     "Details/Workspace/GPU Console Copy.cmd", "Details/Workspace/GPU Console.cmd.cmd",
                      "Details/Workspace/Practice Nautical.CMD", "Details/Workspace/Other/Practice Nautical.cmd"):
             with self.subTest(name=name):
                 launcher = self.put(name)

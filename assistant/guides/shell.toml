@@ -98,3 +98,19 @@ The first character of a long listing identifies the file type. The next three g
 ```sh
 ls -l /usr/bin/pacman
 ```'''
+
+[[topic]]
+id = "shell-process-group"
+title = "Read process groups and parent IDs"
+source = "ps(1) · Standard format specifiers, bash(1) · Job control"
+groups = [["process group", "process groups", "pgid"], ["what", "how", "explain", "difference", "example", "pid", "ppid"]]
+avoid = ["kill", "signal", "terminate", "change", "move", "systemd", "restart", "trace", "setpgid", "pgrep", "send", "delete"]
+example = "What is a Linux process group? Give a short example."
+body = '''
+A process group is a set of processes with a common process group ID (PGID). With job control enabled, an interactive Bash shell normally places the commands of one pipeline in the same group. Each process has its own PID. Its PPID identifies its parent. The parent ID alone tells you nothing about the group number.
+
+Inspect the shell from its own prompt. Read PGID for the group and SID for the session. The Bash variable $PPID gives the parent's PID.
+
+```sh
+ps -o pid,ppid,pgid,sid,comm -p "$$"
+```'''

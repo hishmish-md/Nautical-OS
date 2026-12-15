@@ -7,6 +7,7 @@ The first check runs when the window opens. Select **Refresh**, press **F5** or 
 ## Reading the panels
 
 - **Overview** reports aggregate processor use across a short sample, available memory, space available to regular users on the root filesystem and uptime. Disk usage excludes reserved blocks. The bars are a snapshot of conditions at refresh time.
+- **Graphics** offers a one-time **Sample GPU memory** button to inspect NVIDIA GPU 0 VRAM total, used, free space and optional utilization. Nothing runs in the background and other tabs do not probe graphics hardware. On NVIDIA systems it compares current total usage against the 8,192 MiB Light and 12,288 MiB Full combined session targets separately from physical free space, tracks an in-memory idle baseline and keeps up to five recent manual samples. Adapters reporting a suspended or transitioning power state are skipped. Virtual machines and non-NVIDIA systems show compact guidance for CPU Light, CPU Full and No model.
 - **Services** shows failed-unit totals separately for the system and your session. A fixed list of service and timer names carries details for hosting, network, development and recovery tasks. An active service can be disabled at startup. A dash means no direct startup setting was reported. Missing or inaccessible data stays distinct from zero.
 - **Firewall managers** reports service activity and startup settings for nftables, UFW, firewalld and the iptables services when readable. This cannot establish the effective firewall policy. Host does not read firewall rules, inspect ports or send test traffic.
 - **Containers** offers a one-time **Read counts** button for each accessible, active local Docker service. The counts include running, stopped, paused, restarting and removing containers. Health totals include only explicit verdicts from running containers. Leaving this panel or refreshing discards the counts. No container is started, stopped or changed.
@@ -20,6 +21,8 @@ The optional handbook, diagnostics and recovery buttons open their installed des
 No daemon, startup entry, background polling, network requests, authentication prompts or saved reports. Host reads aggregate counters from `/proc/stat`, `/proc/meminfo` and `/proc/uptime`, filesystem statistics, and fixed local systemd properties. It does not enumerate user processes, collect logs or expose command output. Collectors have bounded timeouts, a 384 KiB output limit per command, and a minimal environment. Unavailable dependencies produce a local explanation.
 
 A container count requires a regular user, the Docker CLI, a running `docker.service` in the selected scope and existing permission on one of two owner-checked Unix sockets. The session endpoint is `/run/user/<uid>/docker.sock`. The system endpoint is `/run/docker.sock`. The CLI receives an explicit local endpoint and an empty configuration. Remote contexts, custom sockets and inherited Docker variables are ignored. Only state and health counters reach the interface. Normal refresh and `--text` never request a container list.
+
+A graphics memory sample requires a regular user, a bound NVIDIA display adapter that is not suspended, `/dev/nvidiactl`, `/dev/nvidia0` and `/usr/bin/nvidia-smi`. Host invokes the fixed binary directly for GPU 0 numeric counters with a 3-second timeout, a 4 KiB output cap and a clean environment. No process lists, serial numbers, model prompts or logs are read or saved. Leaving the Graphics panel cancels any in-flight check. Normal refresh and `--text` never probe graphics hardware.
 
 ## Build and stage
 
@@ -40,9 +43,10 @@ Nautical packages this directory independently as `nautical-host`. For a standal
 ## Source layout
 
 - `src/commands.rs` pins local subprocess arguments, permissions, launchers and time limits.
+- `src/graphics.rs` performs NVIDIA preflight checks, parses bounded GPU 0 counters and computes session target and baseline differences.
 - `src/inventory.rs` defines known units and tools, filters reports and counts container states.
 - `src/resources.rs` collects and validates kernel counters and filesystem metadata.
-- `src/ui.rs` and `src/ui/` contain GTK navigation, views and theme handling.
+- `src/ui.rs` and `src/ui/` contain GTK navigation, views, the Graphics page and theme handling.
 - `src/art.rs` and `src/host.css` contain the original lighthouse scene and visual styles.
 
 `cargo test --locked --offline --release` uses fixture data. It does not need a display, a real Docker daemon or permissions to modify a host.

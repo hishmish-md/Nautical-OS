@@ -1,6 +1,11 @@
 mod common;
+mod graphics;
 mod pages;
-use crate::{Overview, commands::Link};
+use crate::{
+    Overview,
+    commands::Link,
+    graphics::{GraphicsSession, ProbeError, ProbeOutcome},
+};
 use common::*;
 use gtk::{gio, glib, prelude::*};
 use std::{
@@ -8,19 +13,25 @@ use std::{
     env, fs,
     path::{Path, PathBuf},
     rc::Rc,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Pane {
     Overview,
+    Graphics,
     Services,
     Containers,
     Development,
     Recovery,
 }
 impl Pane {
-    const ALL: [Self; 5] = [
+    const ALL: [Self; 6] = [
         Self::Overview,
+        Self::Graphics,
         Self::Services,
         Self::Containers,
         Self::Development,
@@ -29,6 +40,7 @@ impl Pane {
     fn title(self) -> &'static str {
         match self {
             Self::Overview => "Overview",
+            Self::Graphics => "Graphics",
             Self::Services => "Services",
             Self::Containers => "Containers",
             Self::Development => "Developer tools",
@@ -46,6 +58,10 @@ struct Host {
     tabs: Vec<(Pane, gtk::Button)>,
     active: Cell<Pane>,
     data: RefCell<Option<Overview>>,
+    graphics: RefCell<GraphicsSession>,
+    graphics_busy: Cell<bool>,
+    graphics_gen: Cell<u64>,
+    graphics_cancel: RefCell<Option<Arc<AtomicBool>>>,
     timestamp: gtk::Label,
     message: gtk::Label,
     provider: gtk::CssProvider,
@@ -200,6 +216,10 @@ impl Host {
             tabs,
             active: Cell::new(Pane::Overview),
             data: RefCell::new(None),
+            graphics: RefCell::new(GraphicsSession::default()),
+            graphics_busy: Cell::new(false),
+            graphics_gen: Cell::new(0),
+            graphics_cancel: RefCell::new(None),
             timestamp,
             message,
             provider,
@@ -234,9 +254,77 @@ impl Host {
             glib::Propagation::Proceed
         });
         host.window.add_controller(keys);
+        let weak_close = Rc::downgrade(&host);
+        host.window.connect_close_request(move |_| {
+            if let Some(host) = weak_close.upgrade() {
+                host.cancel_graphics_probe();
+            }
+            glib::Propagation::Proceed
+        });
         host.show(Pane::Overview);
         host.update();
         host
+    }
+    fn cancel_graphics_probe(&self) {
+        self.graphics_busy.set(false);
+        self.graphics_gen
+            .set(self.graphics_gen.get().wrapping_add(1));
+        if let Some(flag) = self.graphics_cancel.borrow_mut().take() {
+            flag.store(true, Ordering::Relaxed);
+        }
+    }
+    fn sample_graphics(self: &Rc<Self>) {
+        if self.graphics_busy.get() {
+            return;
+        }
+        self.cancel_graphics_probe();
+        let generation = self.graphics_gen.get();
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.graphics_cancel.replace(Some(Arc::clone(&cancel)));
+        self.graphics_busy.set(true);
+        if self.active.get() == Pane::Graphics {
+            self.render_graphics_in_place();
+        }
+        let weak = Rc::downgrade(self);
+        glib::spawn_future_local(async move {
+            let outcome = gio::spawn_blocking(move || crate::graphics::sample_gpu(&cancel))
+                .await
+                .unwrap_or(ProbeOutcome::Error(ProbeError::Access));
+            let Some(host) = weak.upgrade() else {
+                return;
+            };
+            if host.graphics_gen.get() != generation || host.active.get() != Pane::Graphics {
+                return;
+            }
+            host.graphics_cancel.borrow_mut().take();
+            host.graphics_busy.set(false);
+            if !matches!(outcome, ProbeOutcome::Error(ProbeError::Cancelled)) {
+                let stamp = glib::DateTime::now_local()
+                    .ok()
+                    .and_then(|dt| dt.format("%Hh %Mm %Ss").ok())
+                    .map(|s| s.to_string())
+                    .unwrap_or_else(|| "just now".to_owned());
+                host.graphics.borrow_mut().record_outcome(outcome, stamp);
+            }
+            host.render_graphics_in_place();
+        });
+    }
+    fn reset_graphics_baseline(self: &Rc<Self>) {
+        self.graphics.borrow_mut().reset_baseline();
+        if self.active.get() == Pane::Graphics {
+            self.render_graphics_in_place();
+        }
+    }
+    fn clear_graphics_samples(self: &Rc<Self>) {
+        self.cancel_graphics_probe();
+        self.graphics.borrow_mut().clear_samples();
+        if self.active.get() == Pane::Graphics {
+            self.render_graphics_in_place();
+        }
+    }
+    fn render_graphics_in_place(self: &Rc<Self>) {
+        clear(&self.content);
+        graphics::render(self);
     }
     fn connect(self: &Rc<Self>, button: &gtk::Button, f: impl Fn(&Rc<Self>) + 'static) {
         let weak = Rc::downgrade(self);
@@ -301,18 +389,25 @@ impl Host {
                     host.timestamp.set_text(&format!("As of {stamp}"));
                 }
                 host.data.replace(Some(data));
-                host.show(host.active.get());
+                if host.active.get() != Pane::Graphics {
+                    host.show(host.active.get());
+                }
             } else {
                 host.timestamp.set_text("Refresh failed");
                 host.data.replace(None);
-                clear(&host.content);
-                host.content
-                    .append(&stripe("The local check did not finish. Refresh to retry."));
+                if host.active.get() != Pane::Graphics {
+                    clear(&host.content);
+                    host.content
+                        .append(&stripe("The local check did not finish. Refresh to retry."));
+                }
             }
         });
     }
     fn show(self: &Rc<Self>, selected: Pane) {
-        self.active.set(selected);
+        let previous = self.active.replace(selected);
+        if previous == Pane::Graphics && selected != Pane::Graphics {
+            self.cancel_graphics_probe();
+        }
         self.message.set_visible(false);
         for (page, button) in &self.tabs {
             if selected == *page {
@@ -322,15 +417,19 @@ impl Host {
             }
         }
         clear(&self.content);
-        let data = self.data.borrow();
-        if let Some(data) = data.as_ref() {
-            pages::render(self, data, selected);
+        if selected == Pane::Graphics {
+            graphics::render(self);
         } else {
-            self.content.append(&crate::art::banner(
-                "Reading local status…",
-                self.dark.get(),
-            ));
-            self.content.append(&stripe("Checking resource use and installed services. Docker containers are read only by request."));
+            let data = self.data.borrow();
+            if let Some(data) = data.as_ref() {
+                pages::render(self, data, selected);
+            } else {
+                self.content.append(&crate::art::banner(
+                    "Reading local status…",
+                    self.dark.get(),
+                ));
+                self.content.append(&stripe("Checking resource use and installed services. Docker containers are read only by request."));
+            }
         }
         self.scroll.vadjustment().set_value(0.);
     }

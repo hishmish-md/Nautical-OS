@@ -17,7 +17,7 @@ An Arch-based desktop for daily work, software development and running local ser
 
 Both carry an independent live system, the installed desktop image, a signed local pacman repository and a rescue console. The standard desktop includes the assistant interface, offline speech recognition, development tools, Docker, recovery tools and a searchable handbook. The No model option leaves the inference environment and weights off disk. You can [add a model from signed media](installer/addons/README.md) or import a compatible local model later.
 
-**Light** uses a tuned Qwen2.5 3B with an 8 GB total VRAM target. **Full** uses Qwen2.5 7B with a 12 GB target. These are budgets for the whole graphical session. Actual usage depends on the GPU, context and other applications. NVIDIA serving uses vLLM. The optional GGUF path uses the CPU in a VM or when CUDA is unavailable. A model only starts on request.
+**Light** uses a tuned Qwen2.5 3B with an 8 GiB total VRAM target. **Full** uses Qwen2.5 7B with a 12 GiB target. These are budgets for the whole graphical session. Actual usage depends on the GPU, context and other applications. NVIDIA serving uses vLLM. The optional GGUF path uses the CPU in a VM or when CUDA is unavailable. A model only starts on request. Use **Nautical Host → Graphics** on a supported NVIDIA system to compare a reading before and after launch.
 
 | Start here | Keyboard shortcut in Hyprland |
 |---|---|
@@ -58,6 +58,13 @@ nautical-recovery status
 The [Rust assistant](assistant/README.md) combines a model, local documentation, measured system state and optional memory. The CLI and [desktop](app/README.md) share the backend. History, saved project knowledge, microphone use and scheduled diagnostics have separate controls. You can edit the master prompt. Permissions stay in the operation registry and policy. A model answer cannot authorize a package transaction or a service restart.
 
 Use **Diagnostics → Local security** to check selected packages, the pacman database, local file permissions and firewall managers. A named service diagnosis summarizes recent journal categories locally. Look up a command in **Documentation** before acting on model advice. [AUR recipe review](workbench/docs/AUR_REVIEW_GUIDE.md) is opt-in and lets you compare later edits with a saved copy.
+
+## Customize and evaluate locally
+
+- [Plan a build](tools/profiles/README.md) to compare package requests and optional components before changing the catalog.
+- [Draft a custom master prompt](tools/prompt/README.md) with a personality and user preferences. Configuration stays under your control.
+- [Compare evaluations](docs/results/README.md) and [plan new examples](training/review/README.md) without copying held-out prompts.
+- On the project builder, [use a persistent practice desktop](qa/practice/README.md) or [run a GPU console](qa/gpu-preview/README.md). These optional launchers rely on the prepared WSL environment and are separate from installed Nautical.
 
 ## Change a component
 

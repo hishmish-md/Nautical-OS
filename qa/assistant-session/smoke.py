@@ -197,6 +197,37 @@ def reading(cli, question, op):
     return data["evidence"][0]["result"], reply["message"]
 
 
+PACKAGE_FINDINGS = {
+    "No differences reported.": "ok",
+    "A backup file differs. Check whether the configuration edit was intentional.": "review_needed",
+    "File metadata differs. Review ownership, permissions or timestamps.": "review_needed",
+    "A checksum could not be calculated. File permissions may limit access.": "review_needed",
+    "Pacman reported a checksum mismatch.": "review_needed",
+    "Pacman reported a missing file.": "missing_files",
+    "Other file differences or check warnings need review.": "review_needed",
+    "Several kinds of file differences or warnings need review.": "review_needed",
+    "Output was truncated. The check is incomplete.": "incomplete",
+}
+
+
+def check_package(label, status, ev):
+    keys = {"package_name", "status", "truncated"}
+    require(ev["package_name"] == label.removeprefix("Integrity · "))
+    require(ev["status"] in PACKAGE_FINDINGS.values() and ev["truncated"] is (ev["status"] == "incomplete"))
+    require((status == "observed") == (ev["status"] == "ok"))
+    if set(ev) == keys:  # Earlier images reported status only.
+        return
+    require(type(ev.get("finding")) is str and PACKAGE_FINDINGS.get(ev["finding"]) == ev["status"])
+    keys.add("finding")
+    if not ev["truncated"]:
+        keys.update(("total_files", "altered_files"))
+        total, altered = ev.get("total_files"), ev.get("altered_files")
+        require(type(total) is int and type(altered) is int and 0 <= altered <= total < 2**32 and total > 0)
+        if ev["status"] == "ok" or ev["finding"].startswith("A backup file"):
+            require(altered == 0)
+    require(set(ev) == keys)
+
+
 def check_security(data):
     packages = {"Integrity · " + p for p in ("pacman", "systemd", "sudo", "archlinux-keyring")}
     services = {"ufw.service", "firewalld.service", "nftables.service"}
@@ -221,9 +252,10 @@ def check_security(data):
         elif label in services:
             require(set(ev) == {"unit", "scope", "active_state"})
             require(ev["unit"] == label and ev["scope"] == "system")
+        elif label in packages:
+            check_package(label, status, ev)
         else:
-            marker = "package_name" if label in packages else "warnings"
-            require(set(ev) == {marker, "status", "truncated"})
+            require(set(ev) == {"warnings", "status", "truncated"})
             require(type(ev["truncated"]) is bool)
 
 

@@ -33,7 +33,7 @@ Work in a fully downloaded, private local directory. Keep it unchanged during ea
 - Optional extras are `Nautical Tour.html`, `Build Results.html`, `Verify Release.cmd` and `Read Me.txt`. Named helpers can also have `.sig` siblings.
 - Optional source consists of `Source/Revision.txt` together with `Source/Nautical-source-abcdef0.tar`, replacing `abcdef0` with seven lowercase hexadecimal revision digits.
 - Optional `Details/` accepts public TXT, MD, PDF, JSON, HTML, CSV, ASC, SIG, SHA256, PY, TOML, PNG, patch, diff and license files. Use simple ASCII names, up to four subdirectory levels inside Details, 96 characters per component and 225 per relative path. Keep the release within 2,048 listed files.
-- The optional `Details/Workspace/Practice Guide.md` may stand alone. The only permitted command file under Details is `Details/Workspace/Practice Nautical.cmd`. Include it together with `Details/Workspace/Practice Nautical.cmd.sig` or leave both out. Full and quick checks hash both files against the signed manifest.
+- The optional `Details/Workspace/Practice Guide.md` may stand alone. Only `Details/Workspace/Practice Nautical.cmd` and `Details/Workspace/GPU Console.cmd` are allowed as command files under Details. Include either, both or neither. Each launcher requires its own nonempty detached signature beside it (`Practice Nautical.cmd.sig` or `GPU Console.cmd.sig`). Full and quick checks hash each included launcher and signature against the signed manifest.
 
 ```sh
 python -ISB tools/owner/verify_contents.py create --folder "Nautical Release"

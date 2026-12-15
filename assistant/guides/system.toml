@@ -199,3 +199,47 @@ Choose the mode and filters used for the saved report. The comparison highlights
 ```sh
 nautical diagnose --quick --compare
 ```'''
+
+[[topic]]
+id = "memory-free-available"
+title = "Tell available RAM from free RAM"
+source = "free(1) · Memory columns"
+groups = [["free"], ["available", "memavailable"], ["memory", "ram", "linux"], ["difference", "compare", "versus", "differs", "distinguish", "different", "vs"]]
+avoid = ["gpu", "vram", "disk", "filesystem", "volume", "purchase", "change", "increase", "add", "low", "out of memory"]
+example = "What is the difference between free and available RAM on Linux?"
+body = '''
+In the Mem row, free is unused RAM. Available estimates how much memory the system could give new work without swapping. It includes some reclaimable cache and accounts for kernel needs. A low free column by itself can reflect useful caching. Review available alongside swap activity and how responsive the desktop feels.
+
+```sh
+free -h
+```'''
+
+[[topic]]
+id = "storage-mount-for-path"
+title = "Find the filesystem behind a path"
+source = "findmnt(8) · Target path and output columns"
+groups = [["filesystem", "file system", "mount", "mountpoint", "mount point"], ["path", "folder", "directory"], ["how", "which command", "what command"], ["find", "holds", "contains", "identify", "backs", "belongs", "stores", "determine", "show"]]
+avoid = ["unmount", "remove", "network", "nfs", "mount a", "create", "replace", "remount", "password", "encrypt", "boot", "fstab", "automount"]
+example = "How can I find the filesystem that contains a directory?"
+body = '''
+Use findmnt with an existing path. The first column shows where the containing filesystem is mounted and the second shows the filesystem type. The example looks up the working directory. A different directory may sit on a different filesystem.
+
+```sh
+findmnt -n -o TARGET,FSTYPE --target "$PWD"
+```'''
+
+[[topic]]
+id = "package-check-meaning"
+title = "Interpret a package integrity finding"
+source = "pacman(8) · Query options, Nautical Handbook · Understand package findings"
+groups = [["pacman", "package integrity"], ["backup file", "checksum", "metadata", "altered files", "altered file"], ["difference", "differ", "differs", "failed", "why", "how", "what does", "mismatch", "changed", "mean", "understand", "review"]]
+avoid = ["fix", "update", "upgrade", "install", "reinstall", "delete", "reset", "restore", "repair", "change ownership", "ignore", "bypass", "force", "override", "unsigned"]
+example = "What does a backup file difference mean in a pacman integrity check?"
+body = '''
+A local configuration file listed as a backup can differ while the altered file count stays at zero. A metadata warning may involve permissions, owner, group or a timestamp. A checksum mismatch means the compared values differ. If a checksum could not be calculated, the file remains unverified and may have restricted access.
+
+Inspect one package locally. The output can include paths. Keep original permissions and check unexpected results against trusted records before deciding on a repair.
+
+```sh
+LC_ALL=C pacman -Qkk -- pacman
+```'''

@@ -75,6 +75,17 @@ nautical diagnose --security</code></pre>
       <p>These checks work without a model. For a desktop session summary, use <code>nautical-fallback-diagnostics --print</code>. For maintenance readiness, use <code>nautical-recovery maintenance</code>.</p>
       <p><strong>Local security</strong> checks selected package files, local permissions and firewall service states. Review unexpected results individually. An active firewall service cannot establish which rules are in effect.</p>
 
+      <h2 id="integrity-readings">Understand package findings</h2>
+      <p>Open <strong>Diagnostics → Local security</strong>. Run the check and expand a package to see the available evidence. The report intentionally leaves out file paths. To see the original results locally, inspect one specific package as your regular user.</p>
+      <pre><code>LC_ALL=C pacman -Qkk -- pacman</code></pre>
+      <ul>
+        <li><strong>Backup file differs.</strong> Pacman tracks local settings separately. Nautical configures its own package source, so <code>/etc/pacman.conf</code> can differ even when zero altered files are reported. Check what changed before accepting it.</li>
+        <li><strong>File metadata differs.</strong> An owner, group, permission or timestamp can differ. For example, a systemd journal directory may belong to the journal group. Verify the intended setting before changing it.</li>
+        <li><strong>Checksum unavailable.</strong> A normal account may lack read access to a protected file such as <code>/etc/sudoers</code>. Its contents remain unverified. Keep the permissions in place.</li>
+        <li><strong>Missing file or checksum mismatch.</strong> Review the package, expected local modifications and transaction history. Compare against an independently trusted package before attempting a repair.</li>
+      </ul>
+      <p>Unavailable services and incomplete readings leave an open question. A report cannot certify a secure system. Keep private output and account details out of shared screenshots and model prompts.</p>
+
       <h2 id="diagnose-unit">Check a failed system service</h2>
       <p>Replace <code>cups.service</code> with one exact system unit, including the suffix. The first question reads its state. The second also checks up to 24 accessible journal entries from this boot when local policy allows it. Neither question needs a running model.</p>
       <pre><code>nautical ask -- "Is cups.service active?"
@@ -141,7 +152,7 @@ nautical diagnose --docker --project harbor --service web --compare</code></pre>
 
       <h2 id="nvidia">Check NVIDIA graphics and model memory</h2>
       <p>The target includes <code>nvidia-open</code>, <code>nvidia-open-lts</code> and <code>nvidia-utils</code>. Run <code>nautical-hardware-check</code> as your normal desktop user under each installed kernel. Compare the running kernel, driver binding, module versions and available VRAM. A live desktop or a successful driver query alone cannot confirm acceleration.</p>
-      <p>Light targets 8 GB and Full targets 12 GB total VRAM, including the desktop. Confirm the active provider with <code>nautical-model status</code>. Close competing workloads or try <code>nautical-model start light --cpu</code> with Light installed. See <a href="assistant.html#profiles-headroom">model choices and CPU fallback</a>.</p>
+      <p>Light targets 8 GiB and Full targets 12 GiB total VRAM, including the desktop. Confirm the active provider with <code>nautical-model status</code>. Close competing workloads or try <code>nautical-model start light --cpu</code> with Light installed. See <a href="assistant.html#profiles-headroom">model choices and CPU fallback</a>.</p>
       <p>If a graphical login fails, try Openbox, then LTS or text recovery. For a new machine, test one monitor first. Check audio, screen sharing and lock behavior before testing an attended suspend with work saved. Native NVIDIA, CUDA, multi-monitor and sleep behavior require physical testing.</p>
 
       <h2 id="audio-network-portals">Audio, Networking &amp; Screen Sharing</h2>

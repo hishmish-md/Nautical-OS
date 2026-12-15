@@ -245,6 +245,198 @@ class RenderOutputTests(unittest.TestCase):
             self.assertEqual(rc_missing_hero, 1)
             self.assertFalse(out_path.exists())
 
+    def test_default_mode_excludes_companion_links_and_prepared_extras(self) -> None:
+        release = make_dummy_release()
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            img_dir = tmp_path / "images"
+            img_dir.mkdir()
+            (img_dir / "welcome.png").write_bytes(make_tiny_png(16, 9))
+
+            input_path = tmp_path / "verified.json"
+            output_path = tmp_path / "Start Here.html"
+            input_path.write_text(json.dumps(release), encoding="utf-8")
+
+            rc = render.main(
+                [
+                    "--input",
+                    str(input_path),
+                    "--output",
+                    str(output_path),
+                    "--images-dir",
+                    str(img_dir),
+                ]
+            )
+            self.assertEqual(rc, 0)
+            doc = output_path.read_text(encoding="utf-8")
+            body = doc.split("</style>", 1)[1]
+
+            for href in re.findall(r'href="([^"]+)"', doc):
+                self.assertTrue(href.startswith("#"), f"Unexpected non-anchor href: {href}")
+
+            for forbidden in (
+                "Nautical%20Tour.html",
+                "Build%20Results.html",
+                "Details/Profiles.html",
+                "Details/Assistant%20Preferences.html",
+                "companion-strip",
+                "Practice Nautical.cmd",
+                "GPU Console.cmd",
+                "Verify Release.cmd",
+            ):
+                self.assertNotIn(forbidden, body)
+
+            # VRAM targets use GiB, not GB
+            self.assertIn("8 GiB", doc)
+            self.assertIn("12 GiB", doc)
+            self.assertNotIn("8 GB", doc)
+            self.assertNotIn("12 GB", doc)
+
+    def test_companions_mode_links_and_prepared_windows_guidance(self) -> None:
+        release = make_dummy_release()
+        expected_companions = {
+            "Nautical%20Tour.html",
+            "Build%20Results.html",
+            "Details/Profiles.html",
+            "Details/Assistant%20Preferences.html",
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            img_dir = tmp_path / "images"
+            img_dir.mkdir()
+            (img_dir / "welcome.png").write_bytes(make_tiny_png(16, 9))
+
+            # Companion HTML files intentionally do not exist in tmp_path;
+            # --companions must not try to discover or embed them.
+            input_path = tmp_path / "verified.json"
+            output_path = tmp_path / "Start Here.html"
+            input_path.write_text(json.dumps(release), encoding="utf-8")
+
+            rc = render.main(
+                [
+                    "--input",
+                    str(input_path),
+                    "--output",
+                    str(output_path),
+                    "--images-dir",
+                    str(img_dir),
+                    "--companions",
+                ]
+            )
+            self.assertEqual(rc, 0)
+            doc = output_path.read_text(encoding="utf-8")
+            body = doc.split("</style>", 1)[1]
+
+            hrefs = re.findall(r'href="([^"]+)"', doc)
+            non_anchor_hrefs = [h for h in hrefs if not h.startswith("#")]
+            self.assertEqual(len(non_anchor_hrefs), 4)
+            self.assertEqual(set(non_anchor_hrefs), expected_companions)
+
+            # Companion strip sits near top of overview (between horizon-card and hero-figure)
+            overview = body.split('id="choose"', 1)[0]
+            self.assertLess(overview.index("horizon-card"), overview.index("companion-strip"))
+            self.assertLess(overview.index("companion-strip"), overview.index("hero-figure"))
+
+            # Natural companion link titles and non-intercepted anchors (no data-nav)
+            for label in ("Desktop tour", "Light vs Full", "Package planner", "Prompt editor"):
+                self.assertIn(label, overview)
+            for link_tag in re.findall(r'<a\b[^>]*class="companion-card"[^>]*>', doc):
+                self.assertNotIn("data-nav=", link_tag)
+
+            # Prepared Windows launchers described as text only, never as hrefs
+            for launcher in (
+                "Try Nautical.cmd",
+                "Open Installer.cmd",
+                "Details/Workspace/Practice Nautical.cmd",
+                "Details/Workspace/GPU Console.cmd",
+                "Verify Release.cmd",
+            ):
+                self.assertIn(launcher, body)
+                for href in hrefs:
+                    self.assertNotIn(launcher.lower(), href.lower())
+
+            # Key prepared-host details & existing signature instructions preserved
+            for phrase in (
+                "File Explorer",
+                "VM login.txt",
+                "20 GiB",
+                "GPU 0",
+                "vLLM",
+                "/examples",
+                "/status",
+                "/check",
+                "/quit",
+                "not portable",
+                "verify_media.py",
+                "gpgv",
+                "sha256sum",
+            ):
+                self.assertIn(phrase, body)
+
+    def test_escaping_and_url_security_boundaries_both_modes(self) -> None:
+        self.assertEqual(
+            render.esc('<a href="x&y">\'z\'</a>'),
+            "&lt;a href=&quot;x&amp;y&quot;&gt;&#x27;z&#x27;&lt;/a&gt;",
+        )
+
+        release = render.validate_release(make_dummy_release())
+        hero = {
+            "name": "welcome.png",
+            "title": 'Hero <script>"&\'',
+            "caption": "Caption <img src=x onerror=alert(1)>",
+            "width": 16,
+            "height": 9,
+            "data_uri": "data:image/png;base64,AA==",
+        }
+
+        for companions in (False, True):
+            with self.subTest(companions=companions):
+                doc = render.render_html(release, hero, [], companions=companions)
+
+                # Untrusted-like strings in title/caption are HTML-escaped
+                self.assertNotIn("<script>\"&'", doc)
+                self.assertNotIn("<img src=x", doc)
+                self.assertIn("Hero &lt;script&gt;&quot;&amp;&#x27;", doc)
+
+                # Strict offline / no-storage / no-fetch / no-upload / no-download boundaries
+                self.assertIn("Content-Security-Policy", doc)
+                self.assertIn("default-src 'none'", doc)
+                self.assertNotRegex(doc, r"https?://")
+                self.assertNotIn("file://", doc)
+                self.assertNotIn("javascript:", doc.lower())
+                for forbidden_api in (
+                    "fetch(",
+                    "XMLHttpRequest",
+                    "localStorage",
+                    "sessionStorage",
+                    "document.cookie",
+                    'type="file"',
+                    "download=",
+                    "<script src=",
+                    "<link ",
+                ):
+                    self.assertNotIn(forbidden_api, doc)
+
+                # Validate every href and src attribute
+                for href in re.findall(r'href="([^"]*)"', doc):
+                    self.assertNotIn(" ", href, f"Unencoded space in href: {href}")
+                    self.assertNotIn("..", href, f"Parent traversal in href: {href}")
+                    self.assertFalse(href.startswith("/"), f"Absolute path in href: {href}")
+                    self.assertFalse(
+                        href.lower().endswith((".cmd", ".exe", ".iso", ".py", ".sh", ".txt")),
+                        f"Executable or non-HTML href: {href}",
+                    )
+                    if not href.startswith("#"):
+                        self.assertTrue(companions, f"Non-anchor href in default mode: {href}")
+                        self.assertTrue(href.endswith(".html"), f"Non-HTML href: {href}")
+
+                for src in re.findall(r'src="([^"]*)"', doc):
+                    if src != "":
+                        self.assertTrue(
+                            src.startswith("data:image/png;base64,"),
+                            f"Unexpected src attribute: {src}",
+                        )
+
 
 if __name__ == "__main__":
     unittest.main()

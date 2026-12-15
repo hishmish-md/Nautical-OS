@@ -5,7 +5,11 @@ use crate::{
     widgets::*,
 };
 use gtk::{Align, prelude::*};
+use serde_json::Value;
 use std::rc::Rc;
+
+mod report;
+use report::{Filter, Report, Status, plain};
 
 const MODES: [(&str, &str); 9] = [
     ("Quick overview", "--quick"),
@@ -57,6 +61,8 @@ impl Form {
 struct ResultView {
     notice: gtk::Label,
     message: gtk::Label,
+    header: gtk::Box,
+    caption: gtk::Label,
     details: gtk::Box,
     copy: gtk::Button,
 }
@@ -82,23 +88,48 @@ impl ResultView {
             self.error("The installed assistant did not return a comparison. Check its version.");
             return;
         }
-        self.notice.set_visible(false);
-        self.message.set_text(&reply.message);
-        clear(&self.details);
         // A comparison report also contains the raw current checks. The CLI's
         // comparison text is the only content to display or copy in this mode.
         let detailed = !compare && reply.data["checks"].is_array();
-        if detailed {
-            render_report(&self.details, &reply.data, saved);
+        let report = if detailed {
+            let Some(report) = Report::read(&reply.data) else {
+                self.error("The report is incomplete or its counts disagree. Run a fresh check.");
+                return;
+            };
+            Some(report)
+        } else {
+            None
+        };
+        self.notice.set_visible(false);
+        self.message.set_text(&reply.message);
+        clear(&self.details);
+        if let Some(report) = report {
+            let mode = value(&reply.data, "mode");
+            let title = MODES
+                .iter()
+                .find(|(_, flag)| flag.strip_prefix("--") == Some(mode))
+                .map(|(title, _)| *title)
+                .unwrap_or("Report");
+            let prefix = if saved { "Saved · " } else { "" };
+            let date = date(&reply.data["timestamp"]);
+            self.caption
+                .set_text(&format!("{prefix}{title}  ·  {date}"));
+            render_report(&self.details, &reply.data, report);
         }
         self.message.set_visible(!detailed);
         self.details.set_visible(detailed);
+        self.caption.set_visible(detailed);
         self.copy.set_label(if compare {
             "Copy comparison"
         } else {
             "Copy report"
         });
-        self.copy.set_visible(true);
+        self.copy.set_tooltip_text(Some(if detailed {
+            "Copy the original text for all checks, including rows hidden by the filter"
+        } else {
+            "Copy the displayed text"
+        }));
+        self.header.set_visible(true);
     }
 }
 
@@ -196,17 +227,21 @@ pub(super) fn build(ui: &Rc<Ui>) -> gtk::ScrolledWindow {
     let output = ResultView {
         notice: info(""),
         message: info(""),
+        header: row(8),
+        caption: label("", "heading"),
         details: column(7),
         copy: button("Copy report", "flat"),
     };
     output.message.add_css_class("mono");
     output.details.set_visible(false);
-    output.copy.set_halign(Align::Start);
-    output.copy.set_visible(false);
+    output.caption.set_hexpand(true);
+    output.header.append(&output.caption);
+    output.header.append(&output.copy);
+    output.header.set_visible(false);
     panel.append(&output.notice);
     panel.append(&output.message);
+    panel.append(&output.header);
     panel.append(&output.details);
-    panel.append(&output.copy);
     for (trigger, comparing) in [(&run, false), (&compare, true)] {
         let form = form.downgrade();
         let fields = fields.clone();
@@ -290,75 +325,146 @@ pub(super) fn build(ui: &Rc<Ui>) -> gtk::ScrolledWindow {
     scroll
 }
 
-fn render_report(container: &gtk::Box, data: &serde_json::Value, previous: bool) {
-    let Some(checks) = data["checks"].as_array() else {
-        return;
-    };
-    let date = date(&data["timestamp"]);
-    let report = if previous { "Saved report" } else { "Report" };
-    container.append(&label(
-        &format!(
-            "{report}  ·  {date}  ·  {} checks  ·  {} need attention  ·  {} unavailable",
-            checks.len(),
-            data["attention"],
-            data["unavailable"]
-        ),
+fn render_report(container: &gtk::Box, data: &Value, report: Report<'_>) {
+    container.append(&label(report.summary(), "muted"));
+    let filters = row(14);
+    filters.update_property(&[gtk::accessible::Property::Label("Filter diagnostic checks")]);
+    filters.set_margin_top(3);
+    container.append(&filters);
+    let rows = Rc::new(
+        report
+            .rows
+            .iter()
+            .map(|&(status, check)| (status, check_row(status, check)))
+            .collect::<Vec<_>>(),
+    );
+    let all = gtk::CheckButton::with_label(&format!("All ({})", rows.len()));
+    let attention = gtk::CheckButton::with_label(&format!("Attention ({})", report.attention));
+    let unavailable =
+        gtk::CheckButton::with_label(&format!("Unavailable ({})", report.unavailable));
+    attention.set_group(Some(&all));
+    unavailable.set_group(Some(&all));
+    all.set_active(true);
+    let empty = label(
+        "No checks in this view. Choose All to see the report.",
         "muted",
-    ));
+    );
+    empty.set_visible(false);
+    for (button, filter) in [
+        (all, Filter::All),
+        (attention, Filter::Attention),
+        (unavailable, Filter::Unavailable),
+    ] {
+        let rows = rows.clone();
+        let empty = empty.clone();
+        button.connect_toggled(move |button| {
+            if !button.is_active() {
+                return;
+            }
+            let mut visible = false;
+            for (status, widget) in rows.iter() {
+                let show = filter.shows(*status);
+                widget.set_visible(show);
+                visible |= show;
+            }
+            empty.set_visible(!visible);
+        });
+        filters.append(&button);
+    }
     if let Some(text) = data["explanation"].as_str() {
-        container.append(&title("Local explanation", text));
+        let explanation = gtk::Expander::new(Some("Local model explanation"));
+        explanation.set_child(Some(&info(&plain(text))));
+        explanation.set_expanded(true);
+        container.append(&explanation);
     }
     if let Some(text) = data["explanation_error"].as_str() {
-        container.append(&label(&format!("Explanation unavailable. {text}"), "error"));
+        container.append(&label(
+            &format!("Explanation unavailable. {}", plain(text)),
+            "error",
+        ));
     }
-    for check in checks {
-        let line = row(8);
-        let icon_name = match value(check, "status") {
-            "attention" => "dialog-warning-symbolic",
-            "unavailable" => "dialog-question-symbolic",
-            _ => "dialog-information-symbolic",
-        };
-        line.append(&icon(icon_name));
-        let words = label(value(check, "check"), "suggestion-text");
-        words.set_hexpand(true);
-        line.append(&words);
-        let state = label(
-            value(check, "status"),
-            if check["status"] == "attention" {
-                "error"
-            } else {
-                "pill"
-            },
-        );
-        line.append(&state);
-        let summary = gtk::Expander::new(None);
-        summary.set_label_widget(Some(&line));
-        summary.set_hexpand(true);
-        summary.set_margin_top(5);
-        let evidence = if let Some(s) = check["reason"].as_str() {
-            s.to_string()
+    let divider = column(0);
+    divider.add_css_class("divider");
+    container.append(&divider);
+    container.append(&empty);
+    for (_, widget) in rows.iter() {
+        container.append(widget);
+    }
+}
+
+fn check_row(status: Status, check: &Value) -> gtk::Expander {
+    let (icon_name, state) = match status {
+        Status::Attention => ("dialog-warning-symbolic", "Review"),
+        Status::Unavailable => ("dialog-question-symbolic", "Unavailable"),
+        Status::Observed => ("dialog-information-symbolic", "Observed"),
+    };
+    let name = value(check, "check");
+    let note = report::interpretation(check, status);
+    let line = row(9);
+    line.set_hexpand(true);
+    let symbol = icon(icon_name);
+    symbol.set_valign(Align::Start);
+    symbol.set_margin_top(2);
+    symbol.add_css_class(if status == Status::Attention {
+        "error"
+    } else {
+        "arrow"
+    });
+    line.append(&symbol);
+    let words = column(2);
+    words.set_hexpand(true);
+    let caption = row(8);
+    let heading = label(name, "suggestion-text");
+    heading.set_hexpand(true);
+    caption.append(&heading);
+    let badge = label(
+        state,
+        if status == Status::Attention {
+            "pill"
         } else {
-            check["evidence"]
-                .as_object()
-                .into_iter()
-                .flat_map(|m| m.iter())
-                .filter(|(_, v)| !v.is_null())
-                .map(|(key, v)| {
-                    let formatted = if let Some(text) = v.as_str() {
-                        text.to_string()
-                    } else {
-                        serde_json::to_string_pretty(v).unwrap_or_default()
-                    };
-                    format!("{}  ·  {formatted}", key.replace('_', " "))
-                })
-                .collect::<Vec<_>>()
-                .join("\n")
-        };
-        let details = info(&evidence);
-        details.add_css_class("mono");
-        details.set_margin_top(7);
-        summary.set_child(Some(&details));
-        summary.set_expanded(check["status"] == "attention");
-        container.append(&summary);
+            "muted"
+        },
+    );
+    badge.set_wrap(false);
+    caption.append(&badge);
+    words.append(&caption);
+    if !note.is_empty() {
+        words.append(&label(&note, "muted"));
     }
+    line.append(&words);
+    let expander = gtk::Expander::new(None);
+    expander.set_label_widget(Some(&line));
+    expander.set_hexpand(true);
+    expander.set_margin_top(4);
+    let spoken = format!("{name}. {state}. {note}");
+    expander.update_property(&[gtk::accessible::Property::Label(&spoken)]);
+    let content = column(6);
+    content.set_margin_top(7);
+    if let Some(context) = report::context(check, status) {
+        content.append(&label(context, ""));
+    }
+    let evidence = if let Some(s) = check["reason"].as_str() {
+        s.to_string()
+    } else {
+        check["evidence"]
+            .as_object()
+            .into_iter()
+            .flat_map(|m| m.iter())
+            .filter(|(_, v)| !v.is_null())
+            .map(|(key, v)| {
+                let formatted = if let Some(text) = v.as_str() {
+                    text.to_string()
+                } else {
+                    serde_json::to_string_pretty(v).unwrap_or_default()
+                };
+                format!("{}  ·  {formatted}", key.replace('_', " "))
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    let details = info(&plain(&evidence));
+    details.add_css_class("mono");
+    content.append(&details);
+    expander.set_child(Some(&content));
+    expander
 }
