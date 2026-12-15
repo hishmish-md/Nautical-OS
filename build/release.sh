@@ -47,4 +47,34 @@ for kind in desktop complete; do
     bash build/image.sh "$kind"
     bash qa/verify-image.sh "$OUT/nautical-$V-$kind-x86_64.iso"
 done
+if [[ $mode == both && $NAUTICAL_PROFILE == standard && -n ${NAUTICAL_REVISION:-} ]]; then
+    # Generate the companion only from this pair, under the same release lock.
+    # Both ISO signatures, hashes, revisions, installed profiles and versions
+    # have just been verified against their embedded files above.
+    source "$SRC/build/signing.sh"
+    KEY=$(cat "$WORK/signing-fingerprint.txt")
+    [[ $KEY =~ ^[A-F0-9]{40}$ ]]
+    tmp=$(mktemp -d "$WORK/handoff.XXXXXXXX")
+    for kind in desktop complete; do
+        iso="$OUT/nautical-$V-$kind-x86_64.iso"
+        jq -n --arg edition "$kind" --arg filename "${iso##*/}" \
+            --argjson bytes "$(stat -c %s "$iso")" --arg sha256 "$(cut -d' ' -f1 "$iso.sha256")" \
+            '{edition:$edition,filename:$filename,bytes:$bytes,sha256:$sha256}' >"$tmp/$kind.json"
+    done
+    jq -s --arg version "$V" --argjson pkgrel "$NAUTICAL_PKGREL" \
+        --arg revision "$NAUTICAL_REVISION" --arg fingerprint "$KEY" \
+        '{version:$version,pkgrel:$pkgrel,revision:$revision,fingerprint:$fingerprint,images:.}' \
+        "$tmp/desktop.json" "$tmp/complete.json" >"$tmp/verified.json"
+    python -IB docs/handoff/render.py --input "$tmp/verified.json" --output "$tmp/Start Here.html"
+    install -m644 tools/verify_media.py "$tmp/verify_media.py"
+    for companion in 'verified.json' 'Start Here.html' 'verify_media.py'; do
+        sign_file "$tmp/$companion"
+        gpgv --keyring "$KEYRING/nautical.gpg" "$tmp/$companion.sig" "$tmp/$companion"
+        mv -- "$tmp/$companion" "$tmp/$companion.sig" "$OUT/"
+    done
+    install -m644 "$WORK/signing-fingerprint.txt" "$WORK/nautical-builder.asc" "$KEYRING/nautical.gpg" "$OUT/"
+    unlink "$tmp/desktop.json"
+    unlink "$tmp/complete.json"
+    rmdir "$tmp"
+fi
 printf '\nBuild and verification finished in %s\n' "$OUT"

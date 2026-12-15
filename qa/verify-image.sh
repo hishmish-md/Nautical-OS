@@ -26,6 +26,19 @@ jq -e --arg flavour "$flavour" --arg signer "$(cat "$WORK/signing-fingerprint.tx
 if [[ -n ${NAUTICAL_REVISION:-} ]]; then
     jq -e --arg source "$NAUTICAL_REVISION" '.source == $source' "$media/release.json" >/dev/null
 fi
+if [[ -n ${NAUTICAL_PKGREL:-} ]]; then
+    jq -e --arg v "$V" --arg profile "$NAUTICAL_PROFILE" \
+        '.version == $v and .profile == $profile' "$media/release.json" >/dev/null
+    awk -v expected="$V-$NAUTICAL_PKGREL" '
+        $1 ~ /^nautical-/ {
+            if (NF != 2 || $2 != expected || names[$1]++) bad=1
+            if ($1 == "nautical-identity") found=1
+        }
+        END { exit (bad || !found) }
+    ' "$media/x86_64/packages.txt" || {
+        echo "Installed package release differs from the requested build" >&2; exit 1
+    }
+fi
 gpgv --keyring "$key" "$media/repo/nautical.db.sig" "$media/repo/nautical.db"
 for f in "$media/repo/"*.pkg.tar.zst; do
     gpgv --keyring "$key" "$f.sig" "$f"

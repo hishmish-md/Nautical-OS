@@ -4,6 +4,20 @@ Generates a single standalone offline HTML guide (`Start Here.html`) to ship in 
 
 ## Usage
 
+For the standard profile, a source-pinned `bash build/release.sh both` generates the companion after authenticating both ISO files. The build places `Start Here.html`, `verified.json`, `verify_media.py`, their detached signatures and a copy of the public key beside the ISO files. The optional Windows launchers require a separately prepared local preview VM. Keep any test login information separate from the repository and image payloads.
+
+Verify the public key fingerprint against an independently trusted record. Before opening the guide or executing the local verification script, the following checks use that already trusted keyring.
+
+```sh
+gpgv --keyring "$PWD/nautical.gpg" verified.json.sig verified.json
+gpgv --keyring "$PWD/nautical.gpg" 'Start Here.html.sig' 'Start Here.html'
+gpgv --keyring "$PWD/nautical.gpg" verify_media.py.sig verify_media.py
+```
+
+### Manual rendering
+
+Manual rendering expects independently verified metadata and produces an unsigned page.
+
 Requires Python 3 (standard library only, no third-party packages or network access).
 
 ```sh

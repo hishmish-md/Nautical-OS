@@ -669,6 +669,8 @@ html.js-ready.paged-mode .section-page.is-active {{ display: block; }}
 
 /* Horizon banner */
 .horizon-card {{
+  position: relative;
+  overflow: hidden;
   background: linear-gradient(155deg, var(--horizon-top) 0%, var(--horizon-mid) 58%, var(--horizon-bot) 100%);
   color: #f0f6ff;
   border-radius: var(--radius);
@@ -699,6 +701,20 @@ html.js-ready.paged-mode .section-page.is-active {{ display: block; }}
   max-width: 68ch;
   color: #d6e6f8;
   font-size: 0.98rem;
+}}
+
+.sky-mark {{ display: none; }}
+@media screen and (min-width: 840px) {{
+  .horizon-lead {{ max-width: min(68ch, 62%); }}
+  .sky-mark {{
+    display: block;
+    position: absolute;
+    right: 1.3rem;
+    top: 1.1rem;
+    width: 34%;
+    height: 10.25rem;
+    pointer-events: none;
+  }}
 }}
 
 .meta-strip {{
@@ -1245,6 +1261,37 @@ dialog.lightbox::backdrop {{
   <!-- PAGE 1: OVERVIEW -->
   <section id="overview" class="section-page is-active" aria-labelledby="overview-heading">
     <div class="horizon-card">
+      <svg class="sky-mark" viewBox="0 0 360 168" aria-hidden="true" focusable="false">
+        <defs>
+          <linearGradient id="sea-light">
+            <stop stop-color="#97d7ff" stop-opacity="0"/>
+            <stop offset=".6" stop-color="#dcf6ff"/>
+            <stop offset="1" stop-color="#97d7ff" stop-opacity="0"/>
+          </linearGradient>
+          <radialGradient id="sky-glow">
+            <stop stop-color="#75c7ff" stop-opacity=".46"/>
+            <stop offset="1" stop-color="#75c7ff" stop-opacity="0"/>
+          </radialGradient>
+        </defs>
+        <ellipse cx="212" cy="104" rx="143" ry="60" fill="url(#sky-glow)"/>
+        <g fill="none" stroke="#aad6ff">
+          <path d="M32 105Q146 70 340 105" opacity=".24"/>
+          <path d="M89 111Q230 68 341 101" opacity=".2"/>
+          <path d="M121 105a91 91 0 0 1 182 0" opacity=".24"/>
+          <path d="M139 105a73 73 0 0 1 146 0" stroke-dasharray="1 6" opacity=".8"/>
+          <circle cx="212" cy="73" r="30" opacity=".4"/>
+        </g>
+        <g fill="#fff">
+          <circle cx="110" cy="77" r="1.5"/><circle cx="147" cy="36" r="1.2"/>
+          <circle cx="86" cy="48" r=".8"/><circle cx="292" cy="54" r="1.5"/>
+          <circle cx="260" cy="72" r=".85"/><circle cx="278" cy="24" r="1.1"/>
+          <path d="m212 23 6 44 40 6-40 6-6 26-6-26-40-6 40-6z"/>
+        </g>
+        <path fill="#77c2fc" d="m212 23 6 44-6 6zm0 50 46 0-40 6zm0 0v32l-6-26zm0 0h-46l40-6z"/>
+        <circle cx="212" cy="73" r="4" fill="white"/>
+        <path d="M0 105h360" stroke="url(#sea-light)" stroke-width="1.8"/>
+        <path d="M67 113h242m-164 7h135m-113 7h70m-34 7h57m-95 6h70m-38 7h34m-25 6h11" stroke="url(#sea-light)" opacity=".68"/>
+      </svg>
       <p class="horizon-eyebrow">Private development build</p>
       <h1 id="overview-heading">Nautical {esc(version)}</h1>
       <p class="horizon-lead">
