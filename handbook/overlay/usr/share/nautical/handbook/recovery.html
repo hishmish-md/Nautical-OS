@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Snapshots, Backups &amp; Recovery — Nautical OS Handbook</title>
+  <title>Snapshots, Backups &amp; Root Audit — Nautical OS Handbook</title>
   <link rel="icon" type="image/svg+xml" href="assets/nautical-star.svg">
   <link rel="stylesheet" href="assets/handbook.css">
 </head>
@@ -34,13 +34,14 @@
     <nav id="sidebar" class="sidebar" aria-label="Handbook chapters">
       <div class="nav-group-label">Chapters</div>
       <ul class="nav-list">
-        <li><a href="index.html">Overview &amp; Start Here</a></li>
+        <li><a href="index.html">Overview &amp; First-Day Checklist</a></li>
         <li><a href="install.html">Safe UEFI Installation &amp; Encryption</a></li>
-        <li><a href="desktop.html">Desktop, Terminal, Waybar &amp; Projects</a></li>
+        <li><a href="desktop.html">Desktop, Terminal &amp; Waybar</a></li>
+        <li><a href="development.html">Local Development &amp; Self-Hosting</a></li>
         <li><a href="packages-containers.html">Packages, Upgrades, AUR &amp; Docker</a></li>
-        <li><a href="recovery.html" aria-current="page">Snapshots, Backups &amp; Recovery</a></li>
-        <li><a href="assistant.html">Offline Assistant, Memory &amp; Voice</a></li>
-        <li><a href="troubleshooting.html">Troubleshooting, NVIDIA &amp; LTS</a></li>
+        <li><a href="recovery.html" aria-current="page">Snapshots, Backups &amp; Root Audit</a></li>
+        <li><a href="assistant.html">Offline Assistant, Models &amp; Privacy</a></li>
+        <li><a href="troubleshooting.html">Troubleshooting, NVIDIA, LTS &amp; VMs</a></li>
       </ul>
       <div class="nav-group-label">Quick Reference</div>
       <ul class="nav-list">
@@ -54,23 +55,23 @@
 
     <main id="main-content" class="content" tabindex="-1">
       <section class="hero">
-        <p class="hero-kicker">Chapter 4 · Data Safety</p>
-        <h1>Snapshots, Backups &amp; Recovery</h1>
-        <p>Understand the critical difference between on-disk Btrfs snapshots and external backups, and use <code>nautical-recovery</code> to inspect, snapshot, back up, and restore safely.</p>
+        <p class="hero-kicker">Chapter 5 · Data Safety &amp; Recovery</p>
+        <h1>Snapshots, Backups &amp; Offline Root Audit</h1>
+        <p>Combine on-disk Btrfs snapshots with off-drive <code>rsync</code> backups using <code>nautical-recovery</code> (GTK4 GUI or CLI), and audit an unbootable system read-only from live media with <code>nautical-recovery-check</code>.</p>
       </section>
 
       <h2 id="snapshots-vs-backups">Snapshots vs. Backups</h2>
       <figure class="figure">
         <img src="assets/illustrations/snapshots-vs-backups.svg" alt="Comparison diagram showing Btrfs Snapper snapshots on the same drive for fast rollback versus external rsync backups on separate media for hardware failure protection.">
-        <figcaption>Figure 3: Snapshots and backups solve different problems—use snapshots for fast system rollback and external backups for irreplaceable files.</figcaption>
+        <figcaption>Figure 4: Root Btrfs snapshots protect system packages and <code>/etc</code>; external backups protect personal data against drive loss.</figcaption>
       </figure>
 
       <div class="table-wrap">
         <table>
           <thead>
             <tr>
-              <th>Feature</th>
-              <th>Btrfs / Snapper Snapshot</th>
+              <th>Scope</th>
+              <th>Btrfs Root Snapshot (<code>@</code>)</th>
               <th>External <code>rsync</code> Backup</th>
             </tr>
           </thead>
@@ -78,91 +79,106 @@
             <tr>
               <td>Where it lives</td>
               <td>Same internal drive as <code>/</code></td>
-              <td>Separate USB drive, external SSD, or NAS</td>
+              <td>Separate external USB drive, SSD, or NAS</td>
+            </tr>
+            <tr>
+              <td>Protects</td>
+              <td><code>/usr</code>, <code>/etc</code>, libraries, and package database</td>
+              <td><code>~/Documents</code>, <code>~/Projects</code>, personal configs</td>
+            </tr>
+            <tr>
+              <td>Covers <code>@home</code>, <code>/boot</code>, or <code>/boot/efi</code>?</td>
+              <td><strong>No</strong> — <code>@home</code> is a separate subvolume; <code>/boot</code> (ext4) and <code>/boot/efi</code> (FAT32) are separate filesystems</td>
+              <td>Back up any chosen directories independently</td>
             </tr>
             <tr>
               <td>Best for</td>
-              <td>Undoing a bad package upgrade or config change</td>
-              <td>Recovering from SSD failure, theft, or forgotten LUKS passphrase</td>
-            </tr>
-            <tr>
-              <td>Covers <code>/boot/efi</code> (ESP)?</td>
-              <td><strong>No</strong> — ESP is FAT32 and never inside a Btrfs root snapshot</td>
-              <td>Can back up important files independently</td>
-            </tr>
-            <tr>
-              <td>Creation speed</td>
-              <td>Near-instant (copy-on-write)</td>
-              <td>Depends on file size and external drive speed</td>
+              <td>Fast rollback after a bad upgrade</td>
+              <td>Drive failure, theft, or forgotten LUKS2 passphrase</td>
             </tr>
           </tbody>
         </table>
       </div>
 
       <h2 id="recovery-status">Inspecting Readiness with <code>nautical-recovery</code></h2>
-      <p>Start with a read-only probe of your Btrfs layout, ESP mount, Snapper configuration, and installed kernels (including <code>linux-lts</code> and GRUB):</p>
+      <p>Run <code>nautical-recovery</code> with no arguments to open the GTK4 Recovery app, or use the console subcommands directly. Startup is strictly read-only—nothing is written until you preview and confirm:</p>
       <pre><code>nautical-recovery status
+nautical-recovery status --json
 nautical-recovery checklist</code></pre>
-      <p>Use <code>nautical-recovery status --json</code> if you want machine-readable output for scripts or diagnostics.</p>
+      <p>You can also verify Snapper and subvolumes directly:</p>
+      <pre><code>findmnt -o TARGET,SOURCE,FSTYPE,OPTIONS / /home /boot /boot/efi
+sudo snapper list-configs</code></pre>
 
       <h2 id="managing-snapshots">Managing Snapper Root Snapshots</h2>
-      <p>Nautical installs <code>snapper</code> and <code>snap-pac</code>. When Snapper's <code>root</code> configuration is ready, you can list, create (with explicit Polkit authorization via <code>pkexec</code>), and diff snapshots:</p>
+      <p>Named root snapshots always use explicit Polkit authorization (<code>pkexec</code>), never passwordless elevation:</p>
       <pre><code># List existing root snapshots
 nautical-recovery snapshots list
 
-# Create a named root snapshot before making a major system change
-nautical-recovery snapshots create --name "before-nvidia-config"
+# Create a named root snapshot before a major change
+nautical-recovery snapshots create --name "before-hyprland-upgrade"
 
-# View a summary of files changed between two snapshot numbers
-nautical-recovery snapshots diff 12 13 --limit 50</code></pre>
+# Summarize changed files between two snapshot numbers
+nautical-recovery snapshots diff 10 11</code></pre>
+      <div class="callout warn">
+        <div class="callout-title">Kernel &amp; Boot Alignment Note</div>
+        <p>Because <code>/boot</code> (ext4) and <code>/boot/efi</code> (FAT32) live outside the Btrfs root subvolume, restoring only a root snapshot does not roll back kernel images in <code>/boot</code>. Preserve matching kernel and boot files when performing a full snapshot rollback.</p>
+      </div>
 
       <h2 id="external-backups">Safe Non-Destructive External Backups</h2>
-      <p><code>nautical-recovery backup</code> uses <code>rsync</code> in <strong>dry-run preview mode by default</strong>. It never passes <code>--delete</code> and never overwrites existing backup folders—you must explicitly add <code>--execute</code> after reviewing the preview:</p>
-      <pre><code># Step 1: Dry-run preview (read-only, changes nothing)
+      <p><code>nautical-recovery backup</code> runs in <strong>dry-run preview mode by default</strong>. It writes into a new timestamped subfolder on your external drive, passes <code>--ignore-existing</code>, and <strong>never</strong> passes <code>--delete</code> or overwrites existing files:</p>
+      <pre><code># Step 1: Dry-run preview (read-only, writes nothing)
 nautical-recovery backup \
   --source ~/Documents \
   --source ~/Projects \
-  --dest /run/media/$USER/ExternalBackup
+  --dest /run/media/$USER/BACKUP
 
-# Step 2: Execute the backup into a timestamped subfolder
+# Step 2: Execute after reviewing the preview
 nautical-recovery backup \
   --source ~/Documents \
   --source ~/Projects \
-  --dest /run/media/$USER/ExternalBackup \
+  --dest /run/media/$USER/BACKUP \
   --execute</code></pre>
-      <p>Default cache and Trash exclusions are applied automatically (disable with <code>--no-default-excludes</code>, or add custom patterns with <code>--exclude</code>).</p>
 
       <h2 id="restoring-files">Browsing &amp; Restoring to New Paths</h2>
-      <p>To avoid accidentally overwriting newer work, <code>nautical-recovery restore</code> browses backups read-only and copies selected items into a <strong>new</strong> destination directory:</p>
-      <pre><code># Inspect files inside a backup folder
-nautical-recovery restore list --backup /run/media/$USER/ExternalBackup/nautical-backup-20261215-120000
+      <p>Restores copy selected files only to a <strong>new</strong> destination directory and refuse if any target file already exists:</p>
+      <pre><code># List files inside a backup folder (read-only)
+nautical-recovery restore list \
+  --backup /run/media/$USER/BACKUP/nautical-backup-20261215-133000
 
-# Preview restoring selected paths to a new directory
+# Preview restoring selected files to a NEW path
 nautical-recovery restore preview \
-  --backup /run/media/$USER/ExternalBackup/nautical-backup-20261215-120000 \
-  --select Projects/my-app \
-  --dest ~/Restored-20261215
+  --backup /run/media/$USER/BACKUP/nautical-backup-20261215-133000 \
+  --select Documents/notes.md \
+  --dest ~/Restored-Preview
 
-# Apply the non-destructive restore
+# Apply non-destructive restore
 nautical-recovery restore apply \
-  --backup /run/media/$USER/ExternalBackup/nautical-backup-20261215-120000 \
-  --select Projects/my-app \
-  --dest ~/Restored-20261215</code></pre>
+  --backup /run/media/$USER/BACKUP/nautical-backup-20261215-133000 \
+  --select Documents/notes.md \
+  --dest ~/Restored-Preview</code></pre>
 
-      <h2 id="lts-fallback">LTS Kernel Boot Fallback</h2>
-      <p>Nautical installs <code>linux-lts</code> alongside the mainline <code>linux</code> kernel. If a kernel update causes a display, Wi-Fi, or suspend regression:</p>
-      <ol>
-        <li>Reboot and hold or tap <kbd>Shift</kbd> or <kbd>Esc</kbd> to show the GRUB boot menu if it is hidden.</li>
-        <li>Select <strong>Advanced options for Arch Linux</strong>.</li>
-        <li>Choose the <strong><code>linux-lts</code></strong> entry and boot normally.</li>
-        <li>Verify with <code>uname -r</code> and inspect logs with <code>journalctl -b -1 -p err</code> from the previous boot.</li>
-      </ol>
+      <h2 id="offline-root-audit">Offline Read-Only Root Audit (<code>nautical-recovery-check</code>)</h2>
+      <p>If an installed system will not boot, boot from a trusted Nautical live USB, mount the target root, <code>/boot</code>, and <code>/boot/efi</code> <strong>read-only</strong> under a path such as <code>/mnt/nautical</code> (no symlinks), and run the offline audit tool:</p>
+      <pre><code>nautical-recovery-check --root /mnt/nautical
+nautical-recovery-check --root /mnt/nautical --json</code></pre>
+      <p><strong>What it checks (strictly read-only):</strong></p>
+      <ul>
+        <li>System identity (Nautical on Arch base) and <code>/etc/fstab</code> subvolume/boot/EFI layout.</li>
+        <li>Current <code>linux</code> and <code>linux-lts</code> kernel and initramfs headers, verifying each kernel against its packaged module tree by SHA-256 (including Btrfs and NVIDIA module presence).</li>
+        <li>GRUB menu entries (current kernel, LTS fallback, LTS text recovery, and expected root flags).</li>
+        <li>UEFI vendor and fallback (<code>EFI/BOOT/BOOTX64.EFI</code>) x86-64 headers and byte equality.</li>
+        <li>LUKS2 unlock consistency, Snapper root config presence, and absence of live-only installer/autologin files.</li>
+      </ul>
+      <p><code>nautical-recovery-check</code> never selects a disk, mounts a filesystem, asks for a passphrase, runs target binaries, reads home directories or private keys, or modifies any file. Exit code <code>0</code> means no failed checks; <code>1</code> means failures; <code>2</code> means invalid invocation or inaccessible root.</p>
+
+      <h2 id="lts-fallback">GRUB LTS &amp; Text Recovery Entries</h2>
+      <p>GRUB provides three entries on every Nautical installation: <strong>current Linux</strong>, <strong>Linux LTS</strong>, and <strong>Linux LTS text recovery</strong> (basic graphics and regular console login with your normal user account). See <a href="troubleshooting.html#lts-kernel">Chapter 7</a> for step-by-step boot recovery instructions.</p>
 
       <nav class="pager" aria-label="Chapter navigation">
         <a href="packages-containers.html"><small>← Previous</small>Packages, Upgrades, AUR &amp; Docker</a>
-        <a href="assistant.html"><small>Next Chapter →</small>Offline Assistant, Memory &amp; Voice</a>
+        <a href="assistant.html"><small>Next Chapter →</small>Offline Assistant, Models &amp; Privacy</a>
       </nav>
-      <p class="footer-note">Nautical OS Offline Handbook · Chapter 4</p>
+      <p class="footer-note">Nautical OS Offline Handbook · Chapter 5</p>
     </main>
   </div>
 

@@ -1,30 +1,92 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <openbox_menu xmlns="http://openbox.org/3.4/menu">
+  <menu id="nautical-suite-menu" label="Nautical Suite">
+    <item label="Local Nautical Assistant (SUPER + A)">
+      <action name="Execute"><command>nautical-launch-ui</command></action>
+    </item>
+    <item label="Nautical Sidebar (SUPER + S)">
+      <action name="Execute"><command>nautical-launch-ui --sidebar</command></action>
+    </item>
+    <item label="Nautical Quick Float (SUPER + Shift + Space)">
+      <action name="Execute"><command>nautical-launch-ui --float</command></action>
+    </item>
+    <separator/>
+    <item label="Nautical Handbook (SUPER + Shift + H)">
+      <action name="Execute"><command>nautical-open-tool nautical-handbook</command></action>
+    </item>
+    <item label="Nautical Recovery (SUPER + Shift + R)">
+      <action name="Execute"><command>nautical-open-tool nautical-recovery</command></action>
+    </item>
+    <item label="Nautical Host (SUPER + Shift + O)">
+      <action name="Execute"><command>nautical-open-tool nautical-host</command></action>
+    </item>
+    <item label="Nautical Workbench (SUPER + Shift + W)">
+      <action name="Execute"><command>nautical-open-tool nautical-workbench</command></action>
+    </item>
+  </menu>
+
+  <menu id="system-menu" label="System &amp; Devices">
+    <item label="Displays (ARandR)">
+      <action name="Execute"><command>arandr</command></action>
+    </item>
+    <item label="Sound &amp; PipeWire (pavucontrol)">
+      <action name="Execute"><command>pavucontrol</command></action>
+    </item>
+    <item label="Network Connections">
+      <action name="Execute"><command>nm-connection-editor</command></action>
+    </item>
+    <item label="Bluetooth Manager">
+      <action name="Execute"><command>blueman-manager</command></action>
+    </item>
+    <item label="Printers">
+      <action name="Execute"><command>system-config-printer</command></action>
+    </item>
+    <separator/>
+    <item label="Desktop &amp; GPU Diagnostics (SUPER + Shift + D)">
+      <action name="Execute"><command>nautical-fallback-diagnostics</command></action>
+    </item>
+  </menu>
+
+  <menu id="appearance-menu" label="Appearance &amp; Help">
+    <item label="Nautical Control Center (SUPER + ,)">
+      <action name="Execute"><command>nautical-settings</command></action>
+    </item>
+    <item label="Toggle Light / Twilight Theme (SUPER + T)">
+      <action name="Execute"><command>nautical-theme toggle</command></action>
+    </item>
+    <item label="Clipboard &amp; Privacy Settings (SUPER + V)">
+      <action name="Execute"><command>nautical-settings --page privacy</command></action>
+    </item>
+    <item label="Keyboard Shortcuts (SUPER + /)">
+      <action name="Execute"><command>nautical-shortcuts</command></action>
+    </item>
+  </menu>
+
   <menu id="root-menu" label="Nautical OS (X11 Fallback)">
-    <item label="Application Launcher">
+    <item label="Application Launcher (SUPER + Space)">
       <action name="Execute"><command>rofi -show drun -theme ~/.config/nautical/generated/rofi-theme.rasi</command></action>
     </item>
-    <item label="Terminal">
+    <item label="Terminal (Ctrl+Alt+T / SUPER+Return)">
       <action name="Execute"><command>nautical-fallback-terminal</command></action>
     </item>
-    <item label="File Manager (Thunar)">
+    <item label="File Manager — Thunar (SUPER + E)">
       <action name="Execute"><command>thunar</command></action>
     </item>
-    <item label="Nautical Control Center">
+    <item label="Web Browser (Firefox)">
+      <action name="Execute"><command>firefox</command></action>
+    </item>
+    <item label="Nautical Control Center (SUPER + ,)">
       <action name="Execute"><command>nautical-settings</command></action>
     </item>
     <separator/>
-    <item label="Desktop &amp; GPU Diagnostics">
-      <action name="Execute"><command>nautical-fallback-diagnostics</command></action>
-    </item>
-    <item label="Keyboard Shortcuts">
-      <action name="Execute"><command>nautical-shortcuts</command></action>
-    </item>
-    <item label="Toggle Light / Twilight Theme">
-      <action name="Execute"><command>nautical-theme toggle</command></action>
-    </item>
+    <menu id="nautical-suite-menu"/>
+    <menu id="system-menu"/>
+    <menu id="appearance-menu"/>
     <separator/>
-    <item label="Power &amp; Session Menu">
+    <item label="Lock Screen (SUPER + L)">
+      <action name="Execute"><command>i3lock -c 0E1F3A</command></action>
+    </item>
+    <item label="Power &amp; Session Menu (SUPER + Esc)">
       <action name="Execute"><command>nautical-power-menu</command></action>
     </item>
     <item label="Log Out">

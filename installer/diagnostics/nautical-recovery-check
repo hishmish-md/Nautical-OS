@@ -74,6 +74,23 @@ class Tree:
         except OSError:
             return "unavailable"
 
+    def identity_file(self):
+        if self.kind("etc/os-release") == "file":
+            return self.text("etc/os-release")
+        # Arch packages keep /usr/lib/os-release. Nautical overrides the
+        # identity with a specific /etc link to its package-owned metadata.
+        try:
+            with self.parent("etc/os-release") as (fd, name):
+                target = os.readlink(name, dir_fd=fd)
+        except FileNotFoundError:
+            return self.text("usr/lib/os-release")
+        except OSError:
+            return ""
+        for path in ("usr/share/nautical/os-release", "usr/lib/os-release"):
+            if target in ("../" + path, "/" + path):
+                return self.text(path)
+        return ""
+
     @contextmanager
     def opened(self, path, *, directory=False):
         with self.parent(path) as (parent, name):
@@ -179,7 +196,7 @@ def menu(text):
             continue
         if words[0] in ("linux", "linuxefi"):
             image = words[1].rsplit("/", 1)[-1]
-            current = (image[8:], set(words[2:])) if image.startswith("vmlinuz-") else None
+            current = (image.removeprefix("vmlinuz-"), set(words[2:])) if image.startswith("vmlinuz-") else None
         elif current and words[0] in ("initrd", "initrdefi"):
             kernel, args = current
             correct_image = any(p.rsplit("/", 1)[-1] == f"initramfs-{kernel}.img" for p in words[1:])
@@ -209,7 +226,7 @@ class Audit:
                                 evidence=evidence))
 
     def system(self):
-        identity = values(self.fs.text("etc/os-release") or self.fs.text("usr/lib/os-release"))
+        identity = values(self.fs.identity_file())
         ok = identity.get("ID") == "nautical" and "arch" in identity.get("ID_LIKE", "").split()
         self.check("system.identity", ok, "Nautical with Arch base.",
                    "Expected Nautical OS metadata. Check the selected root.")

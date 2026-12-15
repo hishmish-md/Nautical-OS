@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Troubleshooting, NVIDIA &amp; LTS — Nautical OS Handbook</title>
+  <title>Troubleshooting, NVIDIA, LTS &amp; VMs — Nautical OS Handbook</title>
   <link rel="icon" type="image/svg+xml" href="assets/nautical-star.svg">
   <link rel="stylesheet" href="assets/handbook.css">
 </head>
@@ -34,13 +34,14 @@
     <nav id="sidebar" class="sidebar" aria-label="Handbook chapters">
       <div class="nav-group-label">Chapters</div>
       <ul class="nav-list">
-        <li><a href="index.html">Overview &amp; Start Here</a></li>
+        <li><a href="index.html">Overview &amp; First-Day Checklist</a></li>
         <li><a href="install.html">Safe UEFI Installation &amp; Encryption</a></li>
-        <li><a href="desktop.html">Desktop, Terminal, Waybar &amp; Projects</a></li>
+        <li><a href="desktop.html">Desktop, Terminal &amp; Waybar</a></li>
+        <li><a href="development.html">Local Development &amp; Self-Hosting</a></li>
         <li><a href="packages-containers.html">Packages, Upgrades, AUR &amp; Docker</a></li>
-        <li><a href="recovery.html">Snapshots, Backups &amp; Recovery</a></li>
-        <li><a href="assistant.html">Offline Assistant, Memory &amp; Voice</a></li>
-        <li><a href="troubleshooting.html" aria-current="page">Troubleshooting, NVIDIA &amp; LTS</a></li>
+        <li><a href="recovery.html">Snapshots, Backups &amp; Root Audit</a></li>
+        <li><a href="assistant.html">Offline Assistant, Models &amp; Privacy</a></li>
+        <li><a href="troubleshooting.html" aria-current="page">Troubleshooting, NVIDIA, LTS &amp; VMs</a></li>
       </ul>
       <div class="nav-group-label">Quick Reference</div>
       <ul class="nav-list">
@@ -54,30 +55,55 @@
 
     <main id="main-content" class="content" tabindex="-1">
       <section class="hero">
-        <p class="hero-kicker">Chapter 6 · Diagnostics &amp; Fixes</p>
-        <h1>Troubleshooting, Fallback Sessions, NVIDIA &amp; LTS</h1>
-        <p>Gather read-only diagnostics, switch cleanly between Hyprland and Openbox X11, boot the LTS kernel, and resolve common graphics, audio, and network issues.</p>
+        <p class="hero-kicker">Chapter 7 · Diagnostics &amp; Hardware</p>
+        <h1>Troubleshooting, NVIDIA, LTS, UEFI &amp; VMs</h1>
+        <p>Run read-only diagnostics, use GRUB's Linux LTS and LTS text recovery entries, resolve UEFI boot-order questions, and switch cleanly to the Openbox X11 session in virtual machines.</p>
       </section>
 
-      <h2 id="diagnostics">Built-In &amp; Standard Diagnostics</h2>
-      <p>Start by collecting read-only facts before changing any configuration:</p>
-      <pre><code># Nautical desktop, GPU (/dev/dri), portals, and audio snapshot
+      <h2 id="diagnostics">Built-In Read-Only Diagnostics</h2>
+      <p>Collect observed evidence before changing any setting. None of these commands modify your system or require a running AI model:</p>
+      <pre><code># Structured system health checks (quick, full, or targeted)
+nautical diagnose --quick
+nautical diagnose --full
+nautical diagnose --gpu
+nautical diagnose --storage
+nautical diagnose --docker
+nautical diagnose --desktop
+nautical diagnose --boot
+
+# Save one private report and optionally explain it with a running local model
+nautical diagnose --quick --save
+nautical diagnose --last --explain
+
+# Desktop session, /dev/dri GPU nodes, portals, and PipeWire summary
 nautical-fallback-diagnostics --print
 
 # Storage, Btrfs, ESP, Snapper, and kernel readiness
 nautical-recovery status
 
-# Local model runtime status (if using local AI)
-nautical-model status
-
-# Systemd &amp; kernel errors from the current boot
+# Previous-boot kernel and service errors
 systemctl --failed
-systemctl --user --failed
-journalctl -b -p err --no-pager</code></pre>
-      <p>If your desktop is unresponsive, press <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>F3</kbd> to switch to a text virtual console (TTY3), log in, and run the diagnostic commands above. Press <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>F2</kbd> (or <kbd>F1</kbd>) to return to the graphical session.</p>
+journalctl -b -1 -p err --no-pager | tail -n 50</code></pre>
+      <p>An opt-in daily user timer can save a private quick report with no background model or automatic repair: <code>systemctl --user enable --now nautical-diagnostics.timer</code> (disable with <code>disable --now</code>).</p>
 
-      <h2 id="fallback-sessions">Live Desktop Fallback vs. Installed Openbox vs. Hyprland</h2>
-      <p>Understanding which desktop environment you are in helps pinpoint graphics issues quickly:</p>
+      <h2 id="lts-kernel">GRUB Linux LTS &amp; Text Recovery Entry</h2>
+      <p>Every Nautical installation includes three GRUB entries:</p>
+      <ol>
+        <li><strong>Arch Linux (current <code>linux</code>):</strong> Default daily kernel.</li>
+        <li><strong>Arch Linux, with Linux <code>linux-lts</code>:</strong> Long-Term Support kernel (paired with <code>nvidia-open-lts</code>). Choose this if a mainline kernel update causes Wi-Fi, GPU, or suspend regressions.</li>
+        <li><strong>Linux LTS text recovery entry:</strong> Boots <code>linux-lts</code> with basic graphics directly to a regular console login prompt. Sign in with your normal user account (root login is disabled), inspect logs with <code>journalctl -b -1 -p err</code>, or run <code>nautical-recovery status</code>.</li>
+      </ol>
+      <p>If the graphical session freezes while booted, press <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>F3</kbd> to switch to a text console (TTY3), sign in, and diagnose safely. Press <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>F2</kbd> (or <kbd>F1</kbd>) to return.</p>
+
+      <h2 id="uefi-boot-workaround">UEFI Boot Workaround (Preserved Boot Order)</h2>
+      <p>Because Nautical installs GRUB with <code>--no-nvram</code> to avoid overwriting your existing OS boot entries, your computer will usually keep booting your previous OS until you choose the Nautical drive:</p>
+      <ul>
+        <li><strong>One-time boot menu:</strong> Tap your motherboard's firmware boot-menu key during power-on (commonly <kbd>F8</kbd>, <kbd>F11</kbd>, <kbd>F12</kbd>, or <kbd>Esc</kbd>) and select the dedicated Nautical drive.</li>
+        <li><strong>Fallback UEFI path:</strong> Nautical places a verified fallback loader at <code>EFI/BOOT/BOOTX64.EFI</code> on Partition 1 (<code>/boot/efi</code>), so UEFI firmware can boot the drive directly without a custom NVRAM entry.</li>
+        <li><strong>If the drive refuses to boot:</strong> Confirm <strong>64-bit UEFI</strong> (not Legacy/CSM) is active and <strong>Secure Boot</strong> is disabled in firmware settings. From a live USB, you can audit the mounted root read-only with <code>nautical-recovery-check --root /mnt/nautical</code>.</li>
+      </ul>
+
+      <h2 id="vm-x11-fallback">VM X11 Session, Openbox &amp; Live Fallback</h2>
       <div class="table-wrap">
         <table>
           <thead>
@@ -91,67 +117,49 @@ journalctl -b -p err --no-pager</code></pre>
             <tr>
               <td><strong>Live USB Desktop</strong></td>
               <td>Lightweight X11 / Openbox + Nautical Welcome</td>
-              <td>Designed to boot reliably across diverse hardware and VMs so you can run System Check, <code>xterm</code>, Thunar, NetworkManager, and <code>nautical-install</code>.</td>
+              <td>Reliable live environment across diverse hardware and VMs for System Check, <code>xterm</code>, Thunar, NetworkManager, and <code>nautical-install</code>.</td>
             </tr>
             <tr>
               <td><strong>Installed Hyprland</strong> (default)</td>
               <td>Wayland + Waybar + Fuzzel + SwayNC</td>
-              <td>Daily driver on hardware with working KMS/DRM (<code>/dev/dri/card*</code>).</td>
+              <td>Daily desktop on hardware or VMs with working KMS/DRM (<code>/dev/dri/card*</code>).</td>
             </tr>
             <tr>
               <td><strong>Installed Openbox</strong> (<code>nautical-openbox</code>)</td>
               <td>X11 (<code>GDK_BACKEND=x11</code>, <code>QT_QPA_PLATFORM=xcb</code>)</td>
-              <td>Select via <kbd>F1</kbd> on the SDDM login screen if Hyprland fails to start in a low-GPU VM, lacks 3D acceleration, or hits a Wayland driver regression.</td>
+              <td>Press <kbd>F1</kbd> at the SDDM login screen to select <strong>Nautical Openbox</strong> in low-GPU VMs (e.g., QEMU/VirtualBox without 3D acceleration) or when troubleshooting Wayland.</td>
             </tr>
           </tbody>
         </table>
       </div>
-      <p>If Kitty cannot initialize hardware OpenGL inside an X11 fallback session or VM, run <code>nautical-fallback-terminal</code>—it tries <code>LIBGL_ALWAYS_SOFTWARE=1 kitty</code> and falls back cleanly to <code>xterm</code>.</p>
+      <p>Inside an X11 or VM session where Kitty cannot initialize hardware OpenGL, run <code>nautical-fallback-terminal</code>—it tries software-rendered Kitty (<code>LIBGL_ALWAYS_SOFTWARE=1 kitty</code>) and falls back cleanly to <code>xterm</code>.</p>
 
-      <h2 id="lts-kernel">Using the LTS Kernel (<code>linux-lts</code>)</h2>
-      <p>Nautical installs both <code>linux</code> and <code>linux-lts</code> (along with <code>nvidia-open-lts</code>). If a mainline kernel upgrade introduces a regression in Wi-Fi, GPU output, Bluetooth, or suspend:</p>
-      <ol>
-        <li>Reboot and open the GRUB menu.</li>
-        <li>Choose <strong>Advanced options for Arch Linux</strong> → <strong><code>linux-lts</code></strong>.</li>
-        <li>Confirm the active kernel with <code>uname -r</code> (it will contain <code>-lts</code>).</li>
-      </ol>
-      <p>Keep both kernels updated together whenever you run <code>sudo pacman -Syu</code>.</p>
-
-      <h2 id="nvidia">NVIDIA Graphics Notes</h2>
-      <p>Nautical's target package list includes <code>nvidia-open</code>, <code>nvidia-open-lts</code>, <code>nvidia-utils</code>, <code>libva-nvidia-driver</code>, and <code>nvidia-settings</code>. Hyprland is preconfigured with <code>cursor { no_hardware_cursors = 2 }</code> for improved Wayland cursor compatibility.</p>
+      <h2 id="nvidia">NVIDIA Graphics &amp; Local Model VRAM</h2>
+      <p>Nautical installs <code>nvidia-open</code>, <code>nvidia-open-lts</code>, <code>nvidia-utils</code>, <code>libva-nvidia-driver</code>, and <code>nvidia-settings</code>, and configures Hyprland with <code>cursor { no_hardware_cursors = 2 }</code>:</p>
       <ul>
-        <li><strong>Check driver &amp; DRM nodes:</strong> Run <code>nvidia-smi</code> and <code>ls -la /dev/dri</code> to verify the open kernel module loaded cleanly.</li>
-        <li><strong>Older pre-Turing GPUs:</strong> Note that <code>nvidia-open</code> targets Turing (GTX 16xx / RTX 20xx) and newer NVIDIA architectures. Older GPUs may fall back to Nouveau or require manual driver selection on Arch Linux.</li>
-        <li><strong>Black screen or flicker on Wayland:</strong> Press <kbd>F1</kbd> at SDDM to sign into <strong>Nautical Openbox (X11)</strong> or boot <code>linux-lts</code> from GRUB while you inspect <code>journalctl -b -1 -p err</code>.</li>
+        <li><strong>Verify GPU &amp; DRM:</strong> Run <code>nvidia-smi</code> and <code>ls -la /dev/dri</code>.</li>
+        <li><strong>Architecture scope:</strong> <code>nvidia-open</code> targets Turing (GTX 16xx / RTX 20xx) and newer GPUs; older pre-Turing NVIDIA cards are not supported by the open kernel module.</li>
+        <li><strong>Automatic VRAM headroom:</strong> When starting local models, <code>nautical-model</code> measures free VRAM via <code>nvidia-smi</code>, keeps at least 1 GiB free for the desktop, and falls back to CPU GGUF (<code>llama-server</code>) if spendable VRAM is below 3.75 GiB (<code>light</code>) or 7.0 GiB (<code>full</code>).</li>
+        <li><strong>Display issues after an update:</strong> Boot <strong>Linux LTS</strong> or the <strong>Linux LTS text recovery</strong> entry from GRUB, or choose <strong>Nautical Openbox (X11)</strong> via <kbd>F1</kbd> at SDDM while reviewing logs.</li>
       </ul>
 
       <h2 id="audio-network-portals">Audio, Networking &amp; Screen Sharing</h2>
-      <h3>Audio &amp; Microphone (PipeWire / WirePlumber)</h3>
-      <pre><code># Inspect audio sinks, sources, and default devices
+      <pre><code># PipeWire / WirePlumber audio status &amp; unmute
 wpctl status
-
-# Unmute default speaker or microphone
 wpctl set-mute @DEFAULT_AUDIO_SINK@ 0
-wpctl set-mute @DEFAULT_AUDIO_SOURCE@ 0</code></pre>
-      <p>You can also launch <code>pavucontrol</code> (or right-click the Waybar audio widget) to select output profiles and test microphone levels.</p>
 
-      <h3>Networking (NetworkManager)</h3>
-      <pre><code># Check interfaces and Wi-Fi networks
+# NetworkManager interface &amp; Wi-Fi check
 nmcli device status
-nmcli device wifi list
+nm-connection-editor
 
-# Launch graphical connection editor
-nm-connection-editor</code></pre>
-
-      <h3>Screen Sharing &amp; Portals (Hyprland)</h3>
-      <p>Screen sharing uses <code>xdg-desktop-portal-hyprland</code> and <code>xdg-desktop-portal-gtk</code>. If a browser or app cannot see screen-share streams, check the user portal units:</p>
-      <pre><code>systemctl --user status xdg-desktop-portal xdg-desktop-portal-hyprland</code></pre>
+# Hyprland screen-sharing portal status
+systemctl --user status xdg-desktop-portal xdg-desktop-portal-hyprland</code></pre>
 
       <nav class="pager" aria-label="Chapter navigation">
-        <a href="assistant.html"><small>← Previous</small>Offline Assistant, Memory &amp; Voice</a>
+        <a href="assistant.html"><small>← Previous</small>Offline Assistant, Models &amp; Privacy</a>
         <a href="hotkeys.html"><small>Quick Reference →</small>Printable One-Page Hotkeys</a>
       </nav>
-      <p class="footer-note">Nautical OS Offline Handbook · Chapter 6</p>
+      <p class="footer-note">Nautical OS Offline Handbook · Chapter 7</p>
     </main>
   </div>
 

@@ -111,7 +111,7 @@ window {
 
 
 class NauticalSettingsWindow(Gtk.ApplicationWindow):
-    def __init__(self, app: Gtk.Application) -> None:
+    def __init__(self, app: Gtk.Application, initial_page: str | None = None) -> None:
         super().__init__(application=app, title="Nautical Control Center")
         self.set_default_size(920, 640)
         self.set_size_request(760, 520)
@@ -124,7 +124,9 @@ class NauticalSettingsWindow(Gtk.ApplicationWindow):
         )
 
         self._visual = backend.load_visual_settings()
+        self._clipboard = backend.load_clipboard_settings()
         self._active_theme = backend.read_active_theme()
+        self._initial_page = initial_page
         self._updating_controls = False
 
         # Keyboard shortcut: Escape closes window
@@ -178,9 +180,13 @@ class NauticalSettingsWindow(Gtk.ApplicationWindow):
         root.append(stack)
 
         stack.add_titled(self._build_appearance_page(), "appearance", "Appearance & Motion")
+        stack.add_titled(self._build_privacy_page(), "privacy", "Clipboard & Privacy")
         stack.add_titled(self._build_devices_page(), "devices", "Displays, Audio & Devices")
         stack.add_titled(self._build_nautical_page(), "nautical", "Nautical & Support")
         stack.add_titled(self._build_hotkeys_page(), "hotkeys", "Hotkeys Cheatsheet")
+
+        if self._initial_page in ("appearance", "privacy", "devices", "nautical", "hotkeys"):
+            stack.set_visible_child_name(self._initial_page)
 
     def _make_scrolled_page(self, heading: str, subtitle: str) -> tuple[Gtk.ScrolledWindow, Gtk.Box]:
         scrolled = Gtk.ScrolledWindow()
@@ -361,6 +367,128 @@ class NauticalSettingsWindow(Gtk.ApplicationWindow):
         )
         self._status_label.set_text("Applied visual preferences to Hyprland and Waybar.")
 
+    def _build_privacy_page(self) -> Gtk.Widget:
+        scrolled, page = self._make_scrolled_page(
+            "Clipboard & Privacy",
+            "Clipboard history is disabled by default so passwords and sensitive text are never recorded automatically. Opt in below if you want session-scoped or persistent history.",
+        )
+
+        notice_card = self._make_card("Privacy Notice")
+        notice_lbl = Gtk.Label(
+            label=(
+                "• Off by default: Nautical never records copied text or images unless you explicitly opt in.\n"
+                "• Session-only mode (recommended): stores history in a private 0700 directory under "
+                "$XDG_RUNTIME_DIR and clears automatically when you log out or reboot.\n"
+                "• Existing user cliphist databases in ~/.cache/cliphist are never read or modified."
+            ),
+            xalign=0,
+        )
+        notice_lbl.set_wrap(True)
+        notice_lbl.add_css_class("nautical-muted")
+        notice_card.append(notice_lbl)
+        page.append(notice_card)
+
+        ctrl_card = self._make_card("Clipboard History Controls")
+        enable_row, self._clip_enable_switch = self._make_switch_row(
+            "Enable Clipboard History (Opt-In)",
+            "Start session-scoped wl-paste + cliphist recording for SUPER + V.",
+            self._clipboard.enabled,
+            self._on_clipboard_changed,
+        )
+        ctrl_card.append(enable_row)
+        ctrl_card.append(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL))
+
+        mode_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        self._clip_session_btn = Gtk.ToggleButton(label="Session Only (Private RAM / Runtime Dir)")
+        self._clip_persist_btn = Gtk.ToggleButton(label="Persistent Across Reboots (Private State Dir)")
+        self._clip_persist_btn.set_group(self._clip_session_btn)
+        self._clip_session_btn.set_hexpand(True)
+        self._clip_persist_btn.set_hexpand(True)
+
+        self._updating_controls = True
+        self._clip_session_btn.set_active(self._clipboard.mode == "session")
+        self._clip_persist_btn.set_active(self._clipboard.mode == "persistent")
+        self._updating_controls = False
+
+        self._clip_session_btn.connect("toggled", self._on_clipboard_mode_toggled, "session")
+        self._clip_persist_btn.connect("toggled", self._on_clipboard_mode_toggled, "persistent")
+        mode_row.append(self._clip_session_btn)
+        mode_row.append(self._clip_persist_btn)
+        ctrl_card.append(mode_row)
+        ctrl_card.append(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL))
+
+        img_row, self._clip_img_switch = self._make_switch_row(
+            "Also Record Copied Images",
+            "Keep off to avoid caching screenshots or image buffers.",
+            self._clipboard.record_images,
+            self._on_clipboard_changed,
+        )
+        ctrl_card.append(img_row)
+        ctrl_card.append(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL))
+
+        clear_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        clear_lbl = Gtk.Label(
+            label="Wipe all entries stored in Nautical's private clipboard database.",
+            xalign=0,
+        )
+        clear_lbl.set_hexpand(True)
+        clear_lbl.set_wrap(True)
+        clear_lbl.add_css_class("nautical-muted")
+        clear_btn = Gtk.Button(label="Clear Clipboard History")
+        clear_btn.add_css_class("destructive-action")
+        clear_btn.connect("clicked", self._on_clipboard_clear)
+        clear_row.append(clear_lbl)
+        clear_row.append(clear_btn)
+        ctrl_card.append(clear_row)
+        page.append(ctrl_card)
+
+        self._clip_status_label = Gtk.Label(
+            label=self._format_clip_status(),
+            xalign=0,
+        )
+        self._clip_status_label.add_css_class("nautical-muted")
+        page.append(self._clip_status_label)
+        self._sync_clip_widget_sensitivity()
+        return scrolled
+
+    def _format_clip_status(self) -> str:
+        if not self._clipboard.enabled:
+            return "Status: Clipboard history is OFF (private default)."
+        where = "$XDG_RUNTIME_DIR (session only)" if self._clipboard.mode == "session" else "$XDG_STATE_HOME (persistent)"
+        return f"Status: Clipboard history is ON — {where}."
+
+    def _sync_clip_widget_sensitivity(self) -> None:
+        enabled = self._clip_enable_switch.get_active()
+        self._clip_session_btn.set_sensitive(enabled)
+        self._clip_persist_btn.set_sensitive(enabled)
+        self._clip_img_switch.set_sensitive(enabled)
+
+    def _apply_clipboard_settings(self) -> None:
+        mode = "persistent" if self._clip_persist_btn.get_active() else "session"
+        self._clipboard = backend.ClipboardSettings(
+            enabled=self._clip_enable_switch.get_active(),
+            mode=mode,
+            record_images=self._clip_img_switch.get_active(),
+        )
+        backend.save_clipboard_settings(self._clipboard)
+        backend.run_clipboard_service("sync")
+        self._sync_clip_widget_sensitivity()
+        self._clip_status_label.set_text(self._format_clip_status())
+
+    def _on_clipboard_changed(self, _switch: Gtk.Switch, _param) -> None:
+        if self._updating_controls:
+            return
+        self._apply_clipboard_settings()
+
+    def _on_clipboard_mode_toggled(self, button: Gtk.ToggleButton, _mode: str) -> None:
+        if self._updating_controls or not button.get_active():
+            return
+        self._apply_clipboard_settings()
+
+    def _on_clipboard_clear(self, _button: Gtk.Button) -> None:
+        backend.run_clipboard_service("clear")
+        self._clip_status_label.set_text("Status: Nautical clipboard history cleared.")
+
     def _build_devices_page(self) -> Gtk.Widget:
         scrolled, page = self._make_scrolled_page(
             "Displays, Audio & Connectivity",
@@ -474,22 +602,36 @@ class NauticalSettingsWindow(Gtk.ApplicationWindow):
 
 
 class NauticalSettingsApp(Gtk.Application):
-    def __init__(self) -> None:
+    def __init__(self, initial_page: str | None = None) -> None:
         super().__init__(
             application_id="org.nautical.Settings",
             flags=Gio.ApplicationFlags.FLAGS_NONE,
         )
+        self._initial_page = initial_page
 
     def do_activate(self) -> None:
         win = self.props.active_window
         if not win:
-            win = NauticalSettingsWindow(self)
+            win = NauticalSettingsWindow(self, initial_page=self._initial_page)
+        elif self._initial_page:
+            win._stack.set_visible_child_name(self._initial_page)
         win.present()
 
 
 def main(argv: list[str] | None = None) -> int:
-    app = NauticalSettingsApp()
-    return app.run(sys.argv if argv is None else argv)
+    raw_args = list(sys.argv[1:] if argv is None else argv)
+    initial_page: str | None = None
+    gtk_args = [sys.argv[0]]
+    idx = 0
+    while idx < len(raw_args):
+        if raw_args[idx] == "--page" and idx + 1 < len(raw_args):
+            initial_page = raw_args[idx + 1]
+            idx += 2
+            continue
+        gtk_args.append(raw_args[idx])
+        idx += 1
+    app = NauticalSettingsApp(initial_page=initial_page)
+    return app.run(gtk_args)
 
 
 if __name__ == "__main__":

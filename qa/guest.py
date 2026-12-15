@@ -79,8 +79,8 @@ def boot(args):
 
 
 def key(exe, keys):
-    exe('send-key', keys=[dict(type='qcode', data=k) for k in keys.split('+')], **{'hold-time':65})
-    time.sleep(0.13)
+    exe('send-key', keys=[dict(type='qcode', data=k) for k in keys.split('+')], **{'hold-time':40})
+    time.sleep(0.085)
 
 
 def type_line(exe, value):

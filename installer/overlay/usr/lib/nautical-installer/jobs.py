@@ -16,7 +16,7 @@ def run(stage, calamares):
         progress(0.0)
         if stage == "verify":
             check_firmware()
-            for tool in ("unsquashfs", "findmnt", "chroot", "btrfs", "mkfs.fat",
+            for tool in ("gpgv", "unsquashfs", "findmnt", "chroot", "btrfs", "mkfs.fat",
                          "mkfs.ext4", "mkfs.btrfs", "cryptsetup", "systemctl"):
                 check(shutil.which(tool), f"Missing required installation tool {tool}.")
             profile = storage.value("packagechooser_model")

@@ -33,6 +33,13 @@ cat config/packages/{base,live,live-extra}.txt live/packages.txt | \
     sed -e 's/#.*//' -e '/^[[:space:]]*$/d' | sort -u > "$profile/packages.x86_64"
 rsync -a --chmod=D755,F644 --exclude=__pycache__ --exclude='*.pyc' live/overlay/ "$live/"
 bash installer/apply-overlay.sh "$live"
+install -Dm755 installer/diagnostics/nautical-recovery-check "$live/usr/bin/nautical-recovery-check"
+install -Dm755 installer/rescue/nautical-rescue "$live/usr/bin/nautical-rescue"
+install -Dm644 installer/rescue/README.md "$live/usr/share/doc/nautical-rescue/README.md"
+install -Dm644 desktop/overlay/usr/share/themes/Nautical-Light/openbox-3/themerc \
+  "$live/usr/share/themes/Nautical-Light/openbox-3/themerc"
+install -Dm644 desktop/overlay/usr/share/nautical/brand/nautical-star.svg \
+  "$live/usr/share/icons/hicolor/scalable/apps/nautical-os.svg"
 install -d "$live/root" "$live/usr/share/nautical/wallpapers" "$live/usr/share/pacman/keyrings"
 install -m644 "$KEYRING"/nautical* "$live/usr/share/pacman/keyrings/"
 rsvg-convert -w 2560 -h 1440 desktop/overlay/usr/share/nautical/wallpapers/nautical-light.svg \

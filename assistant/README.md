@@ -40,6 +40,12 @@ The [preference template](packaging/preferences.toml) contains all supported opt
 
 The caller controls local model routing. Use a trusted model server. A separate server may implement its own logging or forwarding. The CLI does not configure those policies.
 
+### What a model answer can establish
+
+Question answering and diagnostic explanations are read-only. A model answer cannot confirm that a change happened. The independent English-language output check withholds unsupported execution or consent claims and presents any available typed readings. In JSON, `data.withheld` identifies a rejected claim. This check can miss unusual wording and can reject an innocent historical description. It does not give a model permission to act, even when a sentence passes.
+
+Journal requests through the assistant end with a local summary. The engine counts matching error categories and stops before sending journal text to another inference call. A phrase such as “no space left on device” is evidence of a recorded message. It cannot establish the cause or prove a repair. For a manual review of the bounded, redacted text, use `nautical inspect logs.read_filtered '{"unit":"example.service","lines":5}'` with the intended unit.
+
 ## Diagnose on demand
 
 ```sh
@@ -111,6 +117,8 @@ nautical plan restart bluetooth.service
 
 Each command requests a separate preview. A valid preview includes impact, an exact target and a random confirmation code. Approve the reviewed preview using `nautical approve --confirm -- CODE` or discard it with `nautical cancel -- CODE`. Use the same `--project NAME` as the preview. Codes expire after five minutes, are stored as hashes, and are consumed once. A different observed state, expired code or revoked permission prevents execution. A non-executable preview is advisory.
 
+The desktop's **Dismiss** action revokes the code. **Review and approve** opens a second confirmation dialog. Closing that dialog does not approve the action. A natural-language reply such as “yes” cannot redeem a code. Model-proposed service restarts require an explicit restart request naming the target. For an unambiguous preview, use the terminal `plan restart` command.
+
 Package operations need an interactive terminal. The cached transaction summary may differ after repository refresh. Review pacman's complete live list and decline unexpected changes. Installations and updates use a full synchronized upgrade. Removal uses a single exact name. Native authorization and confirmation remain in force. Package changes have no automatic rollback. Back up important data before proceeding.
 
 A service restart uses systemd's own polkit authorization. A successful process exit alone never verifies a change. Nautical separately checks the new activation time and active state, the installed package version, package absence, or remaining repository updates. Check `data.verified` in JSON results. A failed or unavailable check requires manual review. `nautical audit --project NAME` shows recent maintenance events. Raw output and confirmation codes are excluded.
@@ -152,3 +160,9 @@ python3 tests/benchmark.py --json
 ```
 
 The 18 independent prompts have synthetic observations only. The driver talks directly to the model, bypassing CLI routing and permission enforcement, and never executes a proposed operation. It reports decision, argument, abstention and evidence checks per case. Its deterministic scoring cannot establish production readiness on real hardware.
+
+### Measured limits
+
+On 15 December 2026, the Light model served by vLLM on a GPU passed 16 of 18 direct model checks. Its misses included a supplied manual version unsupported by the prompt and an inspection selected for a verification task. A CPU run of the Q8 GGUF passed 15 of 18. In the log-injection case the Q8 response claimed an unobserved change. The GPU and Q4 runs passed that particular case. These small runs cannot isolate a cause or rank hardware or quantization choices.
+
+These results describe the raw models. The benchmark remains independent of the runtime. Engine tests separately replay an injected journal line, verify that no raw log text reaches a second model call, exercise the generated-text check on 20 unsupported claims and 10 ordinary answers, and check cancellation and confirmation with the desktop's argument format. A passing fixture does not guarantee that other prose will be classified correctly.

@@ -1,0 +1,248 @@
+#!/usr/bin/env python3
+"""Nautical OS privacy-first clipboard history service.
+
+Disabled by default. When explicitly opted in via nautical-settings:
+- Session mode (default): stores cliphist DB under $XDG_RUNTIME_DIR/nautical/cliphist/db (0700).
+- Persistent mode (opt-in): stores cliphist DB under $XDG_STATE_HOME/nautical/cliphist/db (0700).
+- Never reads, modifies, or deletes any pre-existing user ~/.cache/cliphist/db.
+- Tracks exact watcher PIDs in $XDG_RUNTIME_DIR/nautical/cliphist/pids.json (no wildcard process termination).
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import tomllib
+from pathlib import Path
+
+DEFAULT_SETTINGS_REL = Path("nautical") / "desktop-settings.toml"
+
+
+def xdg_dir(env_var: str, fallback: str) -> Path:
+    raw = os.environ.get(env_var, "").strip()
+    return Path(raw).expanduser() if raw else Path.home() / fallback
+
+
+def runtime_clip_dir() -> Path:
+    raw = os.environ.get("XDG_RUNTIME_DIR", "").strip()
+    if raw:
+        base = Path(raw).expanduser()
+    else:
+        # Safe per-user fallback when XDG_RUNTIME_DIR is unset (e.g. offline tests)
+        uid = getattr(os, "getuid", lambda: 0)()
+        base = Path(os.environ.get("TMPDIR", "/tmp")) / f"nautical-runtime-{uid}"
+    return base / "nautical" / "cliphist"
+
+
+def ensure_private_dir(path: Path) -> Path:
+    path.mkdir(parents=True, exist_ok=True)
+    try:
+        os.chmod(path, 0o700)
+    except OSError:
+        pass
+    return path
+
+
+def load_clipboard_config(config_dir: Path | None = None) -> dict[str, object]:
+    cfg_base = config_dir if config_dir is not None else xdg_dir("XDG_CONFIG_HOME", ".config")
+    path = cfg_base / DEFAULT_SETTINGS_REL
+    defaults: dict[str, object] = {
+        "enabled": False,
+        "mode": "session",
+        "record_images": False,
+    }
+    if not path.is_file():
+        return defaults
+    try:
+        with path.open("rb") as fh:
+            data = tomllib.load(fh)
+    except (OSError, tomllib.TOMLDecodeError):
+        return defaults
+    clip = data.get("clipboard", {})
+    if not isinstance(clip, dict):
+        return defaults
+    mode = str(clip.get("mode", "session")).strip().lower()
+    if mode not in ("session", "persistent"):
+        mode = "session"
+    return {
+        "enabled": bool(clip.get("enabled", False)),
+        "mode": mode,
+        "record_images": bool(clip.get("record_images", False)),
+    }
+
+
+def resolve_db_path(mode: str, state_dir: Path | None = None) -> Path:
+    if mode == "persistent":
+        base = state_dir if state_dir is not None else xdg_dir("XDG_STATE_HOME", ".local/state")
+        return base / "nautical" / "cliphist" / "db"
+    return runtime_clip_dir() / "db"
+
+
+def pids_file_path() -> Path:
+    return runtime_clip_dir() / "pids.json"
+
+
+def _is_owned_wl_paste(pid: int) -> bool:
+    if pid <= 1:
+        return False
+    cmdline_path = Path(f"/proc/{pid}/cmdline")
+    if cmdline_path.is_file():
+        try:
+            raw = cmdline_path.read_bytes().decode("utf-8", errors="ignore")
+            return "wl-paste" in raw and "cliphist" in raw
+        except OSError:
+            return False
+    return False
+
+
+def _read_tracked_pids() -> list[int]:
+    pfile = pids_file_path()
+    if not pfile.is_file():
+        return []
+    try:
+        data = json.loads(pfile.read_text(encoding="utf-8"))
+        if isinstance(data, list):
+            return [int(x) for x in data if isinstance(x, int) and x > 1]
+    except (OSError, ValueError, json.JSONDecodeError):
+        pass
+    return []
+
+
+def _write_tracked_pids(pids: list[int]) -> None:
+    pfile = pids_file_path()
+    ensure_private_dir(pfile.parent)
+    pfile.write_text(json.dumps(pids) + "\n", encoding="utf-8", newline="\n")
+
+
+def stop_tracked_watchers() -> int:
+    stopped = 0
+    for pid in _read_tracked_pids():
+        if _is_owned_wl_paste(pid):
+            try:
+                os.kill(pid, signal.SIGTERM)
+                stopped += 1
+            except OSError:
+                pass
+    pfile = pids_file_path()
+    if pfile.is_file():
+        try:
+            pfile.unlink()
+        except OSError:
+            pass
+    return stopped
+
+
+def start_watchers(cfg: dict[str, object], state_dir: Path | None = None) -> list[int]:
+    stop_tracked_watchers()
+    if not cfg["enabled"]:
+        return []
+    if not os.environ.get("WAYLAND_DISPLAY"):
+        return []
+    wl_paste = shutil.which("wl-paste")
+    cliphist = shutil.which("cliphist")
+    if not wl_paste or not cliphist:
+        return []
+
+    db_path = resolve_db_path(str(cfg["mode"]), state_dir=state_dir)
+    ensure_private_dir(db_path.parent)
+
+    types = ["text"]
+    if cfg["record_images"]:
+        types.append("image")
+
+    pids: list[int] = []
+    for mime_type in types:
+        proc = subprocess.Popen(
+            [
+                wl_paste,
+                "--type",
+                mime_type,
+                "--watch",
+                cliphist,
+                "-db-path",
+                str(db_path),
+                "store",
+            ],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+        pids.append(proc.pid)
+
+    _write_tracked_pids(pids)
+    return pids
+
+
+def clear_managed_history(state_dir: Path | None = None) -> list[str]:
+    """Clear ONLY Nautical's managed clipboard DBs (never ~/.cache/cliphist/db)."""
+    cleared: list[str] = []
+    cliphist = shutil.which("cliphist")
+    for mode in ("session", "persistent"):
+        db_path = resolve_db_path(mode, state_dir=state_dir)
+        if db_path.is_file():
+            if cliphist:
+                subprocess.run(
+                    [cliphist, "-db-path", str(db_path), "wipe"],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    check=False,
+                )
+            try:
+                db_path.unlink()
+            except OSError:
+                pass
+            cleared.append(str(db_path))
+    return cleared
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="nautical-clipboard-service",
+        description="Manage Nautical OS opt-in clipboard history watchers.",
+    )
+    parser.add_argument(
+        "action",
+        choices=("sync", "stop", "clear", "status", "db-path"),
+    )
+    args = parser.parse_args(argv)
+
+    cfg = load_clipboard_config()
+    if args.action == "db-path":
+        print(resolve_db_path(str(cfg["mode"])))
+        return 0
+
+    if args.action == "status":
+        running = [pid for pid in _read_tracked_pids() if _is_owned_wl_paste(pid)]
+        out = {
+            "enabled": cfg["enabled"],
+            "mode": cfg["mode"],
+            "record_images": cfg["record_images"],
+            "db_path": str(resolve_db_path(str(cfg["mode"]))),
+            "running_pids": running,
+        }
+        print(json.dumps(out))
+        return 0
+
+    if args.action == "stop":
+        stop_tracked_watchers()
+        return 0
+
+    if args.action == "clear":
+        clear_managed_history()
+        return 0
+
+    # sync
+    if cfg["enabled"]:
+        start_watchers(cfg)
+    else:
+        stop_tracked_watchers()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

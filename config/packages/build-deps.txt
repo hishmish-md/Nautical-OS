@@ -41,5 +41,7 @@ xorg-setxkbmap
 qemu-system-x86
 qemu-system-x86-firmware
 qemu-hw-display-virtio-vga
+qemu-hw-display-virtio-gpu
+qemu-hw-display-virtio-gpu-pci
 qemu-img
 edk2-ovmf

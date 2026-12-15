@@ -5,6 +5,7 @@ Usage:
   nautical-recovery               Launch GTK4 interface (Wayland/Hyprland)
   nautical-recovery --gui         Explicitly launch GTK4 interface
   nautical-recovery status        Run read-only system probe in terminal
+  nautical-recovery maintenance   Run read-only system maintenance diagnostics
   nautical-recovery snapshots ... Inspect or create Snapper root snapshots
   nautical-recovery backup ...    Safe local rsync backup (dry-run by default)
   nautical-recovery restore ...   Read-only browse & non-destructive restore

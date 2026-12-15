@@ -27,7 +27,7 @@ The live shell exposes one argument-free sudo entry. The launcher records eligib
 
 The guard checks device path, device number, disk sequence, capacity and identifiers. It rejects holders, children, mount points, known filesystems, partition signatures and nonzero data in the first or last MiB. Unrecognized raw data could still exist elsewhere on a disk that passes. Use an intentionally empty disk. Keep a verified backup and access to any BitLocker recovery key before physical testing.
 
-After confirmation, the installer checks the selected payload before partitioning, rechecks the drive and permits one target per session. Failure after partitioning can leave the new disk partially installed.
+After confirmation, the installer verifies the selected manifests and checks every selected file against its signed digest before partitioning. It then rechecks the drive and permits one target per session. Failure after partitioning can leave the new disk partially installed.
 
 | Partition | Filesystem | Use |
 |---|---|---|
@@ -36,6 +36,8 @@ After confirmation, the installer checks the selected payload before partitionin
 | 3 | Btrfs, remaining space | Root, home, logs, cache, Docker and model subvolumes, optionally inside LUKS2 |
 
 GRUB installs with `--no-nvram`. The fallback loader is `EFI/BOOT/BOOTX64.EFI`. GRUB's OS discovery and BootNext helper are disabled. The initramfs handles LUKS2 unlock with `sd-encrypt`. No unlock key is copied into the plaintext boot files. Text recovery uses Linux LTS, basic graphics and a regular console login.
+
+Before boot setup, Nautical checks each mounted Btrfs subvolume against the selected disk and records it explicitly in `/etc/fstab`. This also handles Arch KPMcore returning `Btrfs`, which can leave Calamares 3.4.3 with just one generic root entry. An inconsistent device, duplicate mount or partial layout stops setup.
 
 Snapper creates an initial root snapshot. The package database stays inside it. Keep independent backups of user and application data, matching kernels, initramfs and EFI files. Restoring only a root snapshot cannot restore these separate filesystems.
 
@@ -55,15 +57,18 @@ The release tarball's detached signature was checked against the maintainer key 
 | `overlay/usr/lib/nautical-installer/` | Launcher, disk validation, deployment and boot setup |
 | `overlay/usr/lib/calamares/modules/` | Three Calamares job adapters |
 | `diagnostics/` | [Offline recovery audit](diagnostics/README.md) |
+| `addons/` | [Add a model or GPU runtime after setup](addons/README.md) |
 | `tests/` | Filesystem fixtures, upstream schema checks and a synthetic GPT image |
 
 The medium is mounted at `/run/archiso/bootmnt/nautical`. Every installation requires `x86_64/target.sfs` and `x86_64/target.sfs.sha256`. AI profiles additionally need `runtime/runtime.sfs` and its adjacent `.sha256`. Image checksums name the image basename. The target expands into the mounted root and the runtime into `/opt/nautical/runtime`.
 
-Each `models/<profile>.sha256` lists files relative to the models directory. Entries belong to `<profile>/` or name its optional `<profile>.gguf` sibling. Only regular model files are accepted. Runtime symlinks belong inside the SquashFS image. Checksums detect media corruption. Authenticity comes from verifying the complete signed ISO before boot.
+Each `models/<profile>.sha256` lists files relative to the models directory. Entries belong to `<profile>/` or name its optional `<profile>.gguf` sibling. Only regular model files are accepted. Runtime symlinks belong inside the SquashFS image.
+
+Every required `.sha256` needs an adjacent binary detached signature named `.sha256.sig`. The launcher and installation job use `/usr/bin/gpgv` with the live system's `/usr/share/pacman/keyrings/nautical.gpg` to check the exact manifest bytes. Verify the complete signed ISO before boot to establish trust in the included public key and installer.
 
 ## Verification
 
-On Linux, install Python, PyYAML, jsonschema, util-linux and squashfs-tools. Set `CALAMARES_SOURCE` to the unpacked pinned release to include its configuration schemas.
+On Linux, install Python, PyYAML, jsonschema, util-linux, GnuPG and squashfs-tools. Run tests on a native Linux filesystem that supports atomic no-replace rename. Set `CALAMARES_SOURCE` to the unpacked pinned release to include its configuration schemas.
 
 ```sh
 CALAMARES_SOURCE=/path/to/calamares-3.4.3 python3 -B -m unittest discover -s installer/tests -v

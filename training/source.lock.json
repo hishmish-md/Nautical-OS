@@ -1,0 +1,108 @@
+{
+  "format": 1,
+  "version": "v2.1",
+  "archive": {
+    "name": "Nautical-v2.1.zip",
+    "bytes": 2582960,
+    "sha256": "36ad57bd780389c28b670ddd4cf99aaaed3f0aa5b5552e354d840e87adc36fa1"
+  },
+  "notebook": {
+    "name": "Nautical-v2.1.ipynb",
+    "bytes": 7801,
+    "sha256": "3847d39f3d66c5d3b136d33f0d1631297ff9b8225e1e4903866b6da94504911f"
+  },
+  "profiles": {
+    "Light": {
+      "id": "Qwen/Qwen2.5-3B-Instruct",
+      "revision": "aa8e72537993ba99e69dfaafa59ed015b17504d1",
+      "max_length": 1280,
+      "epochs": 1,
+      "lr": 0.0001
+    },
+    "Full": {
+      "id": "Qwen/Qwen2.5-7B-Instruct",
+      "revision": "a09a35458c702b33eeacc393d103063234e8bc28",
+      "max_length": 1280,
+      "epochs": 1,
+      "lr": 0.0001
+    }
+  },
+  "signature": {
+    "data": "464b80062256283c965eb51f518515295315684911d8e3f1a7d840ea971e1887",
+    "code": "3d2a204aa285d060582714f5cdc21cf0a0764258df07aef8e2b3e0ed476ee5bd"
+  },
+  "members": {
+    "dataset/LICENSE": {
+      "bytes": 357,
+      "sha256": "ebf582358f060da966eb5ac88bd5bd146db0c7acc14ca567082c58b644d6d3fa"
+    },
+    "dataset/README.md": {
+      "bytes": 3358,
+      "sha256": "98bee92dcec2be0752c23e59a7c7cd5116166776012e53f2631e4119b60e8024"
+    },
+    "dataset/exports/test.jsonl": {
+      "bytes": 576005,
+      "sha256": "f9e0de1512cb24b45db00f2cae709a4321842f9695dd5e7ebcb0b17eb93b7e74"
+    },
+    "dataset/exports/train.jsonl": {
+      "bytes": 10020880,
+      "sha256": "b3928b3211788bec2de6323ab6565e599663562ae5fa0ce5d410dd443a539fcf"
+    },
+    "dataset/exports/validation.jsonl": {
+      "bytes": 376129,
+      "sha256": "b1a369733b8e25dbe2df56ec303ddda20ce64507f8d6dc975e69fd8e95cf29b0"
+    },
+    "dataset/manifests/provenance.json": {
+      "bytes": 876,
+      "sha256": "5fceca2fa2031a3a248bd0a73cba6fa6174e28b274ec106cc4fec8b4a6243300"
+    },
+    "dataset/raw/revised.jsonl": {
+      "bytes": 19150079,
+      "sha256": "464b80062256283c965eb51f518515295315684911d8e3f1a7d840ea971e1887"
+    },
+    "dataset/registry/operations.json": {
+      "bytes": 23107,
+      "sha256": "d2a5a204c571c40070521f0535f351afdddf6a749d4d482df2c67b3832d5cd08"
+    },
+    "dataset/reports/local_validation.json": {
+      "bytes": 1026,
+      "sha256": "274ae4663e8e3a94eaad63f8eba48603daa6520a35f0e5bae6215edf7d3d5a3d"
+    },
+    "dataset/reports/retrieval_edits.json": {
+      "bytes": 42264,
+      "sha256": "0cbfa544fb8c4befc48f23454e01d25296d0ce6ae76bbf026ed111cde236c3f8"
+    },
+    "dataset/reports/scorer_selftest.json": {
+      "bytes": 2649,
+      "sha256": "f75d6b651c060f0531455f56e6f53f1cd7e2e8112a0291ba8012a501b0abef59"
+    },
+    "dataset/schemas/operations.schema.json": {
+      "bytes": 2815,
+      "sha256": "755b0e7875d4852af1988e275e382df872d2ad663a297258721970dfd5f71e2b"
+    },
+    "dataset/schemas/record.schema.json": {
+      "bytes": 5847,
+      "sha256": "0538e2389ebc19a2937e1e8a64f95960d7ebf83ddf1600caa9bc287f51ea91c0"
+    },
+    "dataset/training/Full.json": {
+      "bytes": 155,
+      "sha256": "d0c0930c6f95c7bc3216b0255d8ac1df7f39aebd380b1ececa2748ea18ef8268"
+    },
+    "dataset/training/Light.json": {
+      "bytes": 155,
+      "sha256": "755c5f86f6032f0744812892a3ec2dd8a3386089c38facf7a8fae9cbff3a139f"
+    },
+    "dataset/training/core.py": {
+      "bytes": 4960,
+      "sha256": "4fa079e60b5c8f800c022232ba8774389a4fbb02143311478ee6d18f90c8284e"
+    },
+    "dataset/training/evaluate.py": {
+      "bytes": 4157,
+      "sha256": "037ad6abec66d0c2b79230349778b0590489171af27e2ffb5e648d6effa434f2"
+    },
+    "dataset/training/run.py": {
+      "bytes": 8460,
+      "sha256": "4b5f0eda0fc87fe98d2a5dbca9248de3edba6535541c90b975e88a6b99a29b6e"
+    }
+  }
+}

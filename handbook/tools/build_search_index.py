@@ -24,6 +24,7 @@ PAGE_ORDER = [
     "index.html",
     "install.html",
     "desktop.html",
+    "development.html",
     "packages-containers.html",
     "recovery.html",
     "assistant.html",

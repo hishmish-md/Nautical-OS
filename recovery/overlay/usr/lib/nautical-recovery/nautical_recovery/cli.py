@@ -21,6 +21,7 @@ import sys
 from . import __version__
 from .backup import DEFAULT_EXCLUDES, execute_rsync_backup, plan_rsync_backup
 from .checklist import format_checklist_text
+from .maintenance import MaintenanceReport, run_maintenance_diagnostics
 from .models import CommandRunner, SystemStatus, default_command_runner
 from .restore import execute_restore, list_backup_entries, plan_restore
 from .snapper import (
@@ -74,6 +75,70 @@ def format_status_text(status: SystemStatus) -> str:
     return "\n".join(lines)
 
 
+def format_maintenance_text(report: MaintenanceReport) -> str:
+    """Format a read-only MaintenanceReport for terminal output."""
+    lines = [
+        f"Nautical Recovery v{__version__} — System Maintenance (Read-Only)",
+        "=" * 72,
+        f"Policy: {report.sync_policy_note}",
+        "",
+        f"[Pacman History]  [{report.pacman_history.status.upper()}] {report.pacman_history.reason}",
+    ]
+    if report.pacman_history.recent_commands:
+        for cmd in report.pacman_history.recent_commands[:3]:
+            lines.append(f"    {cmd}")
+
+    lines.extend(
+        [
+            "",
+            f"[Pacman Lock]     [{report.pacman_lock.status.upper()}] {report.pacman_lock.reason}",
+            "",
+            f"[Kernels & /boot] [{report.kernels.status.upper()}] {report.kernels.reason}",
+            f"    Running: {report.kernels.running_release}"
+            + (" (LTS)" if report.kernels.running_is_lts else " (mainline)"),
+            f"    Mounts : /boot={report.kernels.boot_mount_fstype or 'not mounted'}, "
+            f"ESP={report.kernels.esp_mount_fstype or 'not mounted'}",
+        ]
+    )
+    for m in report.kernels.matches:
+        lines.append(f"    - {m.pkgbase:<10} [{m.status.upper():10}] {m.reason}")
+
+    lines.append("")
+    lines.append("[Disk Headroom]")
+    for d in report.disk_headroom:
+        lines.append(f"    - {d.mountpoint:<8} [{d.status.upper():10}] {d.reason}")
+
+    lines.extend(
+        [
+            "",
+            f"[Root Snapper]    [{report.snapper.status.upper()}] {report.snapper.reason}",
+            "",
+            f"[/etc Pacnew]     [{report.pacnew.status.upper()}] {report.pacnew.reason}",
+        ]
+    )
+    for p in report.pacnew.pacnew_files[:10]:
+        lines.append(f"    pacnew : {p}")
+    for p in report.pacnew.pacsave_files[:10]:
+        lines.append(f"    pacsave: {p}")
+
+    lines.append("")
+    lines.append("[Bootable Recovery Checklist]")
+    for chk in report.recovery_checks:
+        lines.append(f"    [{chk.status.upper():10}] {chk.label}: {chk.reason}")
+
+    lines.append("")
+    lines.append("[Review-Only Full Arch Update Recipe (No Partial Refresh)]")
+    for step in report.update_recipe:
+        lines.append(f"  {step.step_number}. {step.title}")
+        lines.append(f"     {step.guidance}")
+        for cmd in step.commands:
+            lines.append(f"     $ {cmd}")
+
+    lines.append("")
+    lines.append("Read-only check complete. No packages, boot files, or locks were modified.")
+    return "\n".join(lines)
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Construct the CLI argument parser."""
     parser = argparse.ArgumentParser(
@@ -90,6 +155,13 @@ def build_parser() -> argparse.ArgumentParser:
     # status
     p_status = sub.add_parser("status", help="Inspect Btrfs, ESP, Snapper, and GRUB/LTS readiness.")
     p_status.add_argument("--json", action="store_true", help="Output status as JSON.")
+
+    # maintenance
+    p_maint = sub.add_parser(
+        "maintenance",
+        help="Read-only system maintenance diagnostics, /boot SHA256 check, and full update recipe.",
+    )
+    p_maint.add_argument("--json", action="store_true", help="Output maintenance report as JSON.")
 
     # snapshots
     p_snap = sub.add_parser("snapshots", help="Inspect or create Snapper root snapshots.")
@@ -231,6 +303,14 @@ def run_cli(
             print(json.dumps(asdict(status), indent=2), file=out)
         else:
             print(format_status_text(status), file=out)
+        return 0
+
+    if args.command == "maintenance":
+        report = run_maintenance_diagnostics(runner=runner)
+        if args.json:
+            print(json.dumps(asdict(report), indent=2), file=out)
+        else:
+            print(format_maintenance_text(report), file=out)
         return 0
 
     if args.command == "checklist":

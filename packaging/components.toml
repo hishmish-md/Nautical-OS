@@ -27,7 +27,7 @@ depends = ["glibc", "gcc-libs", "systemd", "man-db", "procps-ng", "pciutils", "p
 [runtime]
 name = "nautical-model"
 description = "Loopback inference and local model manager"
-depends = ["glibc", "gcc-libs", "systemd", "llama-cpp"]
+depends = ["glibc", "gcc-libs", "systemd", "llama-cpp", "python", "gnupg", "squashfs-tools"]
 
 [app]
 name = "nautical-ui"
@@ -43,6 +43,11 @@ depends = ["whisper-cpp"]
 name = "nautical-workbench"
 description = "Development tools, local project templates and optional AUR recipe review"
 depends = ["glibc", "gcc-libs", "curl"]
+
+[host]
+name = "nautical-host"
+description = "Local service and container status for development and hosting"
+depends = ["glibc", "gcc-libs", "systemd", "gtk4", "adwaita-icon-theme"]
 
 [recovery]
 name = "nautical-recovery"

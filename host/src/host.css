@@ -1,0 +1,76 @@
+window.host {
+    background: @base;
+    color: @ink;
+    border-color: @edge;
+    box-shadow: 0 0 0 1px @edge;
+    font-family: "Inter", "Adwaita Sans", "Cantarell", sans-serif;
+    font-size: 14px;
+}
+.host headerbar {
+    background: @surface;
+    border-bottom: 1px solid @edge;
+    min-height: 49px;
+    padding: 0 9px;
+    box-shadow: none;
+    color: @ink;
+}
+.host button {
+    min-height: 19px;
+    padding: 8px 12px;
+    background: @surface;
+    color: @ink;
+    font-weight: 550;
+    border: 1px solid @edge;
+    border-radius: 10px;
+    box-shadow: none;
+    text-shadow: none;
+}
+.host button:hover {background: @over; border-color: @strong;}
+.host button:disabled {opacity: 0.58;}
+.host button:focus-visible {outline: 2px solid @accent; outline-offset: 2px;}
+.host headerbar windowcontrols button {padding:0; background:none; border:none;}
+.host headerbar windowcontrols button:hover {background: @over;}
+.host button.flat {background: transparent; border-color: transparent; color: @muted;}
+.host button.flat:hover {background: @over; color: @ink;}
+.host button.primary {background: @accent; color: @onaccent; border-color: @accent;}
+.host button.primary:hover {background: @focus; border-color: @focus;}
+.host .tabs {padding: 7px 20px; background: @surface; border-bottom: 1px solid @edge;}
+.host button.tab {border-color: transparent; background: transparent; color: @muted; font-size: 14px; padding: 7px 9px;}
+.host button.tab:hover {color: @ink; background: @over;}
+.host button.tab.current {background: @selection; color: @accent; font-weight: 660;}
+.host .hero-title {font-size: 29px; color:white; letter-spacing:-0.8px; font-weight: 720;}
+.host .hero-subtitle {font-size: 14px; color:#e0ecff; font-weight:460;}
+.host .title {font-size: 25px; font-weight: 710; letter-spacing: -0.6px;}
+.host .heading {font-size: 16px; font-weight: 640;}
+.host .strong {font-weight: 610;}
+.host .muted {font-size: 13px; color:@muted; font-weight: 440;}
+.host .metric {font-size: 25px; font-weight: 660; letter-spacing: -0.6px;}
+.host .metric-unavailable {font-size: 17px; font-weight:600; color:@muted;}
+.host .tile, .host button.shortcut {
+    background:@surface;
+    border: 1px solid @edge;
+    padding: 17px;
+    border-radius:15px;
+    box-shadow: 0 2px 6px rgba(28,49,90,0.025);
+}
+.host button.shortcut {padding: 14px 16px; font-weight: 460;}
+.host button.shortcut:hover {background:@over; border-color:@strong;}
+.host .mark {background:@selection; color:@accent; border-radius:11px; padding:10px;}
+.host .glyph {color:@accent;}
+.host .link-arrow {color:@muted;}
+.host .pill {background: @over; color:@muted; border-radius: 9px; padding:5px 10px; font-size:12px; font-weight:610;}
+.host .pill.ok {background:@softgreen; color:@green;}
+.host .pill.alert {background:@softwarn; color:@warning;}
+.host .pill.note {background:@selection; color:@accent;}
+.host .stripe {background:@over; border-radius:11px; padding:12px 14px;}
+.host .row {padding:7px 0;}
+.host .tools .row {padding:4px 0;}
+.host .row + .row {border-top: 1px solid @edge;}
+.host .status {font-size: 13px; color:@muted;}
+.host .message {color: @warning; padding: 8px 12px; background:@softwarn; border-bottom: 1px solid @edge;}
+.host .mono {font-family:"JetBrains Mono","DejaVu Sans Mono",monospace; font-size:12px; color:@muted;}
+.host progressbar trough {border:none; background:@selection; min-height:6px; border-radius:6px;}
+.host progressbar progress {margin:0; min-width:0; border:none; background:@accent; min-height:6px; border-radius:6px;}
+.host progressbar.high progress {background:@warning;}
+.host expander title {color:@muted; font-size:13px; font-weight:560; padding: 5px 0;}
+.host expander:focus-visible {outline-color:@accent;}

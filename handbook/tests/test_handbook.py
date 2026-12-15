@@ -87,6 +87,7 @@ class TestHandbookStructureAndLinks(unittest.TestCase):
             "index.html",
             "install.html",
             "desktop.html",
+            "development.html",
             "packages-containers.html",
             "recovery.html",
             "assistant.html",
@@ -162,19 +163,20 @@ class TestHandbookStructureAndLinks(unittest.TestCase):
                     f"Remote URL or network call detected in {asset.name}",
                 )
 
-    def test_no_destructive_disk_commands_in_handbook(self) -> None:
+    def test_no_destructive_disk_or_broad_sudo_shell_commands(self) -> None:
         forbidden = [
             re.compile(r"\bdd\s+if="),
             re.compile(r"\bwipefs\s+-a"),
             re.compile(r"\bsgdisk\s+--zap-all"),
             re.compile(r"\bmkfs\."),
+            re.compile(r"\bsudo\s+(-i|su\b|bash\b|sh\b)"),
         ]
         for name, doc in self.parsed.items():
             body = " ".join(doc.text_chunks)
             for pat in forbidden:
                 self.assertIsNone(
                     pat.search(body),
-                    f"Destructive disk command pattern {pat.pattern!r} found in {name}",
+                    f"Forbidden command pattern {pat.pattern!r} found in {name}",
                 )
 
 
@@ -230,19 +232,30 @@ class TestSearchIndex(unittest.TestCase):
 
         corpus = " ".join(all_text).lower()
         for required_term in (
+            "first-day checklist",
             "uefi",
+            "bootx64.efi",
+            "--no-nvram",
             "luks2",
             "snapper",
             "rsync",
+            "nautical-recovery-check",
             "pacman -syu",
             "makepkg",
             "docker",
+            "podman compose",
+            "nautical-workbench",
             "linux-lts",
             "nvidia-open",
             "openbox",
             "hyprland",
             "waybar",
+            "nautical-settings",
             "nautical-model",
+            "nautical-media",
+            "llama-server",
+            "nautical prompt init",
+            "nautical diagnose",
             "whisper-cli",
             "nautical-recovery",
             "nautical-theme",
@@ -253,7 +266,7 @@ class TestSearchIndex(unittest.TestCase):
 class TestSvgsAndLauncher(unittest.TestCase):
     def test_all_svgs_are_valid_accessible_xml(self) -> None:
         svgs = list((SITE_DIR / "assets").rglob("*.svg"))
-        self.assertGreaterEqual(len(svgs), 5)
+        self.assertGreaterEqual(len(svgs), 6)
         for svg_path in svgs:
             with self.subTest(svg=svg_path.name):
                 tree = ET.parse(svg_path)

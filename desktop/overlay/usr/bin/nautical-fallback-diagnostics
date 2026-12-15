@@ -42,7 +42,7 @@ print_report() {
     printf '\n'
 
     printf '[External Nautical Binaries]\n'
-    for ext in /usr/bin/nautical-ui /usr/bin/nautical-install; do
+    for ext in /usr/bin/nautical-ui /usr/bin/nautical-recovery /usr/bin/nautical-handbook; do
         if [ -x "$ext" ]; then
             printf '  [PRESENT] %s\n' "$ext"
         else

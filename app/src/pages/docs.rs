@@ -33,47 +33,92 @@ pub(super) fn build(ui: &Rc<Ui>) -> gtk::ScrolledWindow {
         let output = status.clone();
         let results = results.downgrade();
         let refresh = sources.downgrade();
-        ui.click(b,move|u|{
-            let (Some(c),Some(q),Some(target))=(c.upgrade(),q.upgrade(),results.upgrade())else{return;};
-            let search=q.text().trim().to_string();
-            if !all && search.is_empty(){u.toast("Enter a search term.");return;}
-            let job=if all{Job::docs_sources()}else{Job::docs_search(&search)};
-            let weak=Rc::downgrade(u);let status=output.clone();let refresh=refresh.clone();clear(&target);
-            wait(&c,&output,"Checking the local index…",job,move|reply:Reply|{
-                if !reply.ok{return;}
-                let Some(u)=weak.upgrade()else{return;};
-                if let Some(rows)=reply.data[if all{"sources"}else{"results"}].as_array(){
+        ui.click(b, move |u| {
+            let (Some(c), Some(q), Some(target)) = (c.upgrade(), q.upgrade(), results.upgrade()) else {
+                return;
+            };
+            let search = q.text().trim().to_string();
+            if !all && search.is_empty() {
+                u.toast("Enter a search term.");
+                return;
+            }
+            let job = if all { Job::docs_sources() } else { Job::docs_search(&search) };
+            let weak = Rc::downgrade(u);
+            let status = output.clone();
+            let refresh = refresh.clone();
+            clear(&target);
+            wait(&c, &output, "Checking the local index…", job, move |reply: Reply| {
+                if !reply.ok {
+                    return;
+                }
+                let Some(u) = weak.upgrade() else {
+                    return;
+                };
+                if let Some(rows) = reply.data[if all { "sources" } else { "results" }].as_array() {
                     status.set_visible(rows.is_empty());
-                    if rows.is_empty(){status.set_text(if all{"No local references have been indexed."}else{"No matches. Add a document or index the installed tool below."});}
-                    for item in rows{
-                        let panel=card();
-                        let name=if all{format!("{} {}",value(item,"tool"),value(item,"version"))}else{value(item,"title").to_string()};
-                        let meta=format!("{} {}  ·  {}  ·  {}",value(item,"tool"),value(item,"version"),value(item,"license"),date(&item["imported_at"]));
-                        let line=row(10);line.append(&title(&name,&meta));
-                        let action=button(if all{"Remove source"}else{"Read section"},if all{"danger"}else{""});
-                        line.append(&action);panel.append(&line);
-                        let origin=label(value(item,"source"),"footnote");origin.set_selectable(true);panel.append(&origin);
-                        if all{
-                            let sha=label(&format!("SHA-256  {}",value(item,"sha256")),"footnote");
-                            sha.set_selectable(true);panel.append(&sha);
-                        }else{
-                            let excerpt=label(value(item,"excerpt"),"");
-                            excerpt.set_selectable(true);panel.append(&excerpt);
+                    if rows.is_empty() {
+                        status.set_text(if all {
+                            "No local references have been indexed."
+                        } else {
+                            "No matches. Add a document or index the installed tool below."
+                        });
+                    }
+                    for item in rows {
+                        let panel = card();
+                        let name = if all {
+                            format!("{} {}", value(item, "tool"), value(item, "version"))
+                        } else {
+                            value(item, "title").to_string()
+                        };
+                        let meta = format!("{} {}  ·  {}  ·  {}", value(item, "tool"), value(item, "version"), value(item, "license"), date(&item["imported_at"]));
+                        let line = row(10);
+                        line.append(&title(&name, &meta));
+                        let action = button(if all { "Remove source" } else { "Read section" }, if all { "danger" } else { "" });
+                        line.append(&action);
+                        panel.append(&line);
+                        let origin = label(value(item, "source"), "footnote");
+                        origin.set_selectable(true);
+                        panel.append(&origin);
+                        if all {
+                            let sha = label(&format!("SHA-256  {}", value(item, "sha256")), "footnote");
+                            sha.set_selectable(true);
+                            panel.append(&sha);
+                        } else {
+                            let excerpt = label(value(item, "excerpt"), "");
+                            excerpt.set_selectable(true);
+                            panel.append(&excerpt);
                         }
-                        let detail=info("");panel.append(&detail);
-                        let id=value(item,if all{"id"}else{"doc_id"}).to_owned();
-                        let controls=action.downgrade();let refresh=refresh.clone();
-                        u.click(&action,move|u|{
-                            let Some(control)=controls.upgrade()else{return;};
-                            if all{
-                                let job=Job::docs_forget(&id);
-                                let refresh=refresh.clone();let detail=detail.clone();
-                                confirm(&u.window,"Remove this reference?","All sections from this source will leave the index. The original file stays in place.","Remove",move||{
-                                    wait(&control,&detail,"Removing source…",job,move|r|{
-                                        if r.ok && let Some(b)=refresh.upgrade(){b.emit_clicked();}
-                                    });
-                                });
-                            }else{wait(&control,&detail,"Opening section…",Job::docs_read(&id),|_|{});}
+                        let detail = info("");
+                        panel.append(&detail);
+                        let id = value(item, if all { "id" } else { "doc_id" }).to_owned();
+                        let controls = action.downgrade();
+                        let refresh = refresh.clone();
+                        u.click(&action, move |u| {
+                            let Some(control) = controls.upgrade() else {
+                                return;
+                            };
+                            if all {
+                                let job = Job::docs_forget(&id);
+                                let refresh = refresh.clone();
+                                let detail = detail.clone();
+                                confirm(
+                                    &u.window,
+                                    "Remove this reference?",
+                                    "All sections from this source will leave the index. The original file stays in place.",
+                                    "Remove",
+                                    move || {
+                                        wait(&control, &detail, "Removing source…", job, move |r| {
+                                            if r.ok
+                                                && let Some(b) = refresh.upgrade()
+                                            {
+                                                b.emit_clicked();
+                                            }
+                                        });
+                                    },
+                                );
+                            } else {
+                                wait(&control, &detail, "Opening section…", Job::docs_read(&id), |_| {});
+                            }
                         });
                         target.append(&panel);
                     }

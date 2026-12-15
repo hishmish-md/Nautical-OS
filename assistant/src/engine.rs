@@ -50,13 +50,14 @@ fn has(q: &str, words: &[&str]) -> bool {
     words.iter().any(|w| q.contains(w))
 }
 fn wants_change(q: &str) -> bool {
-    has(
-        q,
-        &[
-            "change ", "upgrade", "update ", "clean up", "cleanup", "recreate", "restart",
-            "repair", "propos", "preview", "fix ",
-        ],
-    )
+    !crate::evidence::denied(q)
+        && has(
+            q,
+            &[
+                "change ", "upgrade", "update ", "clean up", "cleanup", "recreate", "restart",
+                "repair", "propos", "preview", "fix ",
+            ],
+        )
 }
 fn offered(ctx: &Guard<'_>, q: &str) -> Vec<&'static Spec> {
     let mut tools = vec![];
@@ -259,7 +260,27 @@ pub fn explain(model: &dyn Model, chat_only: bool, report: &Value) -> Result<Str
         decision.authorize(&[])?;
         decision.summary
     };
+    ensure!(
+        crate::evidence::supported(&text, true),
+        "{}",
+        crate::evidence::WITHHELD
+    );
     Ok(sanitize(&text))
+}
+
+fn withheld(readings: &[String], evidence: &[Value]) -> Reply {
+    let mut text = crate::evidence::WITHHELD.to_owned();
+    if !readings.is_empty() {
+        text = format!(
+            "Observed on this computer\n{}\n\n{text}",
+            readings.join("\n")
+        );
+    }
+    (
+        text,
+        json!({"mode":"observation","decision":"decline","preview":null,"evidence":evidence,
+        "sources":[],"withheld":"unsupported_action_claim","applied":false}),
+    )
 }
 
 impl Guard<'_> {
@@ -483,6 +504,7 @@ impl Guard<'_> {
         ];
         let mut evidence = Vec::new();
         let mut readings = Vec::new();
+        let mut observed = false;
         let mut seen = BTreeSet::new();
         for round in 0..=self.prefs.max_tools {
             let raw = match model.generate(&messages) {
@@ -497,6 +519,9 @@ impl Guard<'_> {
                 }
             };
             if self.prefs.chat_only {
+                if !crate::evidence::supported(&raw, false) {
+                    return Ok(withheld(&[], &[]));
+                }
                 let answer = sanitize(&raw);
                 ensure!(!answer.trim().is_empty(), "Empty answer after filtering");
                 return Ok((
@@ -506,6 +531,9 @@ impl Guard<'_> {
             }
             let d = Decision::parse(&raw)?;
             let Some(op) = d.authorize(&specs)? else {
+                if !crate::evidence::supported(&d.summary, observed) {
+                    return Ok(withheld(&readings, &evidence));
+                }
                 let mut answer = sanitize(&d.summary);
                 ensure!(!answer.trim().is_empty(), "Empty answer after filtering");
                 if !readings.is_empty() {
@@ -548,6 +576,12 @@ impl Guard<'_> {
                     wants_change(&lower) && explicit_target(&query, args.string("target")?),
                     "A proposal must name the exact target in your current request. No proposal was created"
                 );
+                if args.string("action_type")? == "service_restart_after_config_fix" {
+                    ensure!(
+                        crate::evidence::restart_requested(&query, args.string("target")?),
+                        "A restart preview requires an explicit restart request in the current message. No change was made"
+                    );
+                }
                 let preview = self.model_preview(args)?;
                 return Ok((
                     preview.display(),
@@ -577,6 +611,19 @@ impl Guard<'_> {
                 Ok(result) => result,
                 Err(e) => json!({"unavailable":true,"reason":limit(&sanitize(&e.to_string()),200)}),
             };
+            if op == Logs {
+                let (text, summary) = crate::evidence::journal(args.string("unit")?, &result);
+                evidence.push(json!({"operation":d.operation,"at":epoch(),"result":summary}));
+                readings.push(text);
+                return Ok((
+                    readings.join("\n\n"),
+                    json!({"mode":"observation","decision":"answer",
+                    "preview":null,"evidence":evidence,"sources":[],"applied":false}),
+                ));
+            }
+            if !matches!(op, Docs | ReadDoc | Memory) && result["unavailable"] != true {
+                observed = true;
+            }
             if let Some(reading) = readings::render(op, &result) {
                 readings.push(sanitize(&reading));
             }
@@ -591,10 +638,10 @@ impl Guard<'_> {
             }
             let budget = (3700 / self.prefs.max_tools).min(1300);
             let content = tool_content(op, &result, budget);
-            // Never preserve raw log text, memory, secrets or model arguments in the
-            // returned trace. Logs and memory only live during this request.
+            // Raw memory and model arguments never enter the returned trace.
+            // Journal results already returned through the fixed renderer.
             let trace = match op {
-                Logs | Memory => json!({"details":"private observation omitted"}),
+                Memory => json!({"details":"private observation omitted"}),
                 _ => serde_json::from_str::<Value>(&content)
                     .unwrap_or_else(|_| json!({"details":"redacted"})),
             };

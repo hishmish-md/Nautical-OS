@@ -8,9 +8,9 @@ id "$BUILD_USER" >/dev/null
 userhome=$(getent passwd "$BUILD_USER" | cut -d: -f6)
 project="$userhome/nautical"
 install -dm755 -o "$BUILD_USER" "$project"
-[[ -n ${1:-} ]] || set -- runtime assistant workbench app
+[[ -n ${1:-} ]] || set -- runtime assistant workbench app host
 for module in "$@"; do
-    case "$module" in app|assistant|runtime|workbench) ;; *) echo "Unknown module $module" >&2; exit 2 ;; esac
+    case "$module" in app|assistant|runtime|workbench|host) ;; *) echo "Unknown module $module" >&2; exit 2 ;; esac
     echo "Compiling $module"
     install -d -o "$BUILD_USER" "$project/$module"
     rsync -a --delete --chown="$BUILD_USER:$BUILD_USER" --chmod=D755,F644 \

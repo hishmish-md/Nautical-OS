@@ -15,6 +15,7 @@ import threading
 from . import APP_ID, APP_NAME, __version__
 from .backup import DEFAULT_EXCLUDES, execute_rsync_backup, plan_rsync_backup
 from .checklist import get_recovery_sections
+from .maintenance import MaintenanceReport, run_maintenance_diagnostics
 from .models import BackupPlan, RestorePlan, SnapshotInfo, SystemStatus
 from .restore import execute_restore, list_backup_entries, plan_restore
 from .snapper import (
@@ -61,10 +62,12 @@ def launch_gui(argv: Optional[list[str]] = None) -> int:
     class NauticalWindow(Gtk.ApplicationWindow):
         def __init__(self, app: Gtk.Application) -> None:
             super().__init__(application=app, title=APP_NAME)
-            self.set_default_size(1040, 740)
+            self.set_default_size(1024, 700)
+            self.set_size_request(760, 560)
             self.add_css_class("nautical-window")
 
             self._status: Optional[SystemStatus] = None
+            self._maintenance: Optional[MaintenanceReport] = None
             self._snapshots: list[SnapshotInfo] = []
             self._backup_sources: list[Path] = []
             self._backup_dest: Optional[Path] = None
@@ -98,20 +101,31 @@ def launch_gui(argv: Optional[list[str]] = None) -> int:
             switcher = Gtk.StackSwitcher()
             switcher.set_stack(self.stack)
             switcher.add_css_class("nautical-switcher")
+            self._set_accessible(
+                switcher,
+                "Navigation tabs",
+                "Switch between Overview, Maintenance, Snapshots, Backup, Restore, and Guide views",
+            )
             header.set_title_widget(switcher)
 
             refresh_btn = Gtk.Button(label="Refresh")
             refresh_btn.add_css_class("nautical-secondary")
+            self._set_accessible(
+                refresh_btn,
+                "Refresh diagnostics",
+                "Re-run read-only system, maintenance, and snapshot checks",
+            )
             refresh_btn.connect("clicked", lambda *_: self._refresh_all_async())
             header.pack_end(refresh_btn)
 
             self.set_titlebar(header)
 
             self.stack.add_titled(self._build_overview_page(), "overview", "Overview")
+            self.stack.add_titled(self._build_maintenance_page(), "maintenance", "Maintenance")
             self.stack.add_titled(self._build_snapshots_page(), "snapshots", "Snapshots")
             self.stack.add_titled(self._build_backup_page(), "backup", "Backup")
             self.stack.add_titled(self._build_restore_page(), "restore", "Restore")
-            self.stack.add_titled(self._build_guide_page(), "guide", "Recovery Guide")
+            self.stack.add_titled(self._build_guide_page(), "guide", "Guide")
 
             root_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
             self.stack.set_vexpand(True)
@@ -188,9 +202,41 @@ def launch_gui(argv: Optional[list[str]] = None) -> int:
                 listbox.remove(child)
                 child = nxt
 
-        def _wrap_scroll(self, widget: Gtk.Widget) -> Gtk.ScrolledWindow:
+        def _set_accessible(
+            self,
+            widget: Gtk.Widget,
+            label: str,
+            description: Optional[str] = None,
+        ) -> None:
+            """Attach GTK4 AT-SPI accessible label and description for screenreaders."""
+            try:
+                props = [Gtk.AccessibleProperty.LABEL]
+                vals = [label]
+                if description:
+                    props.append(Gtk.AccessibleProperty.DESCRIPTION)
+                    vals.append(description)
+                widget.update_property(props, vals)
+            except Exception:
+                pass
+
+        def _make_badge(self, text: str, status: str) -> Gtk.Label:
+            badge = Gtk.Label(label=text)
+            css_map = {
+                "ok": "badge-ok",
+                "warn": "badge-warn",
+                "fail": "badge-fail",
+                "restricted": "badge-restricted",
+            }
+            badge.add_css_class(css_map.get(status, "badge-info"))
+            self._set_accessible(badge, f"Status: {text}")
+            return badge
+
+        def _wrap_scroll(self, widget: Gtk.Widget, *, allow_hscroll: bool = False) -> Gtk.ScrolledWindow:
             sc = Gtk.ScrolledWindow()
-            sc.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
+            sc.set_policy(
+                Gtk.PolicyType.AUTOMATIC if allow_hscroll else Gtk.PolicyType.NEVER,
+                Gtk.PolicyType.AUTOMATIC,
+            )
             sc.set_child(widget)
             sc.set_vexpand(True)
             return sc
@@ -268,6 +314,191 @@ def launch_gui(argv: Optional[list[str]] = None) -> int:
             box.append(self.ov_warnings_box)
 
             return self._wrap_scroll(box)
+
+        # ---- Page 2: System Maintenance (Read-Only) ----
+
+        def _build_maintenance_page(self) -> Gtk.Widget:
+            self.maint_container = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+            self.maint_container.set_margin_top(14)
+            self.maint_container.set_margin_bottom(16)
+            self.maint_container.set_margin_start(18)
+            self.maint_container.set_margin_end(18)
+            self._set_accessible(
+                self.maint_container,
+                "System Maintenance diagnostics",
+                "Read-only Nautical Arch maintenance diagnostics and review-only full update recipe",
+            )
+            loading = Gtk.Label(label="Running read-only system maintenance diagnostics…", xalign=0)
+            loading.add_css_class("section-subtitle")
+            self.maint_container.append(loading)
+            return self._wrap_scroll(self.maint_container)
+
+        def _populate_maintenance(self, report: MaintenanceReport) -> None:
+            child = self.maint_container.get_first_child()
+            while child is not None:
+                nxt = child.get_next_sibling()
+                self.maint_container.remove(child)
+                child = nxt
+
+            # Header banner
+            hero = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+            hero.add_css_class("nautical-card-twilight")
+            ht = Gtk.Label(label="System Maintenance (Read-Only)", xalign=0)
+            ht.add_css_class("section-title")
+            hs = Gtk.Label(label=report.sync_policy_note, xalign=0, wrap=True, selectable=True)
+            hs.add_css_class("section-subtitle")
+            hero.append(ht)
+            hero.append(hs)
+            self._set_accessible(hero, "System Maintenance Policy", report.sync_policy_note)
+            self.maint_container.append(hero)
+
+            # Row 1: Pacman History + Lock & Snapper (2-column grid fits 1024px cleanly)
+            top_grid = Gtk.Grid(column_spacing=12, row_spacing=12)
+            top_grid.set_column_homogeneous(True)
+
+            def _diag_card(title: str, status: str, status_text: str, body_lines: list[str]) -> Gtk.Box:
+                card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+                card.add_css_class("nautical-card")
+                hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+                tl = Gtk.Label(label=title, xalign=0, wrap=True)
+                tl.add_css_class("metric-value")
+                tl.set_hexpand(True)
+                hdr.append(tl)
+                hdr.append(self._make_badge(status_text, status))
+                card.append(hdr)
+                for line in body_lines:
+                    lbl = Gtk.Label(label=line, xalign=0, wrap=True, selectable=True)
+                    lbl.add_css_class("section-subtitle")
+                    card.append(lbl)
+                self._set_accessible(card, f"{title}: {status_text}", " ".join(body_lines))
+                return card
+
+            # Card A: Pacman history
+            ph = report.pacman_history
+            ph_lines = [ph.reason]
+            for cmd in ph.recent_commands[:3]:
+                ph_lines.append(f"• {cmd}")
+            top_grid.attach(
+                _diag_card("Latest Intentional Update History", ph.status, ph.status.upper(), ph_lines),
+                0, 0, 1, 1,
+            )
+
+            # Card B: Pacman Lock & Root Snapper
+            lock_status = report.pacman_lock.status
+            snap_status = report.snapper.status
+            combined_st = "warn" if "warn" in (lock_status, snap_status) else (
+                "ok" if lock_status == "ok" and snap_status == "ok" else "info"
+            )
+            top_grid.attach(
+                _diag_card(
+                    "Pacman Lock & Root Snapper",
+                    combined_st,
+                    "LOCKED" if report.pacman_lock.locked else combined_st.upper(),
+                    [
+                        f"Lock: {report.pacman_lock.reason}",
+                        f"Snapper: {report.snapper.reason}",
+                    ],
+                ),
+                1, 0, 1, 1,
+            )
+
+            # Card C: Disk Headroom (/ and /boot)
+            disk_statuses = [d.status for d in report.disk_headroom]
+            disk_st = "fail" if "fail" in disk_statuses else (
+                "warn" if "warn" in disk_statuses else (
+                    "restricted" if "restricted" in disk_statuses else "ok"
+                )
+            )
+            disk_lines = [f"{d.mountpoint}: [{d.status.upper()}] {d.reason}" for d in report.disk_headroom]
+            top_grid.attach(
+                _diag_card("Disk Headroom (/ and /boot)", disk_st, disk_st.upper(), disk_lines),
+                0, 1, 1, 1,
+            )
+
+            # Card D: /etc .pacnew / .pacsave
+            pn = report.pacnew
+            pn_lines = [pn.reason]
+            for p in pn.pacnew_files[:4]:
+                pn_lines.append(f"• {p}")
+            for p in pn.pacsave_files[:4]:
+                pn_lines.append(f"• {p}")
+            top_grid.attach(
+                _diag_card("Orphan /etc .pacnew / .pacsave", pn.status, pn.status.upper(), pn_lines),
+                1, 1, 1, 1,
+            )
+
+            self.maint_container.append(top_grid)
+
+            # Kernels & /boot SHA256 verification card
+            kern = report.kernels
+            k_lines = [
+                f"Running kernel: {kern.running_release} ({'LTS' if kern.running_is_lts else 'mainline'})",
+                f"Mount state: /boot={kern.boot_mount_fstype or 'not separately mounted'}, "
+                f"ESP={kern.esp_mount_fstype or 'not detected'}",
+                kern.reason,
+            ]
+            for m in kern.matches:
+                k_lines.append(f"• {m.pkgbase}: [{m.status.upper()}] {m.reason}")
+            self.maint_container.append(
+                _diag_card(
+                    "Running & Installed Kernels (/boot SHA256 vs /usr/lib/modules)",
+                    kern.status,
+                    kern.status.upper(),
+                    k_lines,
+                )
+            )
+
+            # Bootable Recovery Checklist card
+            rec_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+            rec_card.add_css_class("nautical-card")
+            rt = Gtk.Label(label="Bootable Recovery Checklist (Read-Only)", xalign=0)
+            rt.add_css_class("metric-value")
+            rec_card.append(rt)
+            for chk in report.recovery_checks:
+                row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+                row.append(self._make_badge(chk.status.upper(), chk.status))
+                desc = Gtk.Label(label=f"{chk.label} — {chk.reason}", xalign=0, wrap=True, selectable=True)
+                desc.set_hexpand(True)
+                row.append(desc)
+                self._set_accessible(row, chk.label, f"{chk.status}: {chk.reason}")
+                rec_card.append(row)
+            self.maint_container.append(rec_card)
+
+            # Review-Only Full Arch Update Recipe card
+            recipe_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+            recipe_card.add_css_class("nautical-card")
+            r_title = Gtk.Label(label="Review-Only Recipe: Full Arch Update (No Partial Refresh)", xalign=0, wrap=True)
+            r_title.add_css_class("section-title")
+            r_sub = Gtk.Label(
+                label="Manual reference only — Nautical never runs pacman, elevates, modifies /boot, or schedules updates from this page.",
+                xalign=0,
+                wrap=True,
+            )
+            r_sub.add_css_class("section-subtitle")
+            recipe_card.append(r_title)
+            recipe_card.append(r_sub)
+
+            for step in report.update_recipe:
+                s_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
+                s_hdr = Gtk.Label(label=f"{step.step_number}. {step.title}", xalign=0, wrap=True)
+                s_hdr.add_css_class("metric-value")
+                s_txt = Gtk.Label(label=step.guidance, xalign=0, wrap=True, selectable=True)
+                s_txt.add_css_class("section-subtitle")
+                s_box.append(s_hdr)
+                s_box.append(s_txt)
+                if step.commands:
+                    cmd_lbl = Gtk.Label(
+                        label="\n".join(f"$ {c}" for c in step.commands),
+                        xalign=0,
+                        wrap=True,
+                        selectable=True,
+                    )
+                    cmd_lbl.add_css_class("mono-box")
+                    s_box.append(cmd_lbl)
+                self._set_accessible(s_box, f"Step {step.step_number}: {step.title}", step.guidance)
+                recipe_card.append(s_box)
+
+            self.maint_container.append(recipe_card)
 
         # ---- Page 2: Snapshots ----
 
@@ -611,21 +842,24 @@ def launch_gui(argv: Optional[list[str]] = None) -> int:
 
             def _job():
                 st = probe_system()
+                maint = run_maintenance_diagnostics()
                 snaps, snap_err = list_snapshots(config="root")
-                return st, snaps, snap_err
+                return st, maint, snaps, snap_err
 
             def _done(result, exc) -> None:
                 if exc is not None:
                     self._set_status_bar(f"Probe error: {exc}")
                     return
-                st, snaps, snap_err = result
+                st, maint, snaps, snap_err = result
                 self._status = st
+                self._maintenance = maint
                 self._snapshots = snaps
                 self._update_overview(st)
+                self._populate_maintenance(maint)
                 self._update_snapshots_ui(st, snaps, snap_err)
                 self._populate_guide(st)
                 self._set_status_bar(
-                    "Read-only probe complete. No files were modified."
+                    "Read-only diagnostics complete. No packages, boot files, or locks were modified."
                 )
 
             self._run_bg(_job, _done)

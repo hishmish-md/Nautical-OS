@@ -11,7 +11,7 @@ use std::rc::Rc;
 pub(super) fn build(ui: &Rc<Ui>) -> gtk::ScrolledWindow {
     let (scroll, body) = page(
         "Memory",
-        "Control the facts your assistant can use. Keep sensitive information out of notes.",
+        "Review saved facts by scope. Never save passwords, API tokens, private keys or sensitive logs.",
     );
     let tabs = gtk::Stack::builder()
         .hhomogeneous(false)
@@ -162,13 +162,27 @@ fn notes(ui: &Rc<Ui>, project: Scope) -> (gtk::Box, gtk::Button) {
         let parent = summary.downgrade();
         let output = status.clone();
         let reload = refresh.downgrade();
-        ui.click(&snapshot,move|u|{
-            let parent=parent.clone();let output=output.clone();let reload=reload.clone();
-            confirm(&u.window,"Save a system snapshot?","Record current hardware and package information for seven days. This refreshes the previous unedited snapshot.","Save snapshot",move||{
-                if let Some(c)=parent.upgrade(){
-                    wait(&c,&output,"Taking a local snapshot…",Job::snapshot(),move|r|if r.ok&&let Some(b)=reload.upgrade(){b.emit_clicked();});
-                }
-            });
+        ui.click(&snapshot, move |u| {
+            let parent = parent.clone();
+            let output = output.clone();
+            let reload = reload.clone();
+            confirm(
+                &u.window,
+                "Save a system snapshot?",
+                "Record current hardware and package information for seven days. This refreshes the previous unedited snapshot.",
+                "Save snapshot",
+                move || {
+                    if let Some(c) = parent.upgrade() {
+                        wait(&c, &output, "Taking a local snapshot…", Job::snapshot(), move |r| {
+                            if r.ok
+                                && let Some(b) = reload.upgrade()
+                            {
+                                b.emit_clicked();
+                            }
+                        });
+                    }
+                },
+            );
         });
         controls.append(&snapshot);
     }

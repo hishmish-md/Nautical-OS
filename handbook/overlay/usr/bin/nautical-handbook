@@ -17,8 +17,9 @@ Open the offline Nautical OS User Handbook in your default browser via xdg-open.
 
 Options:
   --hotkeys         Open the printable one-page hotkey reference
-  --page <name>     Open a specific chapter (install, desktop, packages-containers,
-                    recovery, assistant, troubleshooting, hotkeys, index)
+  --page <name>     Open a specific chapter (install, desktop, development,
+                    packages-containers, recovery, assistant, troubleshooting,
+                    hotkeys, index)
   --section <id>    Jump to a section anchor on the selected page
   --print-path      Print the resolved local file path and exit
   -h, --help        Show this help message

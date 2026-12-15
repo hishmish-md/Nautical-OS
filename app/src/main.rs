@@ -1,6 +1,7 @@
 //! Nautical's local desktop. All backend work uses structured, non-shell operations.
 mod bridge;
 mod chat;
+mod model_status;
 mod pages;
 mod state;
 mod visual;
@@ -109,7 +110,7 @@ struct Ui {
     theme: gtk::Button,
     banner: gtk::Label,
     chat: chat::Chat,
-    theme_watch: RefCell<Option<gio::FileMonitor>>,
+    watches: RefCell<Vec<gio::FileMonitor>>,
 }
 
 impl Ui {
@@ -236,6 +237,7 @@ impl Ui {
         layered.set_child(Some(&stack));
         let banner = label("", "notice");
         banner.set_visible(false);
+        banner.set_can_target(false);
         banner.set_halign(Align::Center);
         banner.set_valign(Align::End);
         banner.set_max_width_chars(if compact { 34 } else { 68 });
@@ -259,10 +261,11 @@ impl Ui {
             theme,
             banner,
             chat,
-            theme_watch: RefCell::new(None),
+            watches: RefCell::new(Vec::new()),
         });
         ui.apply_theme();
         ui.follow_theme();
+        ui.follow_preferences();
         ui.chat.connect(&ui);
         ui.click(&ui.theme, Self::toggle_theme);
         ui.click(&history, Self::show_history);
@@ -614,7 +617,43 @@ impl Ui {
                 u.refresh_appearance();
             }
         });
-        self.theme_watch.replace(Some(watch));
+        self.watches.borrow_mut().push(watch);
+    }
+
+    // Each open conversation stays in its own project. Compact windows also
+    // honor changes to voice consent, retention and style from the main app.
+    fn follow_preferences(self: &Rc<Self>) {
+        if self.mode == Mode::Main {
+            return;
+        }
+        let file = gio::File::for_path(&self.paths.ui);
+        let Ok(watch) = file.monitor_file(gio::FileMonitorFlags::NONE, None::<&gio::Cancellable>)
+        else {
+            return;
+        };
+        let weak = Rc::downgrade(self);
+        watch.connect_changed(move |_, _, _, _| {
+            let Some(ui) = weak.upgrade() else {
+                return;
+            };
+            let Ok(mut next) = ui.paths.settings() else {
+                return;
+            };
+            next.project = ui.project();
+            if !next.wake_enabled
+                && ui
+                    .chat
+                    .recording
+                    .borrow()
+                    .as_ref()
+                    .is_some_and(|(mode, _)| *mode == "wake")
+            {
+                ui.chat.stop_recording(true);
+            }
+            ui.settings.replace(next);
+            ui.refresh_appearance();
+        });
+        self.watches.borrow_mut().push(watch);
     }
 }
 

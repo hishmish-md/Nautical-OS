@@ -1,14 +1,17 @@
 #!/usr/bin/env sh
 # Nautical OS — Resilient terminal launcher (works in both Wayland and low-GPU X11 VMs)
+# Respects the active Nautical Light / Twilight theme for both Kitty and xterm.
 
 set -eu
+
+XDG_CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
 
 if [ -n "${WAYLAND_DISPLAY:-}" ] && command -v kitty >/dev/null 2>&1; then
     exec kitty "$@"
 fi
 
 # Under X11 / low-GPU VMs, allow software GL for Kitty if hardware GL is unavailable,
-# and fall back cleanly to xterm if Kitty cannot initialize.
+# and fall back cleanly to themed xterm if Kitty cannot initialize.
 if command -v kitty >/dev/null 2>&1; then
     if LIBGL_ALWAYS_SOFTWARE=1 kitty "$@" 2>/dev/null; then
         exit 0
@@ -16,7 +19,29 @@ if command -v kitty >/dev/null 2>&1; then
 fi
 
 if command -v xterm >/dev/null 2>&1; then
-    exec xterm -fa "JetBrainsMono Nerd Font" -fs 11 -bg "#F7FAFE" -fg "#0F172A" "$@"
+    XTERM_BG="#F7FAFE"
+    XTERM_FG="#0F172A"
+    XTERM_CR="#2563EB"
+    XTERM_FONT="JetBrainsMono Nerd Font"
+    XTERM_FONT_SIZE="11"
+
+    XTERM_THEME="$XDG_CONFIG_HOME/nautical/generated/xterm-theme.sh"
+    if [ -f "$XTERM_THEME" ]; then
+        # shellcheck disable=SC1090
+        . "$XTERM_THEME"
+    elif [ "$(nautical-theme status 2>/dev/null || echo light)" = "twilight" ]; then
+        XTERM_BG="#091426"
+        XTERM_FG="#E6F1FC"
+        XTERM_CR="#38BDF8"
+    fi
+
+    exec xterm \
+        -fa "$XTERM_FONT" \
+        -fs "$XTERM_FONT_SIZE" \
+        -bg "$XTERM_BG" \
+        -fg "$XTERM_FG" \
+        -cr "$XTERM_CR" \
+        "$@"
 fi
 
 printf 'nautical-fallback-terminal: no terminal emulator found.\n' >&2

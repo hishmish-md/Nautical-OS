@@ -31,6 +31,32 @@ class SnapperTests(unittest.TestCase):
         self.assertEqual(snaps[2].pre_number, 12)
         self.assertEqual(snaps[2].description, "pacman -Syu")
 
+    def test_parse_arch_type_first_csv_and_permission_degradation(self) -> None:
+        arch_csv = (
+            "type,number,pre-number,date,user,used-space,cleanup,description,userdata\n"
+            "single,0,,,root,,,current,\n"
+            'single,7*,,,root,128.00 KiB,number,"before update, mesa",\n'
+        )
+        snaps = parse_snapper_csv(arch_csv, config="root")
+        self.assertEqual(len(snaps), 2)
+        self.assertEqual(snaps[1].number, 7)
+        self.assertEqual(snaps[1].description, "before update, mesa")
+
+        snaps_perm, err_perm = list_snapshots(
+            runner=lambda argv: CommandResult(tuple(argv), 1, "", "No permissions."),
+            which=lambda name: "/usr/bin/snapper" if name == "snapper" else None,
+        )
+        self.assertEqual(snaps_perm, [])
+        self.assertIsNotNone(err_perm)
+        self.assertIn("Permission denied", err_perm)
+
+        snaps_empty, err_empty = list_snapshots(
+            runner=lambda argv: CommandResult(tuple(argv), 0, "", ""),
+            which=lambda name: "/usr/bin/snapper" if name == "snapper" else None,
+        )
+        self.assertEqual(snaps_empty, [])
+        self.assertIsNone(err_empty)
+
     def test_parse_snapper_table_fallback(self) -> None:
         table = (
             " # | Type   | Pre # | Date                     | User | Cleanup | Description | Userdata\n"

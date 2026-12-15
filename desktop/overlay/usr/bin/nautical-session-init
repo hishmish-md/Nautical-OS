@@ -15,14 +15,12 @@ if command -v nautical-theme >/dev/null 2>&1; then
     nautical-theme apply --no-reload || true
 fi
 
-# 2. Start hyprpaper after wallpaper PNG & generated config are ready (Hyprland only)
-if [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ] && command -v hyprpaper >/dev/null 2>&1; then
-    if ! pidof hyprpaper >/dev/null 2>&1; then
-        HYPRPAPER_CFG="$XDG_CONFIG_HOME/nautical/generated/hyprpaper.conf"
-        if [ -f "$HYPRPAPER_CFG" ]; then
-            hyprpaper -c "$HYPRPAPER_CFG" >/dev/null 2>&1 &
-        else
-            hyprpaper >/dev/null 2>&1 &
-        fi
+# 2. Manage only this user's wallpaper process. The environment import must
+# finish before the first start, even on a slow first login.
+if [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ] && [ -n "${WAYLAND_DISPLAY:-}" ]; then
+    if systemctl --user import-environment WAYLAND_DISPLAY HYPRLAND_INSTANCE_SIGNATURE &&
+        systemctl --user restart nautical-wallpaper.service; then
+        exit 0
     fi
+    exec /usr/bin/nautical-wallpaper
 fi

@@ -31,6 +31,20 @@ The main application ID is `org.nautical.Assistant`. Hyprland places the sidebar
 - Under **Models**, start Light, Full or a previously imported custom model. Stop inference to free resources. For a plain chat model, enable **Chat only** under **Settings → Assistant**. Import a model folder or GGUF file, name it and optionally make it the default custom model. Launch options include the inference provider, context length and GPU memory fraction. **Check launch** validates without starting a service.
 - Approvals require a structured executable proposal, a valid unexpired identifier and a separate on-screen confirmation. The assistant validates the approval again. An answer, transcript or stored conversation cannot act as an approval.
 
+## Local model setup
+
+Starting a model is always an explicit action. The setup guide reads the installer choice from /etc/nautical/model-profile. The Models page separately checks registered files and the health of the local service.
+
+| Installation | First steps |
+| --- | --- |
+| Light | Review the smaller model, choose **Check launch** and then **Start model** when needed. |
+| Full | Check the larger model's origin. If the manifest identifies stock Qwen, use **Settings → Assistant → Chat only** for general conversation. |
+| No bundled model | Use the offline tools or import a trusted GGUF with **GGUF file → Import**. Select the imported entry and choose **Start model** for CPU inference. |
+
+Hugging Face model folders need the optional vLLM runtime from the Nautical USB. A GGUF file can use llama-server on the CPU. The installer leaves unselected profiles off the disk. Missing or invalid payloads cannot be selected from the launch list.
+
+Use **Settings → Assistant** to edit the master prompt, **Settings → Privacy** to control memory and history, and **Permissions** to inspect allowed operations and project activity. Open **Memory** in the main navigation to inspect or remove saved facts.
+
 ## Offline voice
 
 Press and hold **Ctrl+Space** for up to 30 seconds, then release to transcribe. Click the microphone for eight seconds or click again to finish early. **Escape** discards a recording. The transcript is always an editable draft. Send it manually. The speaker button reads up to 2,500 characters of a reply through eSpeak NG.

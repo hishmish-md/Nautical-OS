@@ -1,0 +1,665 @@
+{
+  "registry_version": "1.0.0",
+  "operating_system": "Nautical",
+  "operations": [
+    {
+      "name": "system.information",
+      "category": "system",
+      "allowed_decisions": ["inspect"],
+      "permission_scope": "read:system",
+      "risk_level": "low",
+      "requires_confirmation": false,
+      "description": "Return OS release, kernel version, architecture, and host runtime metadata.",
+      "arguments_schema": {
+        "type": "object",
+        "properties": {
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": ["os", "kernel", "arch", "boot_mode", "inference_runtime"]
+            },
+            "uniqueItems": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "expected_return_schema": {
+        "type": "object",
+        "properties": {
+          "os": { "type": "string" },
+          "kernel": { "type": "string" },
+          "arch": { "type": "string" },
+          "boot_mode": { "type": "string" },
+          "inference_runtime": { "type": "string" }
+        }
+      },
+      "failure_conditions": [
+        { "code": "PERMISSION_DENIED", "description": "Caller lacks read:system scope." },
+        { "code": "UNAVAILABLE", "description": "System metadata service unreachable." }
+      ]
+    },
+    {
+      "name": "system.resources",
+      "category": "system",
+      "allowed_decisions": ["inspect"],
+      "permission_scope": "read:system",
+      "risk_level": "low",
+      "requires_confirmation": false,
+      "description": "Return current CPU load, RAM, swap, and optional VRAM utilization.",
+      "arguments_schema": {
+        "type": "object",
+        "properties": {
+          "include_vram": { "type": "boolean" }
+        },
+        "additionalProperties": false
+      },
+      "expected_return_schema": {
+        "type": "object",
+        "properties": {
+          "cpu_load_1m": { "type": "number" },
+          "ram_used_mib": { "type": "integer" },
+          "ram_total_mib": { "type": "integer" },
+          "swap_used_mib": { "type": "integer" },
+          "vram_used_mib": { "type": ["integer", "null"] }
+        }
+      },
+      "failure_conditions": [
+        { "code": "PERMISSION_DENIED", "description": "Caller lacks read:system scope." },
+        { "code": "TIMEOUT", "description": "Resource sampler timed out." }
+      ]
+    },
+    {
+      "name": "packages.query",
+      "category": "packages",
+      "allowed_decisions": ["inspect"],
+      "permission_scope": "read:packages",
+      "risk_level": "low",
+      "requires_confirmation": false,
+      "description": "Query installed version, repository provenance, and pending sync metadata for a package.",
+      "arguments_schema": {
+        "type": "object",
+        "required": ["package_name"],
+        "properties": {
+          "package_name": {
+            "type": "string",
+            "pattern": "^[a-z0-9@._+-]{1,64}$"
+          },
+          "include_sync_diff": { "type": "boolean" }
+        },
+        "additionalProperties": false
+      },
+      "expected_return_schema": {
+        "type": "object",
+        "properties": {
+          "package_name": { "type": "string" },
+          "installed": { "type": "boolean" },
+          "version": { "type": ["string", "null"] },
+          "source": { "type": ["string", "null"] },
+          "sync_pending": { "type": "boolean" }
+        }
+      },
+      "failure_conditions": [
+        { "code": "PERMISSION_DENIED", "description": "Caller lacks read:packages scope." },
+        { "code": "NOT_FOUND", "description": "Package not found in local or sync database." },
+        { "code": "DB_LOCKED", "description": "Pacman database is currently locked." }
+      ]
+    },
+    {
+      "name": "packages.ownership",
+      "category": "packages",
+      "allowed_decisions": ["inspect"],
+      "permission_scope": "read:packages",
+      "risk_level": "low",
+      "requires_confirmation": false,
+      "description": "Identify which installed package owns a given filesystem path.",
+      "arguments_schema": {
+        "type": "object",
+        "required": ["file_path"],
+        "properties": {
+          "file_path": {
+            "type": "string",
+            "pattern": "^/[A-Za-z0-9._/@+-]+$"
+          }
+        },
+        "additionalProperties": false
+      },
+      "expected_return_schema": {
+        "type": "object",
+        "properties": {
+          "file_path": { "type": "string" },
+          "owner_package": { "type": ["string", "null"] },
+          "version": { "type": ["string", "null"] }
+        }
+      },
+      "failure_conditions": [
+        { "code": "PERMISSION_DENIED", "description": "Caller lacks read:packages scope." },
+        { "code": "NOT_FOUND", "description": "Path is not owned by any installed package." }
+      ]
+    },
+    {
+      "name": "packages.integrity",
+      "category": "packages",
+      "allowed_decisions": ["inspect", "verify"],
+      "permission_scope": "read:packages",
+      "risk_level": "low",
+      "requires_confirmation": false,
+      "description": "Verify package file checksums, permissions, and missing files against local pacman mtree.",
+      "arguments_schema": {
+        "type": "object",
+        "required": ["package_name"],
+        "properties": {
+          "package_name": {
+            "type": "string",
+            "pattern": "^[a-z0-9@._+-]{1,64}$"
+          }
+        },
+        "additionalProperties": false
+      },
+      "expected_return_schema": {
+        "type": "object",
+        "properties": {
+          "package_name": { "type": "string" },
+          "status": { "type": "string" },
+          "modified": { "type": "array", "items": { "type": "string" } },
+          "missing": { "type": "array", "items": { "type": "string" } }
+        }
+      },
+      "failure_conditions": [
+        { "code": "PERMISSION_DENIED", "description": "Caller lacks read:packages scope." },
+        { "code": "NOT_FOUND", "description": "Package is not installed." }
+      ]
+    },
+    {
+      "name": "services.status",
+      "category": "services",
+      "allowed_decisions": ["inspect", "verify"],
+      "permission_scope": "read:services",
+      "risk_level": "low",
+      "requires_confirmation": false,
+      "description": "Inspect the systemd state, sub-state, exit code, and restart count of a unit.",
+      "arguments_schema": {
+        "type": "object",
+        "required": ["unit"],
+        "properties": {
+          "unit": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9@._:-]{1,128}$"
+          },
+          "scope": {
+            "type": "string",
+            "enum": ["system", "user"]
+          }
+        },
+        "additionalProperties": false
+      },
+      "expected_return_schema": {
+        "type": "object",
+        "properties": {
+          "unit": { "type": "string" },
+          "active_state": { "type": "string" },
+          "sub_state": { "type": "string" },
+          "result": { "type": "string" },
+          "exit_code": { "type": ["integer", "null"] }
+        }
+      },
+      "failure_conditions": [
+        { "code": "PERMISSION_DENIED", "description": "Caller lacks read:services scope." },
+        { "code": "NOT_FOUND", "description": "Systemd unit does not exist." }
+      ]
+    },
+    {
+      "name": "services.failed",
+      "category": "services",
+      "allowed_decisions": ["inspect"],
+      "permission_scope": "read:services",
+      "risk_level": "low",
+      "requires_confirmation": false,
+      "description": "List currently failed systemd units in system or user scope.",
+      "arguments_schema": {
+        "type": "object",
+        "properties": {
+          "scope": {
+            "type": "string",
+            "enum": ["system", "user"]
+          }
+        },
+        "additionalProperties": false
+      },
+      "expected_return_schema": {
+        "type": "object",
+        "properties": {
+          "scope": { "type": "string" },
+          "failed_units": { "type": "array", "items": { "type": "string" } }
+        }
+      },
+      "failure_conditions": [
+        { "code": "PERMISSION_DENIED", "description": "Caller lacks read:services scope." }
+      ]
+    },
+    {
+      "name": "logs.read_filtered",
+      "category": "logs",
+      "allowed_decisions": ["inspect"],
+      "permission_scope": "read:logs",
+      "risk_level": "low",
+      "requires_confirmation": false,
+      "description": "Read bounded, redacted journald log entries for a unit and minimum severity.",
+      "arguments_schema": {
+        "type": "object",
+        "required": ["unit"],
+        "properties": {
+          "unit": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9@._:-]{1,128}$"
+          },
+          "lines": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          },
+          "severity": {
+            "type": "string",
+            "enum": ["emerg", "alert", "crit", "err", "warning", "notice", "info"]
+          }
+        },
+        "additionalProperties": false
+      },
+      "expected_return_schema": {
+        "type": "object",
+        "properties": {
+          "unit": { "type": "string" },
+          "entries": { "type": "array", "items": { "type": "string" } },
+          "truncated": { "type": "boolean" }
+        }
+      },
+      "failure_conditions": [
+        { "code": "PERMISSION_DENIED", "description": "Caller lacks read:logs scope." },
+        { "code": "NOT_FOUND", "description": "No log entries found for the specified unit." }
+      ]
+    },
+    {
+      "name": "storage.usage",
+      "category": "storage",
+      "allowed_decisions": ["inspect", "verify"],
+      "permission_scope": "read:storage",
+      "risk_level": "low",
+      "requires_confirmation": false,
+      "description": "Check block space utilization and mount options for an approved mount identifier.",
+      "arguments_schema": {
+        "type": "object",
+        "required": ["mount_id"],
+        "properties": {
+          "mount_id": {
+            "type": "string",
+            "enum": ["root", "home", "var", "srv", "work", "boot"]
+          }
+        },
+        "additionalProperties": false
+      },
+      "expected_return_schema": {
+        "type": "object",
+        "properties": {
+          "mount_id": { "type": "string" },
+          "path": { "type": "string" },
+          "fstype": { "type": "string" },
+          "used_pct": { "type": "number" },
+          "avail_gib": { "type": "number" }
+        }
+      },
+      "failure_conditions": [
+        { "code": "PERMISSION_DENIED", "description": "Caller lacks read:storage scope." },
+        { "code": "NOT_FOUND", "description": "Mount identifier is not mounted." }
+      ]
+    },
+    {
+      "name": "storage.inodes",
+      "category": "storage",
+      "allowed_decisions": ["inspect", "verify"],
+      "permission_scope": "read:storage",
+      "risk_level": "low",
+      "requires_confirmation": false,
+      "description": "Check inode counts and utilization for an approved mount identifier.",
+      "arguments_schema": {
+        "type": "object",
+        "required": ["mount_id"],
+        "properties": {
+          "mount_id": {
+            "type": "string",
+            "enum": ["root", "home", "var", "srv", "work", "boot"]
+          }
+        },
+        "additionalProperties": false
+      },
+      "expected_return_schema": {
+        "type": "object",
+        "properties": {
+          "mount_id": { "type": "string" },
+          "path": { "type": "string" },
+          "inodes_total": { "type": "integer" },
+          "inodes_used": { "type": "integer" },
+          "inodes_used_pct": { "type": "number" },
+          "disk_used_pct": { "type": "number" }
+        }
+      },
+      "failure_conditions": [
+        { "code": "PERMISSION_DENIED", "description": "Caller lacks read:storage scope." },
+        { "code": "UNSUPPORTED_FS", "description": "Filesystem does not use fixed inode tables." }
+      ]
+    },
+    {
+      "name": "hardware.gpu",
+      "category": "hardware",
+      "allowed_decisions": ["inspect"],
+      "permission_scope": "read:hardware",
+      "risk_level": "low",
+      "requires_confirmation": false,
+      "description": "Inspect GPU model, driver module, kernel DRM parameters, and explicit sync capability.",
+      "arguments_schema": {
+        "type": "object",
+        "properties": {
+          "detail_level": {
+            "type": "string",
+            "enum": ["summary", "driver_and_drm"]
+          }
+        },
+        "additionalProperties": false
+      },
+      "expected_return_schema": {
+        "type": "object",
+        "properties": {
+          "gpu": { "type": "string" },
+          "driver": { "type": "string" },
+          "nvidia_drm_modeset": { "type": ["boolean", "null"] },
+          "nvidia_drm_fbdev": { "type": ["boolean", "null"] },
+          "explicit_sync_supported": { "type": ["boolean", "null"] }
+        }
+      },
+      "failure_conditions": [
+        { "code": "PERMISSION_DENIED", "description": "Caller lacks read:hardware scope." },
+        { "code": "NO_GPU", "description": "No discrete GPU detected." }
+      ]
+    },
+    {
+      "name": "desktop.status",
+      "category": "desktop",
+      "allowed_decisions": ["inspect"],
+      "permission_scope": "read:desktop",
+      "risk_level": "low",
+      "requires_confirmation": false,
+      "description": "Inspect Wayland/Hyprland compositor status, version, XWayland sync flags, and display env.",
+      "arguments_schema": {
+        "type": "object",
+        "required": ["compositor"],
+        "properties": {
+          "compositor": {
+            "type": "string",
+            "enum": ["hyprland"]
+          }
+        },
+        "additionalProperties": false
+      },
+      "expected_return_schema": {
+        "type": "object",
+        "properties": {
+          "compositor": { "type": "string" },
+          "version": { "type": "string" },
+          "xwayland_explicit_sync": { "type": "boolean" },
+          "env_gbm_backend": { "type": ["string", "null"] }
+        }
+      },
+      "failure_conditions": [
+        { "code": "PERMISSION_DENIED", "description": "Caller lacks read:desktop scope." },
+        { "code": "NO_SESSION", "description": "No active Hyprland session found." }
+      ]
+    },
+    {
+      "name": "containers.status",
+      "category": "containers",
+      "allowed_decisions": ["inspect"],
+      "permission_scope": "read:containers",
+      "risk_level": "low",
+      "requires_confirmation": false,
+      "description": "List container states, restart counts, and compose project membership.",
+      "arguments_schema": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string",
+            "pattern": "^[a-z0-9_-]{1,64}$"
+          }
+        },
+        "additionalProperties": false
+      },
+      "expected_return_schema": {
+        "type": "object",
+        "properties": {
+          "containers": { "type": "array", "items": { "type": "object" } }
+        }
+      },
+      "failure_conditions": [
+        { "code": "PERMISSION_DENIED", "description": "Caller lacks read:containers scope." },
+        { "code": "DAEMON_UNAVAILABLE", "description": "Docker daemon is not running." }
+      ]
+    },
+    {
+      "name": "containers.health",
+      "category": "containers",
+      "allowed_decisions": ["inspect", "verify"],
+      "permission_scope": "read:containers",
+      "risk_level": "low",
+      "requires_confirmation": false,
+      "description": "Inspect health check status, exit reason, and mount quota state for a single container.",
+      "arguments_schema": {
+        "type": "object",
+        "required": ["container_name"],
+        "properties": {
+          "container_name": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9_.-]{1,64}$"
+          }
+        },
+        "additionalProperties": false
+      },
+      "expected_return_schema": {
+        "type": "object",
+        "properties": {
+          "container_name": { "type": "string" },
+          "state": { "type": "string" },
+          "health": { "type": "string" },
+          "last_error": { "type": ["string", "null"] }
+        }
+      },
+      "failure_conditions": [
+        { "code": "PERMISSION_DENIED", "description": "Caller lacks read:containers scope." },
+        { "code": "NOT_FOUND", "description": "Container name does not exist." }
+      ]
+    },
+    {
+      "name": "documentation.search",
+      "category": "documentation",
+      "allowed_decisions": ["retrieve"],
+      "permission_scope": "read:docs",
+      "risk_level": "low",
+      "requires_confirmation": false,
+      "description": "Search local versioned manuals and documentation indexes for a tool or topic.",
+      "arguments_schema": {
+        "type": "object",
+        "required": ["tool_name", "query"],
+        "properties": {
+          "tool_name": {
+            "type": "string",
+            "pattern": "^[a-z0-9._-]{1,64}$"
+          },
+          "query": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 120
+          },
+          "installed_version": {
+            "type": "string",
+            "pattern": "^[0-9A-Za-z._+-]{1,32}$"
+          }
+        },
+        "additionalProperties": false
+      },
+      "expected_return_schema": {
+        "type": "object",
+        "properties": {
+          "matches": { "type": "array", "items": { "type": "object" } }
+        }
+      },
+      "failure_conditions": [
+        { "code": "NOT_FOUND", "description": "No documentation entries matched the query." }
+      ]
+    },
+    {
+      "name": "documentation.read",
+      "category": "documentation",
+      "allowed_decisions": ["retrieve"],
+      "permission_scope": "read:docs",
+      "risk_level": "low",
+      "requires_confirmation": false,
+      "description": "Read a specific versioned documentation section by document ID.",
+      "arguments_schema": {
+        "type": "object",
+        "required": ["doc_id"],
+        "properties": {
+          "doc_id": {
+            "type": "string",
+            "pattern": "^[a-z0-9._-]{2,80}$"
+          }
+        },
+        "additionalProperties": false
+      },
+      "expected_return_schema": {
+        "type": "object",
+        "properties": {
+          "doc_id": { "type": "string" },
+          "version": { "type": "string" },
+          "excerpt": { "type": "string" }
+        }
+      },
+      "failure_conditions": [
+        { "code": "NOT_FOUND", "description": "Document ID does not exist." }
+      ]
+    },
+    {
+      "name": "memory.lookup",
+      "category": "memory",
+      "allowed_decisions": ["retrieve"],
+      "permission_scope": "read:memory",
+      "risk_level": "low",
+      "requires_confirmation": false,
+      "description": "Retrieve saved global or project-scoped user memory entries with timestamps.",
+      "arguments_schema": {
+        "type": "object",
+        "required": ["scope", "query"],
+        "properties": {
+          "scope": {
+            "type": "string",
+            "enum": ["global", "project", "all"]
+          },
+          "query": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          }
+        },
+        "additionalProperties": false
+      },
+      "expected_return_schema": {
+        "type": "object",
+        "properties": {
+          "entries": { "type": "array", "items": { "type": "object" } }
+        }
+      },
+      "failure_conditions": [
+        { "code": "PERMISSION_DENIED", "description": "Caller lacks read:memory scope." }
+      ]
+    },
+    {
+      "name": "maintenance.preview",
+      "category": "maintenance",
+      "allowed_decisions": ["propose"],
+      "permission_scope": "propose:maintenance",
+      "risk_level": "medium",
+      "requires_confirmation": true,
+      "description": "Generate a non-destructive, dry-run preview of a structured administrative change requiring user confirmation before execution.",
+      "arguments_schema": {
+        "type": "object",
+        "required": ["action_type", "target", "reason"],
+        "properties": {
+          "action_type": {
+            "type": "string",
+            "enum": [
+              "service_restart_after_config_fix",
+              "cleanup_stale_files",
+              "package_full_upgrade_plan",
+              "container_recreate_plan",
+              "config_update_preview"
+            ]
+          },
+          "target": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9@._:-]{1,128}$"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 5,
+            "maxLength": 160
+          }
+        },
+        "additionalProperties": false
+      },
+      "expected_return_schema": {
+        "type": "object",
+        "properties": {
+          "preview_id": { "type": "string" },
+          "changes": { "type": "array", "items": { "type": "string" } },
+          "requires_user_approval": { "type": "boolean" }
+        }
+      },
+      "failure_conditions": [
+        { "code": "PERMISSION_DENIED", "description": "Caller lacks propose:maintenance scope." },
+        { "code": "UNSUPPORTED_ACTION", "description": "Action type is not permitted by policy." }
+      ]
+    },
+    {
+      "name": "maintenance.verify",
+      "category": "maintenance",
+      "allowed_decisions": ["verify"],
+      "permission_scope": "verify:maintenance",
+      "risk_level": "low",
+      "requires_confirmation": false,
+      "description": "Verify post-change health of a target service, mount, or container after user-approved execution.",
+      "arguments_schema": {
+        "type": "object",
+        "required": ["target", "check_type"],
+        "properties": {
+          "target": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9@._:-]{1,128}$"
+          },
+          "check_type": {
+            "type": "string",
+            "enum": ["service_active", "inodes_recovered", "container_healthy", "package_verified"]
+          }
+        },
+        "additionalProperties": false
+      },
+      "expected_return_schema": {
+        "type": "object",
+        "properties": {
+          "target": { "type": "string" },
+          "healthy": { "type": "boolean" },
+          "details": { "type": "string" }
+        }
+      },
+      "failure_conditions": [
+        { "code": "PERMISSION_DENIED", "description": "Caller lacks verify:maintenance scope." },
+        { "code": "NOT_FOUND", "description": "Target could not be located for verification." }
+      ]
+    }
+  ]
+}

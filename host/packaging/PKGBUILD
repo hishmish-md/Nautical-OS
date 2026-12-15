@@ -1,0 +1,29 @@
+# Local build from the checked-out host/ directory. Run makepkg inside
+# host/packaging so its disposable src/ is separate from the Rust sources.
+pkgname=nautical-host
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='Local service and container status for development and hosting'
+arch=('x86_64')
+license=('LicenseRef-Private')
+depends=('glibc' 'gcc-libs' 'systemd' 'gtk4>=4.12' 'adwaita-icon-theme')
+makedepends=('cargo' 'make' 'pkgconf')
+optdepends=(
+    'nautical-handbook: offline help pages'
+    'nautical-workbench: development tool inventory'
+    'nautical-ui: desktop diagnostics launcher'
+    'nautical-recovery: graphical backup and recovery launcher'
+    'docker: optional local container counts'
+)
+
+build() {
+    make -C "$startdir/.." build CARGO_TARGET_DIR="$srcdir/target"
+}
+
+check() {
+    make -C "$startdir/.." test CARGO_TARGET_DIR="$srcdir/target"
+}
+
+package() {
+    make -C "$startdir/.." stage DESTDIR="$pkgdir" PREFIX=/usr CARGO_TARGET_DIR="$srcdir/target"
+}

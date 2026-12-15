@@ -4,6 +4,7 @@ mod collect;
 mod config;
 mod docs;
 mod engine;
+mod evidence;
 mod host;
 mod model;
 mod permissions;

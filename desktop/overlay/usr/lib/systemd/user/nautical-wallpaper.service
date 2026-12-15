@@ -1,0 +1,11 @@
+[Unit]
+Description=Nautical desktop wallpaper
+PartOf=graphical-session.target
+ConditionEnvironment=WAYLAND_DISPLAY
+ConditionEnvironment=HYPRLAND_INSTANCE_SIGNATURE
+
+[Service]
+ExecStart=/usr/bin/nautical-wallpaper
+Restart=no
+NoNewPrivileges=true
+TimeoutStopSec=3

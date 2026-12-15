@@ -1,0 +1,493 @@
+#!/usr/bin/python -ISB
+"""List or add signed optional Nautical payloads from an already mounted Complete ISO."""
+import argparse
+from contextlib import contextmanager, ExitStack
+import ctypes
+import fcntl
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import stat
+import subprocess
+import sys
+import tempfile
+
+MODELS = Path("/var/lib/nautical/models")
+RUNTIME = Path("/opt/nautical/runtime")
+KEYRING = Path("/usr/share/pacman/keyrings/nautical.gpg")
+ROLES = ("light", "full", "runtime")
+GIB = 1024**3
+MIB = 1024**2
+CHUNK = 4 * MIB
+RESERVE = GIB
+ENV = {"PATH": "/usr/bin", "HOME": "/", "LANG": "C", "LC_ALL": "C", "GNUPGHOME": "/nonexistent"}
+NOFOLLOW = os.O_CLOEXEC | os.O_NOFOLLOW
+DIR_FLAGS = NOFOLLOW | os.O_PATH | os.O_DIRECTORY
+
+
+class Stop(RuntimeError):
+    """A message intended for the local operator."""
+
+
+def require(condition, message):
+    if not condition:
+        raise Stop(message)
+
+
+def amount(size):
+    return f"{size / GIB:.2f} GiB ({size:,} bytes)"
+
+
+def components(name):
+    parts = name.split("/")
+    require(name and len(name.encode()) < 4096 and name.isprintable() and "\\" not in name
+            and all(p not in ("", ".", "..") and len(p.encode()) <= 255 for p in parts),
+            "Unsafe or ambiguous payload path.")
+    return parts
+
+
+def mount_id(fd):
+    info = Path(f"/proc/self/fdinfo/{fd}").read_text()
+    match = re.search(r"(?m)^mnt_id:\s*(\d+)$", info)
+    require(match, "Could not establish the source mount identity.")
+    return match[1]
+
+
+def iso_mount(records, identity, location):
+    for line in records.splitlines():
+        before, _, after = line.partition(" - ")
+        fields, detail = before.split(), after.split()
+        if len(fields) < 6 or len(detail) < 3 or fields[0] != identity:
+            continue
+        mount = re.sub(r"\\([0-7]{3})", lambda m: chr(int(m[1], 8)), fields[4])
+        return (fields[3] == "/" and mount == str(location) and detail[0] == "iso9660"
+                and "ro" in fields[5].split(",") and "ro" in detail[2].split(","))
+    return False
+
+
+def check_mount(fd, location):
+    records = Path("/proc/self/mountinfo").read_text(errors="surrogateescape")
+    require(os.fstatvfs(fd).f_flag & os.ST_RDONLY and iso_mount(records, mount_id(fd), location),
+            "Choose the root of an existing, read-only ISO9660 mount.")
+
+
+class Medium:
+    """Hold descriptors so a new mount or path replacement cannot redirect a read."""
+
+    def __init__(self, location):
+        require(location.is_absolute() and location.anchor == "/" and len(location.parts) > 1
+                and ".." not in location.parts and location.parts[1] not in ("proc", "sys", "dev"),
+                "Provide an absolute ISO mount path without parent references.")
+        with ExitStack() as stack:
+            fd = os.open("/", DIR_FLAGS)
+            stack.callback(os.close, fd)
+            for item in location.parts[1:]:
+                fd = os.open(item, DIR_FLAGS, dir_fd=fd)
+                stack.callback(os.close, fd)
+            check_mount(fd, location)
+            self.identity = mount_id(fd)
+            self.fd = os.open("nautical", DIR_FLAGS, dir_fd=fd)
+            if mount_id(self.fd) != self.identity:
+                os.close(self.fd)
+                raise Stop("A nested mount hides the Nautical directory.")
+
+    @contextmanager
+    def opened(self, name):
+        *dirs, filename = components(name)
+        with ExitStack() as stack:
+            parent = self.fd
+            for part in dirs:
+                parent = os.open(part, DIR_FLAGS, dir_fd=parent)
+                stack.callback(os.close, parent)
+                require(mount_id(parent) == self.identity, "Refusing a nested mount.")
+            probe = os.open(filename, os.O_PATH | NOFOLLOW, dir_fd=parent)
+            stack.callback(os.close, probe)
+            info = os.fstat(probe)
+            require(mount_id(probe) == self.identity and stat.S_ISREG(info.st_mode) and info.st_nlink == 1,
+                    "Expected an ordinary, unlinked file on the ISO.")
+            fd = os.open(filename, os.O_RDONLY | NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
+            with os.fdopen(fd, "rb") as source:
+                require(os.path.samestat(info, os.fstat(fd)) and mount_id(fd) == self.identity,
+                        "Media changed while opening a file.")
+                yield source, info.st_size
+
+    def small(self, name, maximum):
+        with self.opened(name) as (file, size):
+            require(0 < size <= maximum, "Invalid metadata size.")
+            data = file.read(maximum + 1)
+            require(len(data) == size, "Incomplete media metadata.")
+            return data
+
+
+def trusted_key():
+    item = KEYRING.lstat()
+    require(stat.S_ISREG(item.st_mode) and item.st_uid == 0 and not item.st_mode & 0o022,
+            "The installed Nautical verification key is unsafe.")
+    return KEYRING
+
+
+def sealed(stack, data):
+    fd = os.memfd_create("nautical-manifest", os.MFD_CLOEXEC | os.MFD_ALLOW_SEALING)
+    stack.callback(os.close, fd)
+    with os.fdopen(fd, "wb", closefd=False) as stream:
+        stream.write(data)
+    fcntl.fcntl(fd, fcntl.F_ADD_SEALS, fcntl.F_SEAL_WRITE | fcntl.F_SEAL_GROW |
+                fcntl.F_SEAL_SHRINK | fcntl.F_SEAL_SEAL)
+    os.lseek(fd, 0, os.SEEK_SET)
+    return fd
+
+
+def verify_signature(data, signature):
+    require(signature and signature[0] & 0x80, "A binary detached signature is required.")
+    # Verify the exact immutable bytes parsed below. The media supplies no trust key.
+    with ExitStack() as stack:
+        manifest = sealed(stack, data)
+        sig = sealed(stack, signature)
+        result = subprocess.run(
+            ["/usr/bin/gpgv", "--keyring", trusted_key(), "--status-fd=1", "--weak-digest", "SHA1",
+             "--", f"/proc/self/fd/{sig}", f"/proc/self/fd/{manifest}"],
+            pass_fds=(manifest, sig), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL, env=ENV, timeout=30)
+    records = [line.split() for line in result.stdout.splitlines() if line.startswith(b"[GNUPG:] ")]
+    valid = [row for row in records if len(row) >= 11 and row[1] == b"VALIDSIG"]
+    failed = {b"BADSIG", b"ERRSIG", b"NO_PUBKEY", b"EXPSIG", b"EXPKEYSIG",
+              b"REVKEYSIG", b"NODATA", b"BADARMOR", b"FAILURE"}
+    require(result.returncode == 0 and len(valid) == 1 and valid[0][9] in (b"8", b"9", b"10", b"12", b"14")
+            and valid[0][10] == b"00" and not any(len(row) > 1 and row[1] in failed for row in records),
+            "Signature verification failed. Use the original Complete ISO for this installation.")
+
+
+def parse_manifest(data, role):
+    sums = {}
+    for line in data.decode("utf-8").splitlines():
+        matched = re.fullmatch(r"([a-fA-F0-9]{64}) [ *](.+)", line)
+        require(matched, "Invalid SHA-256 manifest entry.")
+        digest, name = matched.groups()
+        name = name.removeprefix("./")
+        components(name)
+        require(name not in sums, "Duplicate manifest entry.")
+        if role == "runtime":
+            require(name == "runtime.sfs", "Unexpected runtime payload.")
+        else:
+            require(name == role + ".gguf" or name.startswith(role + "/"),
+                    "A model manifest refers to a different profile.")
+        sums[name] = digest.lower()
+    require(sums and len(sums) <= 100000, "Missing or excessive payload entries.")
+    if role != "runtime":
+        require(any(k.endswith((".gguf", ".safetensors", ".bin", ".pt")) for k in sums),
+                "No model weights were listed.")
+    return sums
+
+
+def description(medium, role):
+    group = "runtime" if role == "runtime" else "models"
+    manifest = "runtime/runtime.sfs.sha256" if role == "runtime" else f"models/{role}.sha256"
+    data = medium.small(manifest, 8 * MIB)
+    verify_signature(data, medium.small(manifest + ".sig", 256 * 1024))
+    entries = {}
+    title = {"runtime": "GPU runtime", "light": "Light", "full": "Full"}[role]
+    for path, digest in parse_manifest(data, role).items():
+        source = group + "/" + path
+        with medium.opened(source) as (_, size):
+            if path.endswith((".sfs", ".gguf", ".safetensors", ".bin", ".pt")):
+                require(size, "An image or model file is empty.")
+            entries[path] = (source, size, digest)
+        if path == "full/nautical-model.json":
+            metadata = medium.small(source, 256 * 1024)
+            require(hashlib.sha256(metadata).hexdigest() == digest, "The Full descriptor is corrupt.")
+            details = json.loads(metadata)
+            require(isinstance(details, dict), "The Full descriptor is invalid.")
+            if details.get("fine_tuned") is False:
+                title += " (upstream Qwen 7B Instruct, not fine-tuned)"
+    return title, entries
+
+
+def capacity(parent, sizes, count):
+    fs = os.statvfs(parent)
+    require(not fs.f_flag & os.ST_RDONLY, "The destination filesystem is read-only.")
+    unit = max(fs.f_frsize, 4096)
+    allocation = sum(((n + unit - 1) // unit) * unit for n in sizes)
+    needed = allocation + RESERVE + count * max(unit, 16384)
+    available = fs.f_frsize * fs.f_bavail
+    require(available >= needed, f"Insufficient space. Need {amount(needed)} and have {amount(available)}.")
+    require(not fs.f_files or fs.f_favail > count + 128, "Insufficient free filesystem entries.")
+
+
+def checked_directory(directory, create=False):
+    current = Path("/")
+    for item in directory.parts[1:]:
+        child = current / item
+        try:
+            entry = child.lstat()
+        except FileNotFoundError:
+            if not create:
+                break
+            child.mkdir(mode=0o755)
+            entry = child.lstat()
+        require(stat.S_ISDIR(entry.st_mode) and entry.st_uid == 0 and not entry.st_mode & 0o022,
+                "A destination directory is linked, writable by others or owned by another user.")
+        current = child
+    return current
+
+
+def missing_models(entries):
+    missing = {}
+    for name, entry in entries.items():
+        path = MODELS / name
+        checked_directory(path.parent)
+        try:
+            info = path.lstat()
+        except FileNotFoundError:
+            missing[name] = entry
+            continue
+        require(stat.S_ISREG(info.st_mode) and info.st_uid == 0 and info.st_nlink == 1
+                and not info.st_mode & 0o022 and info.st_size == entry[1],
+                "An existing model file conflicts with this payload. Nothing will be overwritten.")
+        with path.open("rb") as file:
+            require(hashlib.file_digest(file, "sha256").hexdigest() == entry[2],
+                    "An existing model file differs. Nothing will be overwritten.")
+    return missing
+
+
+def copy_verified(medium, entry, destination):
+    source, size, checksum = entry
+    destination.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
+    digest = hashlib.sha256()
+    with medium.opened(source) as (stream, now), destination.open("xb") as staged:
+        require(now == size, "The source size changed.")
+        for data in iter(lambda: stream.read(CHUNK), b""):
+            staged.write(data)
+            digest.update(data)
+        require(staged.tell() == size and digest.hexdigest() == checksum,
+                "SHA-256 mismatch. No payload from this request was published.")
+        staged.flush()
+        os.fchmod(staged.fileno(), 0o644)
+        os.fsync(staged.fileno())
+
+
+def publish(source, target):
+    # Linux RENAME_NOREPLACE closes the race between checking and publishing.
+    rename = ctypes.CDLL(None, use_errno=True).renameat2
+    rename.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint]
+    rename.restype = ctypes.c_int
+    if rename(-100, os.fsencode(source), -100, os.fsencode(target), 1) != 0:
+        code = ctypes.get_errno()
+        raise OSError(code, os.strerror(code))
+
+
+def publish_models(staged, target):
+    for item in sorted(staged.iterdir()):
+        dest = target / item.name
+        if item.is_dir() and dest.exists():
+            checked_directory(dest)
+            publish_models(item, dest)
+        else:
+            publish(item, dest)
+
+
+def check_links(layout):
+    """Resolve the signed archive's relative link graph without accessing its targets."""
+    for name, (kind, _, target) in layout.items():
+        if kind != "l":
+            continue
+        path = list(name[:-1])
+        queue = list(reversed(target.split("/")))
+        hops = 0
+        while queue:
+            part = queue.pop()
+            if part in ("", "."):
+                continue
+            if part == "..":
+                require(path, "A runtime link escapes the installation.")
+                path.pop()
+                continue
+            item = layout.get(tuple(path + [part]))
+            require(item, "The runtime contains a dangling link.")
+            if item[0] == "l":
+                hops += 1
+                require(hops <= 40, "Cyclic or excessive runtime link chain.")
+                queue.extend(reversed(item[2].split("/")))
+            else:
+                require(not queue or item[0] == "d", "Invalid runtime link chain.")
+                path.append(part)
+
+
+def runtime_layout(archive):
+    """Inspect the privately staged, authenticated image before extraction."""
+    layout = {}
+    argv = ["/usr/bin/unsquashfs", "-lln", "-UTC", "-dest", "ROOT", archive]
+    record = re.compile(r"([dl-])\S{9}\s+\d+/\d+\s+(\d+)\s+\d{4}-\d\d-\d\d\s+\d\d:\d\d\s+(.+)")
+    with subprocess.Popen(argv, env=ENV, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                          stderr=subprocess.DEVNULL) as child:
+        try:
+            for row in iter(lambda: child.stdout.readline(8192), b""):
+                line = row.decode("utf-8").rstrip("\n")
+                match = record.fullmatch(line)
+                require(match and len(layout) < 1000000 and row.endswith(b"\n"),
+                        "Unexpected object or size in the runtime image.")
+                kind, size, raw = match.groups()
+                path, _, target = raw.partition(" -> ")
+                prefix, *parts = components(path)
+                name = tuple(parts)
+                require(prefix == "ROOT" and name not in layout, "Invalid runtime path.")
+                require((not name and kind == "d") or
+                        (name and layout.get(name[:-1], ("",))[0] == "d"),
+                        "A runtime path descends through a link or missing directory.")
+                if kind == "l":
+                    require(target and target.isprintable() and not target.startswith("/")
+                            and len(target.encode()) == int(size), "The runtime has an unsafe link.")
+                else:
+                    require(path == raw, "Ambiguous runtime filename.")
+                layout[name] = (kind, int(size), target)
+            require(child.wait() == 0 and len(layout) > 1, "Cannot inspect the runtime image.")
+        finally:
+            if child.poll() is None:
+                child.kill()
+    check_links(layout)
+    return layout
+
+
+def normalize_runtime(directory, layout):
+    """Strip special mode bits and check every object against the inspected tree."""
+    folders = [(directory, ())]
+    found = 1
+    while folders:
+        folder, prefix = folders.pop()
+        os.chown(folder, 0, 0, follow_symlinks=False)
+        folder.chmod(0o755)
+        with os.scandir(folder) as listing:
+            for item in listing:
+                key = prefix + (item.name,)
+                require(key in layout, "Unexpected runtime object.")
+                found += 1
+                kind, size, link = layout[key]
+                info = item.stat(follow_symlinks=False)
+                if kind == "d":
+                    require(stat.S_ISDIR(info.st_mode), "A runtime directory changed type.")
+                    folders.append((Path(item.path), key))
+                elif kind == "l":
+                    require(item.is_symlink() and os.readlink(item.path) == link, "Unexpected runtime link.")
+                    os.chown(item.path, 0, 0, follow_symlinks=False)
+                else:
+                    require(stat.S_ISREG(info.st_mode) and info.st_size == size and info.st_nlink == 1,
+                            "A runtime file is incomplete or hard-linked.")
+                    os.chown(item.path, 0, 0, follow_symlinks=False)
+                    os.chmod(item.path, 0o755 if info.st_mode & 0o111 else 0o644)
+    require(found == len(layout), "The extracted runtime is incomplete.")
+
+
+def install_runtime(medium, entries, stage):
+    archive = stage / "runtime.sfs"
+    payload = stage / "runtime"
+    copy_verified(medium, entries["runtime.sfs"], archive)
+    layout = runtime_layout(archive)
+    expanded = [size for kind, size, _ in layout.values() if kind == "-"]
+    capacity(stage, expanded, len(layout))
+    print(f"Extracting verified runtime, {amount(sum(expanded))} expanded.")
+    args = ["/usr/bin/unsquashfs", "-strict-errors", "-no-xattrs", "-quiet", "-no-progress",
+            "-processors", "4", "-mem", "256M", "-dest", payload, archive]
+    result = subprocess.run(args, env=ENV, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL)
+    require(result.returncode == 0, "The runtime could not be extracted safely.")
+    normalize_runtime(payload, layout)
+    publish(payload, RUNTIME)
+
+
+def confirm(role):
+    require(sys.stdin.isatty() and sys.stdout.isatty(), "This action needs an interactive terminal.")
+    response = input(f"Type ADD {role} to confirm > ")
+    require(response == "ADD " + role, "Cancelled. No files were installed.")
+
+
+def add(medium, role):
+    title, entries = description(medium, role)
+    runtime = role == "runtime"
+    base = RUNTIME.parent if runtime else MODELS
+    check_at = checked_directory(base)
+    if runtime:
+        require(not RUNTIME.exists() and not RUNTIME.is_symlink(),
+                "A runtime path already exists. It was left untouched.")
+    else:
+        entries = missing_models(entries)
+        if not entries:
+            print(f"{title} already matches the signed manifest. No changes made.")
+            return
+    sizes = [size for _, size, _ in entries.values()]
+    count = sum(len(name.split("/")) for name in entries)
+    capacity(check_at, sizes, count)
+    print(f"Verified Nautical manifest for {title}.")
+    print(f"Stage {len(entries)} file(s), {amount(sum(sizes))}. Leave at least 1 GiB free.")
+    if runtime:
+        print(f"Destination  {RUNTIME}")
+        print("The expanded size is checked after verification and before extraction.")
+    else:
+        for section in sorted({p.split("/", 1)[0] for p in entries}):
+            print(f"Destination  {base / section}")
+    print("Existing files, model preferences and running services stay unchanged.")
+    confirm(role)
+    checked_directory(base, create=True)
+    capacity(base, sizes, count)
+    with tempfile.TemporaryDirectory(prefix=".nautical-stage-", dir=base) as scratch:
+        stage = Path(scratch)
+        if runtime:
+            install_runtime(medium, entries, stage)
+        else:
+            for name, entry in entries.items():
+                copy_verified(medium, entry, stage / name)
+            publish_models(stage, base)
+    print(f"Installed {title}. No services started.")
+
+
+def listing(medium):
+    print("Signed Nautical manifests. File contents are verified when adding a payload.")
+    count = 0
+    invalid = False
+    for role in ROLES:
+        try:
+            title, entries = description(medium, role)
+            print(f"  {role:<8} {amount(sum(row[1] for row in entries.values()))}   {title}")
+            count += 1
+        except FileNotFoundError:
+            print(f"  {role:<8} unavailable or incomplete")
+        except (Stop, OSError, subprocess.SubprocessError, ValueError):
+            print(f"  {role:<8} invalid or untrusted")
+            invalid = True
+    return int(invalid or not count)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    sub = parser.add_subparsers(dest="action", required=True)
+    for action in ("list", "add"):
+        command = sub.add_parser(action, allow_abbrev=False)
+        if action == "add":
+            command.add_argument("role", choices=ROLES)
+        command.add_argument("--media", type=Path, required=True, help="Root of the mounted Nautical ISO")
+    options = parser.parse_args()
+    try:
+        if options.action == "add":
+            require(os.geteuid() == 0, "Adding a payload requires administrator privileges.")
+        os.umask(0o022)
+        medium = Medium(options.media)
+        try:
+            if options.action == "list":
+                return listing(medium)
+            add(medium, options.role)
+            return 0
+        finally:
+            os.close(medium.fd)
+    except Stop as error:
+        print(f"Nautical media: {error}", file=sys.stderr)
+    except (EOFError, KeyboardInterrupt):
+        print("Cancelled.", file=sys.stderr)
+    except OSError as error:
+        print(f"Media or destination access failed ({error.strerror}).", file=sys.stderr)
+    except (ValueError, subprocess.SubprocessError):
+        print("The signed payload or verification process is invalid.", file=sys.stderr)
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

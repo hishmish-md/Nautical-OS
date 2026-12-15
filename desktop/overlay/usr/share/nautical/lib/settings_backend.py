@@ -32,6 +32,13 @@ class VisualSettings:
 
 
 @dataclass(frozen=True)
+class ClipboardSettings:
+    enabled: bool = False
+    mode: str = "session"  # "session" ($XDG_RUNTIME_DIR 0700) or "persistent" ($XDG_STATE_HOME 0700)
+    record_images: bool = False
+
+
+@dataclass(frozen=True)
 class ToolAction:
     key: str
     title: str
@@ -140,6 +147,108 @@ def save_visual_settings(settings: VisualSettings, config_dir: Path | None = Non
 
     path.write_text("\n".join(out) + "\n", encoding="utf-8", newline="\n")
     return path
+
+
+def load_clipboard_settings(config_dir: Path | None = None) -> ClipboardSettings:
+    path = desktop_settings_path(config_dir)
+    if not path.is_file():
+        return ClipboardSettings()
+    try:
+        with path.open("rb") as fh:
+            data = tomllib.load(fh)
+    except (OSError, tomllib.TOMLDecodeError):
+        return ClipboardSettings()
+    clip = data.get("clipboard", {})
+    if not isinstance(clip, dict):
+        return ClipboardSettings()
+    mode = str(clip.get("mode", "session")).strip().lower()
+    if mode not in ("session", "persistent"):
+        mode = "session"
+    return ClipboardSettings(
+        enabled=bool(clip.get("enabled", False)),
+        mode=mode,
+        record_images=bool(clip.get("record_images", False)),
+    )
+
+
+def save_clipboard_settings(settings: ClipboardSettings, config_dir: Path | None = None) -> Path:
+    """Persist [clipboard] toggles in ~/.config/nautical/desktop-settings.toml without clobbering other sections."""
+    path = desktop_settings_path(config_dir)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    mode = settings.mode if settings.mode in ("session", "persistent") else "session"
+    desired = {
+        "enabled": "true" if settings.enabled else "false",
+        "mode": f'"{mode}"',
+        "record_images": "true" if settings.record_images else "false",
+    }
+
+    if not path.is_file():
+        content = (
+            "# Nautical OS — Per-user desktop visual & privacy settings\n"
+            "# Managed by nautical-settings (never overwrites unrelated user configs).\n\n"
+            "[clipboard]\n"
+            f"enabled = {desired['enabled']}\n"
+            f"mode = {desired['mode']}\n"
+            f"record_images = {desired['record_images']}\n"
+        )
+        path.write_text(content, encoding="utf-8", newline="\n")
+        return path
+
+    lines = path.read_text(encoding="utf-8").splitlines()
+    out: list[str] = []
+    in_clip = False
+    found_clip = False
+    written: set[str] = set()
+    section_re = re.compile(r"^\s*\[([^\]]+)\]\s*$")
+    key_re = re.compile(r"^\s*(enabled|mode|record_images)\s*=")
+
+    for line in lines:
+        m_sec = section_re.match(line)
+        if m_sec:
+            if in_clip:
+                for k, v in desired.items():
+                    if k not in written:
+                        out.append(f"{k} = {v}")
+                        written.add(k)
+            sec_name = m_sec.group(1).strip()
+            in_clip = sec_name == "clipboard"
+            if in_clip:
+                found_clip = True
+            out.append(line)
+            continue
+
+        if in_clip:
+            m_key = key_re.match(line)
+            if m_key:
+                key = m_key.group(1)
+                if key not in written:
+                    out.append(f"{key} = {desired[key]}")
+                    written.add(key)
+                continue
+        out.append(line)
+
+    if in_clip:
+        for k, v in desired.items():
+            if k not in written:
+                out.append(f"{k} = {v}")
+                written.add(k)
+    elif not found_clip:
+        if out and out[-1].strip() != "":
+            out.append("")
+        out.append("[clipboard]")
+        for k, v in desired.items():
+            out.append(f"{k} = {v}")
+
+    path.write_text("\n".join(out) + "\n", encoding="utf-8", newline="\n")
+    return path
+
+
+def run_clipboard_service(action: str, *, service_bin: str = "nautical-clipboard-service") -> bool:
+    exe = shutil.which(service_bin) or (service_bin if Path(service_bin).is_file() else None)
+    if not exe:
+        return False
+    proc = subprocess.run([exe, action], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return proc.returncode == 0
 
 
 def read_active_theme(config_dir: Path | None = None) -> str:

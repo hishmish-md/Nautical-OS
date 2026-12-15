@@ -1,7 +1,12 @@
-# Nautical OS — Per-user desktop visual settings
+# Nautical OS — Per-user desktop visual & privacy settings
 # Managed by nautical-settings (never overwrites unrelated user configs).
 
 [visual]
 animations = true
 transparency = true
 reduced_motion = false
+
+[clipboard]
+enabled = false
+mode = "session"
+record_images = false

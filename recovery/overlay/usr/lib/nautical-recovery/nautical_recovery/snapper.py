@@ -46,7 +46,11 @@ def validate_snapshot_description(description: str) -> str:
 
 
 def parse_snapper_csv(stdout: str, config: str = "root") -> list[SnapshotInfo]:
-    """Parse `snapper --csvout -c <config> list` output."""
+    """Parse Arch Linux `snapper --csvout -c <config> list` output.
+
+    Supports both column orders (number-first or type-first), extra columns such as
+    used-space/default/active, quoted fields, and trailing snapshot markers (*, +, -).
+    """
     text = stdout.strip()
     if not text:
         return []
@@ -55,22 +59,21 @@ def parse_snapper_csv(stdout: str, config: str = "root") -> list[SnapshotInfo]:
     if not reader.fieldnames:
         return []
 
-    # Normalize header keys (Snapper uses lowercase headers like number,type,pre-number,date,user,cleanup,description,userdata)
     snapshots: list[SnapshotInfo] = []
     for raw_row in reader:
         row = {
             (k or "").strip().lower(): (v or "").strip()
             for k, v in raw_row.items()
         }
-        num_str = row.get("number") or row.get("#") or ""
-        if not num_str.isdigit():
+        num_raw = (row.get("number") or row.get("#") or "").rstrip("*+- ")
+        if not num_raw.isdigit():
             continue
-        pre_str = row.get("pre-number") or row.get("pre #") or ""
-        pre_num = int(pre_str) if pre_str.isdigit() else None
+        pre_raw = (row.get("pre-number") or row.get("pre #") or "").rstrip("*+- ")
+        pre_num = int(pre_raw) if pre_raw.isdigit() else None
         snapshots.append(
             SnapshotInfo(
-                number=int(num_str),
-                snap_type=row.get("type", "single"),
+                number=int(num_raw),
+                snap_type=row.get("type", "single") or "single",
                 pre_number=pre_num,
                 date=row.get("date", ""),
                 user=row.get("user", ""),
@@ -84,33 +87,46 @@ def parse_snapper_csv(stdout: str, config: str = "root") -> list[SnapshotInfo]:
 
 
 def parse_snapper_table(stdout: str, config: str = "root") -> list[SnapshotInfo]:
-    """Fallback parser for standard tabular `snapper -c <config> list` output."""
+    """Fallback parser for tabular `snapper -c <config> list` output (both column orders)."""
     snapshots: list[SnapshotInfo] = []
+    header_map: dict[str, int] = {}
+
     for line in stdout.splitlines():
         stripped = line.strip()
-        if not stripped or stripped.startswith("#") or set(stripped) <= {"-", "+", "|", " "}:
+        if not stripped or set(stripped) <= {"-", "+", "|", " "}:
             continue
         if "|" not in stripped:
             continue
         cols = [c.strip() for c in stripped.split("|")]
+        lower_cols = [c.lower() for c in cols]
+        if not header_map and ("#" in lower_cols or "number" in lower_cols) and "type" in lower_cols:
+            header_map = {name: idx for idx, name in enumerate(lower_cols)}
+            continue
         if len(cols) < 7:
             continue
-        # Handle number markers like "12*" or "0"
-        num_raw = cols[0].rstrip("*+- ")
+
+        def _col(names: tuple[str, ...], default_idx: int) -> str:
+            for n in names:
+                idx = header_map.get(n)
+                if idx is not None and idx < len(cols):
+                    return cols[idx]
+            return cols[default_idx] if default_idx < len(cols) else ""
+
+        num_raw = _col(("#", "number"), 0).rstrip("*+- ")
         if not num_raw.isdigit():
             continue
-        pre_raw = cols[2].strip()
+        pre_raw = _col(("pre #", "pre-number"), 2).rstrip("*+- ")
         pre_num = int(pre_raw) if pre_raw.isdigit() else None
         snapshots.append(
             SnapshotInfo(
                 number=int(num_raw),
-                snap_type=cols[1],
+                snap_type=_col(("type",), 1) or "single",
                 pre_number=pre_num,
-                date=cols[3],
-                user=cols[4],
-                cleanup=cols[5],
-                description=cols[6],
-                userdata=cols[7] if len(cols) > 7 else "",
+                date=_col(("date",), 3),
+                user=_col(("user",), 4),
+                cleanup=_col(("cleanup",), 5),
+                description=_col(("description",), 6),
+                userdata=_col(("userdata",), 7),
                 config=config,
             )
         )
@@ -136,11 +152,17 @@ def list_snapshots(
         snaps = parse_snapper_csv(res.stdout, config=cfg)
         if snaps or not res.stdout.strip():
             return snaps, None
-        # Fallback if snapper output wasn't CSV
         return parse_snapper_table(res.stdout, config=cfg), None
 
+    low_err = res.stderr.lower()
+    if any(tok in low_err for tok in ("no permissions", "permission denied", "not permitted", "access denied")):
+        return [], (
+            f"Permission denied listing Snapper '{cfg}' snapshots "
+            "(requires root or ALLOW_USERS permission)."
+        )
+
     # Fallback to plain table in case an older snapper version rejects --csvout
-    if "unknown option" in res.stderr.lower() or "unrecognized option" in res.stderr.lower():
+    if "unknown option" in low_err or "unrecognized option" in low_err:
         res_plain = runner(["snapper", "-c", cfg, "list"])
         if res_plain.ok:
             return parse_snapper_table(res_plain.stdout, config=cfg), None

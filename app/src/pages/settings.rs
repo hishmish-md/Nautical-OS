@@ -112,17 +112,32 @@ pub(super) fn build(ui: &Rc<Ui>) -> gtk::ScrolledWindow {
     }
     let forget = button("Clear this project’s chat history", "danger");
     forget.set_halign(Align::Start);
-    ui.click(&forget,move|u|{
-        if u.chat.busy(){u.toast("Finish the current request or recording first.");return;}
-        let project=u.project();let weak=Rc::downgrade(u);
-        confirm(&u.window,"Clear chat history?",&format!("Delete the saved chat and clear this window’s conversation for {project}. Saved memory is separate."),"Clear history",move||{
-            if let Some(ui)=weak.upgrade(){
-                match ui.paths.clear(&project){
-                    Err(e)=>ui.toast(&e.to_string()),
-                    Ok(())=>{if ui.project()==project&&!ui.chat.busy(){ui.chat.reset();}ui.toast("Chat history cleared.");}
+    ui.click(&forget, move |u| {
+        if u.chat.busy() {
+            u.toast("Finish the current request or recording first.");
+            return;
+        }
+        let project = u.project();
+        let weak = Rc::downgrade(u);
+        confirm(
+            &u.window,
+            "Clear chat history?",
+            &format!("Delete the saved chat and clear this window’s conversation for {project}. Saved memory is separate."),
+            "Clear history",
+            move || {
+                if let Some(ui) = weak.upgrade() {
+                    match ui.paths.clear(&project) {
+                        Err(e) => ui.toast(&e.to_string()),
+                        Ok(()) => {
+                            if ui.project() == project && !ui.chat.busy() {
+                                ui.chat.reset();
+                            }
+                            ui.toast("Chat history cleared.");
+                        }
+                    }
                 }
-            }
-        });
+            },
+        );
     });
     privacy.append(&forget);
     tabs.add_titled(&privacy, Some("privacy"), "Privacy");
@@ -152,10 +167,10 @@ pub(super) fn build(ui: &Rc<Ui>) -> gtk::ScrolledWindow {
     );
     appearance.append(&glass);
     appearance.append(&motion);
-    appearance.append(&label("Ctrl+L   Focus the message\nCtrl+N   New chat\nCtrl+Space   Hold to dictate\nCtrl+,   Open settings","muted"));
+    appearance.append(&label("Ctrl+L   Focus the message\nCtrl+N   New chat\nCtrl+Space   Hold to dictate\nCtrl+,   Open settings", "muted"));
     tabs.add_titled(&appearance, Some("desktop"), "Appearance");
     let access = card();
-    access.append(&title("Permissions and activity","The assistant can only request registered operations. Review each change before approving it."));
+    access.append(&title("Permissions and activity", "The assistant can only request registered operations. Review each change before approving it."));
     let actions = row(8);
     let result = info("");
     result.add_css_class("mono");

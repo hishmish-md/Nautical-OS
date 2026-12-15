@@ -1,4 +1,4 @@
-use crate::{Page, Ui, visual, widgets::*};
+use crate::{Page, Ui, model_status::Install, visual, widgets::*};
 use gtk::prelude::*;
 use std::rc::Rc;
 
@@ -12,21 +12,23 @@ pub(super) fn build(ui: &Rc<Ui>) -> gtk::ScrolledWindow {
         false,
     );
     welcome.append(&art);
+    let installation = Install::system();
     let actions = card();
     actions.append(&title(
         "Make it yours",
-        "All three steps are optional. You can revisit this guide from the sidebar.",
+        "Setup is optional. Reopen this guide anytime from the sidebar.",
     ));
     for (page, name, detail) in [
-        (
-            Page::Models,
-            "Choose a local model",
-            "Start Light, Full or a custom model, or leave inference off.",
-        ),
+        (Page::Models, installation.title(), installation.intro()),
         (
             Page::Settings,
-            "Personalize your assistant",
-            "Set the name, tone, master prompt, privacy and voice options.",
+            "Master prompt and privacy",
+            "Choose the assistant’s style, voice and memory settings. Review permissions.",
+        ),
+        (
+            Page::Memory,
+            "Review saved memory",
+            "Inspect project, shared and system notes. Keep passwords and private keys out.",
         ),
         (
             Page::Diagnostics,

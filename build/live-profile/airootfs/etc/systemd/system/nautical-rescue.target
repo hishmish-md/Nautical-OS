@@ -1,0 +1,6 @@
+[Unit]
+Description=Nautical local offline recovery environment
+ConditionKernelCommandLine=nautical.rescue=1
+Requires=basic.target nautical-rescue.service
+After=basic.target
+AllowIsolate=no

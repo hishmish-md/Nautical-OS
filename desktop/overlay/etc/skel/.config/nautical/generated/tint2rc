@@ -1,0 +1,121 @@
+# nautical-managed: true
+# Default pre-seeded Light tint2rc for Openbox X11 fallback
+
+# Background 1: Panel bar
+rounded = 10
+border_width = 1
+border_sides = TBLR
+background_color = #F8FBFF 94
+border_color = #93C5FD 88
+
+# Background 2: Active task / primary accent pill
+rounded = 8
+border_width = 0
+background_color = #2563EB 100
+border_color = #2563EB 100
+
+# Background 3: Inactive task / soft surface pill
+rounded = 8
+border_width = 0
+background_color = #EAF3FC 90
+border_color = #CBD5E1 65
+
+# Background 4: Apps button
+rounded = 8
+border_width = 1
+border_sides = TBLR
+background_color = #DBEAFE 92
+border_color = #93C5FD 75
+
+# Background 5: Session / Power button
+rounded = 8
+border_width = 1
+border_sides = TBLR
+background_color = #E6F0FA 92
+border_color = #93C5FD 75
+
+# Panel geometry: Apps Button | Quick Launchers | Multi-Desktop Taskbar | Tray | Battery | Clock | Session Button
+panel_items = PLTSBCP
+panel_size = 98% 36
+panel_margin = 10 6
+panel_padding = 8 4 6
+panel_background_id = 1
+panel_position = top center horizontal
+panel_layer = top
+panel_monitor = all
+strut_policy = follow_size
+autohide = 0
+
+# Button 1 (Left): Application Launcher & Settings
+button = new
+button_text = ✦ Apps
+button_tooltip = Left-click: Application Launcher | Right-click: Nautical Control Center
+button_font = Inter Bold 10
+button_font_color = #2563EB 100
+button_background_id = 4
+button_padding = 10 2
+button_lclick_command = rofi -show drun -theme ~/.config/nautical/generated/rofi-theme.rasi
+button_rclick_command = nautical-settings
+
+# Quick Launcher icons: Settings, File Manager, Terminal, Network Connections, Shortcuts
+launcher_padding = 4 2 6
+launcher_background_id = 0
+launcher_icon_size = 20
+launcher_item_app = /usr/share/applications/nautical-settings.desktop
+launcher_item_app = /usr/share/applications/thunar.desktop
+launcher_item_app = /usr/share/applications/nautical-fallback-terminal.desktop
+launcher_item_app = /usr/share/applications/nm-connection-editor.desktop
+launcher_item_app = /usr/share/applications/nautical-shortcuts.desktop
+
+# Multi-desktop Workspace Switcher & Taskbar
+taskbar_mode = multi_desktop
+taskbar_distribute_size = 1
+taskbar_padding = 4 2 4
+taskbar_background_id = 0
+taskbar_active_background_id = 0
+taskbar_name = 1
+taskbar_name_padding = 8 2
+taskbar_name_background_id = 3
+taskbar_name_active_background_id = 2
+taskbar_name_font = Inter Bold 9
+taskbar_name_font_color = #475569 100
+taskbar_name_active_font_color = #FFFFFF 100
+task_font = Inter 10
+task_font_color = #0F172A 100
+task_active_font_color = #FFFFFF 100
+task_background_id = 3
+task_active_background_id = 2
+task_padding = 8 2 6
+task_maximum_size = 190 26
+
+# System tray
+systray_padding = 6 2 6
+systray_background_id = 0
+systray_icon_size = 18
+
+# Battery (hidden automatically when absent)
+battery_hide = 101
+battery_font_color = #0F172A 100
+bat1_font = Inter 10
+battery_padding = 6 2
+battery_background_id = 0
+
+# Clock
+time1_format = %a %b %d   %H:%M
+time1_font = Inter Bold 10
+clock_font_color = #0F172A 100
+clock_padding = 10 2
+clock_background_id = 0
+clock_lclick_command = nautical-settings
+clock_rclick_command = nautical-power-menu
+
+# Button 2 (Right): Lock / Logout / Power
+button = new
+button_text = ⏻ Session
+button_tooltip = Left-click: Power & Logout Menu | Right-click: Lock Screen
+button_font = Inter Bold 10
+button_font_color = #0F172A 100
+button_background_id = 5
+button_padding = 10 2
+button_lclick_command = nautical-power-menu
+button_rclick_command = i3lock -c 0E1F3A

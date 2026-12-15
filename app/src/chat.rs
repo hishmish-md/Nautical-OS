@@ -181,10 +181,8 @@ impl Chat {
         self.note.set_text(match (compact, s.keep_history) {
             (true, true) => "History saved on this device",
             (true, false) => "Local chat  ·  History off",
-            (false, true) => {
-                "History is on for this device. Check proposed changes before approving."
-            }
-            (false, false) => "Chat history is off. Check proposed changes before approving.",
+            (false, true) => "History is on. Keep passwords and tokens out of chat. Review changes before approving.",
+            (false, false) => "History is off. Keep passwords and tokens out of chat. Review changes before approving.",
         });
         clear(&self.empty);
         let title = if compact {

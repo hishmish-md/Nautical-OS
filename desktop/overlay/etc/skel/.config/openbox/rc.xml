@@ -60,14 +60,18 @@
     <popupTime>600</popupTime>
   </desktops>
   <margins>
-    <top>40</top>
+    <top>42</top>
     <bottom>8</bottom>
     <left>8</left>
     <right>8</right>
   </margins>
   <keyboard>
     <chainQuitKey>C-g</chainQuitKey>
-    <!-- Core Nautical keybindings mirrored for Openbox X11 fallback -->
+
+    <!-- Core application launchers -->
+    <keybind key="C-A-t">
+      <action name="Execute"><command>nautical-fallback-terminal</command></action>
+    </keybind>
     <keybind key="W-Return">
       <action name="Execute"><command>nautical-fallback-terminal</command></action>
     </keybind>
@@ -77,8 +81,19 @@
     <keybind key="W-d">
       <action name="Execute"><command>rofi -show drun -theme ~/.config/nautical/generated/rofi-theme.rasi</command></action>
     </keybind>
+    <keybind key="A-F1">
+      <action name="ShowMenu"><menu>root-menu</menu></action>
+    </keybind>
+    <keybind key="W-Menu">
+      <action name="ShowMenu"><menu>root-menu</menu></action>
+    </keybind>
     <keybind key="W-e">
       <action name="Execute"><command>thunar</command></action>
+    </keybind>
+
+    <!-- Window management (Alt+F4, Super+Q, Fullscreen, Maximize, Iconify) -->
+    <keybind key="A-F4">
+      <action name="Close"/>
     </keybind>
     <keybind key="W-q">
       <action name="Close"/>
@@ -86,11 +101,53 @@
     <keybind key="W-f">
       <action name="ToggleFullscreen"/>
     </keybind>
+    <keybind key="F11">
+      <action name="ToggleFullscreen"/>
+    </keybind>
+    <keybind key="W-m">
+      <action name="ToggleMaximize"/>
+    </keybind>
+    <keybind key="A-F10">
+      <action name="ToggleMaximize"/>
+    </keybind>
+    <keybind key="W-h">
+      <action name="Iconify"/>
+    </keybind>
+
+    <!-- Window focus switching (Alt+Tab / Alt+Shift+Tab with raise & focus) -->
+    <keybind key="A-Tab">
+      <action name="NextWindow">
+        <dialog>list</dialog>
+        <finalactions>
+          <action name="Focus"/>
+          <action name="Raise"/>
+          <action name="Unshade"/>
+        </finalactions>
+      </action>
+    </keybind>
+    <keybind key="A-S-Tab">
+      <action name="PreviousWindow">
+        <dialog>list</dialog>
+        <finalactions>
+          <action name="Focus"/>
+          <action name="Raise"/>
+          <action name="Unshade"/>
+        </finalactions>
+      </action>
+    </keybind>
+
+    <!-- Desktop utilities, Control Center & Lock/Power -->
+    <keybind key="W-comma">
+      <action name="Execute"><command>nautical-settings</command></action>
+    </keybind>
     <keybind key="W-t">
       <action name="Execute"><command>nautical-theme toggle</command></action>
     </keybind>
-    <keybind key="W-comma">
-      <action name="Execute"><command>nautical-settings</command></action>
+    <keybind key="W-l">
+      <action name="Execute"><command>i3lock -c 0E1F3A</command></action>
+    </keybind>
+    <keybind key="W-v">
+      <action name="Execute"><command>nautical-clipboard</command></action>
     </keybind>
     <keybind key="W-slash">
       <action name="Execute"><command>nautical-shortcuts</command></action>
@@ -101,15 +158,34 @@
     <keybind key="W-Escape">
       <action name="Execute"><command>nautical-power-menu</command></action>
     </keybind>
+
+    <!-- Nautical Suite (Local Assistant, Handbook, Recovery, Host, Workbench, Diagnostics) -->
+    <keybind key="W-a">
+      <action name="Execute"><command>nautical-launch-ui</command></action>
+    </keybind>
+    <keybind key="W-s">
+      <action name="Execute"><command>nautical-launch-ui --sidebar</command></action>
+    </keybind>
+    <keybind key="W-S-space">
+      <action name="Execute"><command>nautical-launch-ui --float</command></action>
+    </keybind>
     <keybind key="W-S-d">
       <action name="Execute"><command>nautical-fallback-diagnostics</command></action>
     </keybind>
-    <keybind key="A-Tab">
-      <action name="NextWindow"/>
+    <keybind key="W-S-h">
+      <action name="Execute"><command>nautical-open-tool nautical-handbook</command></action>
     </keybind>
-    <keybind key="A-S-Tab">
-      <action name="PreviousWindow"/>
+    <keybind key="W-S-r">
+      <action name="Execute"><command>nautical-open-tool nautical-recovery</command></action>
     </keybind>
+    <keybind key="W-S-o">
+      <action name="Execute"><command>nautical-open-tool nautical-host</command></action>
+    </keybind>
+    <keybind key="W-S-w">
+      <action name="Execute"><command>nautical-open-tool nautical-workbench</command></action>
+    </keybind>
+
+    <!-- Keyboard workspace navigation -->
     <keybind key="W-1"><action name="GoToDesktop"><to>1</to></action></keybind>
     <keybind key="W-2"><action name="GoToDesktop"><to>2</to></action></keybind>
     <keybind key="W-3"><action name="GoToDesktop"><to>3</to></action></keybind>
@@ -118,6 +194,12 @@
     <keybind key="W-S-2"><action name="SendToDesktop"><to>2</to></action></keybind>
     <keybind key="W-S-3"><action name="SendToDesktop"><to>3</to></action></keybind>
     <keybind key="W-S-4"><action name="SendToDesktop"><to>4</to></action></keybind>
+    <keybind key="W-Tab"><action name="GoToDesktop"><to>next</to></action></keybind>
+    <keybind key="W-S-Tab"><action name="GoToDesktop"><to>previous</to></action></keybind>
+    <keybind key="C-A-Left"><action name="GoToDesktop"><to>left</to></action></keybind>
+    <keybind key="C-A-Right"><action name="GoToDesktop"><to>right</to></action></keybind>
+    <keybind key="C-A-S-Left"><action name="SendToDesktop"><to>left</to></action></keybind>
+    <keybind key="C-A-S-Right"><action name="SendToDesktop"><to>right</to></action></keybind>
   </keyboard>
   <mouse>
     <context name="Root">

@@ -34,7 +34,7 @@ def add_tree(src, dst):
                               'usr/share/applications/nautical-install.desktop'}:
             # The main app owns the launcher. The live installer is separate.
             continue
-        executable = rel.parts[:2] == ('usr', 'bin') or child.name == 'nautical-model-wait-ready'
+        executable = rel.parts[:2] == ('usr', 'bin') or child.name in {'nautical-model-wait-ready', 'select-session'}
         put(child, dst / rel, 0o755 if executable else 0o644)
 
 
@@ -52,15 +52,17 @@ def stage(module, dest, compiled, keys, assets, version):
     elif module == 'voice':
         put(assets / 'ggml-base.en.bin', dest / 'usr/share/nautical/voice/ggml-base.en.bin')
         put(assets / 'WHISPER-LICENSE', dest / 'usr/share/licenses/nautical-voice-en/WHISPER-LICENSE')
-    elif module in ('app', 'assistant', 'workbench'):
-        stage_target = {'app':'stage', 'assistant':'install-files', 'workbench':'install'}[module]
+    elif module in ('app', 'assistant', 'workbench', 'host'):
+        stage_target = {'app':'stage', 'host':'stage', 'assistant':'install-files', 'workbench':'install'}[module]
         subprocess.run(['make', '-C', compiled / module, stage_target, f'DESTDIR={dest}',
                         'PREFIX=/usr', f'CARGO_TARGET_DIR={compiled}/target',
                         f'BIN_PATH={binary}/nautical-workbench',
-                        f'BINARY={binary}/nautical', 'CARGO_FLAGS=--locked --release --offline'], check=True)
+                        f'BINARY={binary}/{"nautical-host" if module == "host" else "nautical"}',
+                        'CARGO_FLAGS=--locked --release --offline'], check=True)
     else:
         add_tree(code / 'overlay', dest)
         if module == 'runtime':
+            put(PROJECT/'installer/addons/nautical-media', dest/'usr/bin/nautical-media', 0o755)
             put(binary / 'nautical-model', dest / 'usr/bin/nautical-model', 0o755)
             add_tree(code / 'docs', dest / 'usr/share/doc/nautical-model')
         if module == 'recovery':

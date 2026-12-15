@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Offline Assistant, Memory &amp; Voice — Nautical OS Handbook</title>
+  <title>Offline Assistant, Models &amp; Privacy — Nautical OS Handbook</title>
   <link rel="icon" type="image/svg+xml" href="assets/nautical-star.svg">
   <link rel="stylesheet" href="assets/handbook.css">
 </head>
@@ -34,13 +34,14 @@
     <nav id="sidebar" class="sidebar" aria-label="Handbook chapters">
       <div class="nav-group-label">Chapters</div>
       <ul class="nav-list">
-        <li><a href="index.html">Overview &amp; Start Here</a></li>
+        <li><a href="index.html">Overview &amp; First-Day Checklist</a></li>
         <li><a href="install.html">Safe UEFI Installation &amp; Encryption</a></li>
-        <li><a href="desktop.html">Desktop, Terminal, Waybar &amp; Projects</a></li>
+        <li><a href="desktop.html">Desktop, Terminal &amp; Waybar</a></li>
+        <li><a href="development.html">Local Development &amp; Self-Hosting</a></li>
         <li><a href="packages-containers.html">Packages, Upgrades, AUR &amp; Docker</a></li>
-        <li><a href="recovery.html">Snapshots, Backups &amp; Recovery</a></li>
-        <li><a href="assistant.html" aria-current="page">Offline Assistant, Memory &amp; Voice</a></li>
-        <li><a href="troubleshooting.html">Troubleshooting, NVIDIA &amp; LTS</a></li>
+        <li><a href="recovery.html">Snapshots, Backups &amp; Root Audit</a></li>
+        <li><a href="assistant.html" aria-current="page">Offline Assistant, Models &amp; Privacy</a></li>
+        <li><a href="troubleshooting.html">Troubleshooting, NVIDIA, LTS &amp; VMs</a></li>
       </ul>
       <div class="nav-group-label">Quick Reference</div>
       <ul class="nav-list">
@@ -54,95 +55,135 @@
 
     <main id="main-content" class="content" tabindex="-1">
       <section class="hero">
-        <p class="hero-kicker">Chapter 5 · Local AI &amp; Privacy</p>
-        <h1>Offline Assistant, Memory &amp; Voice</h1>
-        <p>Run optional local models on loopback port <code>8787</code>, stay in No-AI mode by default, keep private SQLite memory under strict permissions, and control microphone consent.</p>
+        <p class="hero-kicker">Chapter 6 · Local AI, Models &amp; Privacy</p>
+        <h1>Offline Assistant, Local Models &amp; Privacy</h1>
+        <p>Use the <code>nautical</code> CLI and <code>nautical-ui</code> GTK4 app with or without a local model, add signed ISO payloads later with <code>nautical-media</code>, customize your master prompt, and control memory and microphone privacy.</p>
       </section>
-
-      <div class="callout warn">
-        <div class="callout-title">Implementation Status Transparency</div>
-        <p>The local model manager <code>nautical-model</code> and its systemd user units are implemented and ready to manage local serving. In the current repository tree, the higher-level <code>nautical</code> assistant CLI and <code>nautical-ui</code> GTK shell have core internal modules (private SQLite storage, confirmation guard, local docs ingestion, and one-shot voice capture) while their top-level user entrypoints remain under active integration. This chapter documents both the live <code>nautical-model</code> commands and the verified architecture of those assistant modules.</p>
-      </div>
 
       <figure class="figure">
         <img src="assets/illustrations/offline-assistant-architecture.svg" alt="Architecture diagram of Nautical's offline assistant: human input and one-shot local voice, policy and private 0600 SQLite store with confirmation guard, and local model runtime on 127.0.0.1:8787.">
-        <figcaption>Figure 4: All inference stays on <code>127.0.0.1:8787</code>. No arbitrary commands from model text are ever executed.</figcaption>
+        <figcaption>Figure 5: All inference stays on <code>127.0.0.1:8787</code> (alias <code>nautical</code>). The assistant never downloads weights or executes arbitrary shell commands from model text.</figcaption>
       </figure>
 
-      <h2 id="profiles">Model Profiles: Light, Full, and None (No-AI)</h2>
-      <p>System model weights live under <code>/var/lib/nautical/models/</code> and isolated runtimes live under <code>/opt/nautical/runtime/</code>.</p>
+      <h2 id="assistant-basics">Using <code>nautical</code> CLI &amp; <code>nautical-ui</code></h2>
+      <p>You can inspect system health, search manuals, and manage project notes completely without a model. Short queries for RAM, swap, CPU, GPU, or free space return measured values directly:</p>
+      <pre><code># Terminal CLI (works even with no model running)
+nautical status
+nautical diagnose --quick
+nautical ask -- "How much RAM is available right now?"
+nautical inspect storage.usage '{"mount_id":"root"}'
+nautical chat --project workshop
+nautical operations</code></pre>
+      <p>Launch the GTK4 desktop assistant directly or via hotkeys:</p>
+      <pre><code>nautical-ui                 # Main workspace (SUPER + A)
+nautical-ui --sidebar       # Compact sidebar (SUPER + S)
+nautical-ui --float         # Floating panel (SUPER + Shift + Space)
+nautical-ui --voice         # Floating panel + 8s local recording (SUPER + Shift + V)
+nautical-ui --diagnostics   # Diagnostics &amp; optional user timer (SUPER + Shift + D)
+nautical-ui --models        # Local model server &amp; GGUF/HF importer
+nautical-ui --docs          # Manuals, local imports &amp; optional online fetch
+nautical-ui --memory        # Project &amp; shared notes
+nautical-ui --settings      # Prompt, style, privacy &amp; permissions (SUPER + Shift + ,)
+nautical-ui --welcome       # Setup guide</code></pre>
+
+      <h2 id="profiles-headroom">Model Profiles, GGUF CPU &amp; NVIDIA Headroom Defaults</h2>
+      <p>System models live under <code>/var/lib/nautical/models/</code> and isolated runtimes under <code>/opt/nautical/runtime/</code>. Starting a model is always explicit—<strong>No-AI mode is the default</strong> at login.</p>
       <ul>
-        <li><strong>None / No-AI (supported default):</strong> No model service runs in the background, freeing all RAM and GPU VRAM. The entire operating system works normally without AI.</li>
-        <li><strong>Light profile:</strong> Smaller bundled local model profile intended for systems with moderate memory or CPU fallback.</li>
-        <li><strong>Full profile:</strong> Larger bundled local model profile intended for systems with higher VRAM or RAM capacity.</li>
-        <li><strong>Custom local models:</strong> You may import local HuggingFace directories (<code>.safetensors</code> + <code>config.json</code> + tokenizer) or <code>.gguf</code> files. Unsafe remote-code hooks (<code>auto_map</code>, <code>.py</code> files, pickle weights) are rejected by security policy.</li>
+        <li><strong>NVIDIA measured headroom (vLLM CUDA):</strong> <code>nautical-model</code> queries <code>nvidia-smi</code> for total and free VRAM, reserves at least <strong>1 GiB</strong> for the desktop, caps defaults at ~<strong>5.5 GiB</strong> (<code>light</code>) and ~<strong>9.0 GiB</strong> (<code>full</code>) bounded by <code>gpu_memory_utilization</code> (default <code>0.85</code>), defaults to <code>max_num_seqs_gpu = 1</code> and <code>--enforce-eager</code>, and automatically falls back to CPU GGUF when spendable VRAM is below <strong>3.75 GiB</strong> (<code>light</code>) or <strong>7.0 GiB</strong> (<code>full</code>).</li>
+        <li><strong>GGUF CPU support (<code>llama-server</code>):</strong> Systems without an NVIDIA GPU (or with limited VRAM) run optional sibling <code>light.gguf</code> / <code>full.gguf</code> files or any trusted local <code>.gguf</code> file via <code>/usr/bin/llama-server</code> on CPU. Hugging Face model folders require the optional vLLM runtime from the Complete ISO.</li>
+        <li><strong>Stock Qwen 7B Full profile note:</strong> If the installed Full manifest declares <code>fine_tuned: false</code> (upstream Qwen 7B Instruct), enable <strong>Settings → Assistant → Chat only</strong> (or <code>chat_only = true</code> in <code>preferences.toml</code>) for plain general conversation.</li>
       </ul>
 
-      <h2 id="nautical-model-cli">Managing Local Models with <code>nautical-model</code></h2>
-      <p>Inference binds strictly to loopback at <code>http://127.0.0.1:8787/v1/chat/completions</code> using the OpenAI-compatible model alias <code>nautical</code>:</p>
-      <pre><code># List bundled profiles (light, full), imported custom models, and providers
+      <pre><code># List profiles, imported models, and detected providers
 nautical-model list
-
-# Check serving state, loopback endpoint, systemd unit, and resource budgets
 nautical-model status
 
-# Start a model profile (GPU auto-detected, or force CPU-only)
+# Start Light or Full (auto-selects GPU or CPU GGUF), or force CPU
 nautical-model start light
 nautical-model start light --cpu
 nautical-model start full --gpu-memory 0.80 --context 8192
 
-# Preview exact launch command and offline env vars without starting
+# Validate without starting a service
 nautical-model start light --cpu --dry-run
 
-# Stop serving cleanly and return to No-AI mode
-nautical-model stop
+# Import a local trusted .gguf file or HF folder (no copy; SHA-256 verified)
+nautical-model import /path/to/model.gguf --name my-model --set-default
+nautical-model start custom --cpu
 
-# Import a local HuggingFace folder or .gguf file (no weights copied; SHA-256 verified)
-nautical-model import /path/to/model --name my-model
+# Stop serving cleanly and return to No-AI mode (auto-unloads after 30m idle)
+nautical-model stop</code></pre>
 
-# View or adjust user preferences (~/.config/nautical/model.toml)
-nautical-model config show
-nautical-model config set idle_unload_minutes 30</code></pre>
-      <p>By default, <code>nautical-model-idle.timer</code> automatically unloads an idle model after <strong>30 minutes</strong> (set <code>idle_unload_minutes</code> to <code>0</code> to disable auto-unload).</p>
+      <h2 id="nautical-media">Adding Runtime, Light, or Full Later via <code>nautical-media</code></h2>
+      <p>If you installed Nautical in <strong>No model</strong> mode (or installed only Light) and later want to add the CUDA vLLM runtime, Light, or Full from the verified original <strong>Complete ISO</strong>:</p>
+      <ol>
+        <li>Mount the original Complete ISO <strong>read-only</strong> as <code>iso9660</code> (for example at <code>/mnt/nautical-iso</code>).</li>
+        <li>Inspect the signed manifests on the mounted ISO (no root required):
+          <pre><code>nautical-media list --media /mnt/nautical-iso</code></pre>
+        </li>
+        <li>Add only the payload(s) you want (requires <code>sudo</code> and interactive confirmation—you will be prompted to type <code>ADD runtime</code>, <code>ADD light</code>, or <code>ADD full</code>):
+          <pre><code># Add only the CUDA vLLM runtime (/opt/nautical/runtime)
+sudo nautical-media add runtime --media /mnt/nautical-iso
 
-      <h2 id="safety-boundaries">Action Boundaries &amp; Human Confirmation</h2>
-      <p>By contract and design in <code>assistant/</code>:</p>
+# Add the Light or Full model profile (/var/lib/nautical/models)
+sudo nautical-media add light --media /mnt/nautical-iso
+sudo nautical-media add full --media /mnt/nautical-iso</code></pre>
+        </li>
+      </ol>
+      <div class="callout ok">
+        <div class="callout-title">How <code>nautical-media</code> protects your system</div>
+        <p>It requires an existing read-only <code>iso9660</code> mount, verifies detached binary GPG signatures against <code>/usr/share/pacman/keyrings/nautical.gpg</code>, checks SHA-256 digests and free space (leaving at least 1 GiB free), never overwrites existing files or preferences, and starts no services automatically.</p>
+      </div>
+
+      <h2 id="prompts-preferences">Master Prompt &amp; User Preferences</h2>
+      <p>Initialize and inspect your personal assistant instructions under <code>~/.config/nautical/assistant/</code>:</p>
+      <pre><code>nautical prompt init
+nautical prompt path
+nautical prompt show</code></pre>
       <ul>
-        <li><strong>No arbitrary command execution:</strong> Model text never directly runs shell commands or modifies your system.</li>
-        <li><strong>Explicit human confirmation:</strong> Any supported maintenance preview (such as a planned package transaction or allowlisted service restart) produces a preview with a single-use opaque confirmation token that expires in 5 minutes. The language model has no route to approve or apply changes.</li>
-        <li><strong>No automatic downloads:</strong> The assistant does not silently fetch remote binaries, scripts, or models.</li>
+        <li><strong><code>master.md</code>:</strong> Assistant name, writing preferences, and workflow guidance. The <strong>first 1,100 characters</strong> are included—keep key instructions near the top.</li>
+        <li><strong><code>personalities/</code>:</strong> Choose or customize <code>professional.md</code>, <code>conversational.md</code>, <code>educational.md</code>, <code>concise.md</code>, or <code>custom.md</code> (first <strong>320 characters</strong> included).</li>
+        <li><strong><code>preferences.toml</code>:</strong> Supports <code>chat_only = true</code> (plain conversation, no model-selected operations), <code>memory = false</code>, <code>retrieval = false</code>, <code>max_tools</code> (1–8), and <code>timeout_seconds</code>. Override endpoint/model with <code>NAUTICAL_ENDPOINT</code> and <code>NAUTICAL_MODEL</code> (loopback HTTP only; redirects and proxies disabled).</li>
       </ul>
 
-      <h2 id="private-memory">Private Local Memory</h2>
-      <p>When assistant memory is used, notes are stored locally in a personal SQLite database (<code>nautical.sqlite3</code>) inside a user-owned directory with mode <code>0700</code> and database file mode <code>0600</code> (with <code>PRAGMA secure_delete=ON</code>):</p>
+      <h2 id="privacy-memory-voice">Privacy of Memory, Chat History &amp; Voice</h2>
+      <h3>Private Local Memory</h3>
+      <p>Memories are stored locally in <code>~/.local/share/nautical/assistant/</code> (directory mode <code>0700</code>, SQLite database mode <code>0600</code>). Storage is <strong>not independently encrypted</strong>—rely on LUKS2 full-disk encryption and standard account controls. Basic redaction blocks common credential and key patterns, but cannot catch every secret—never enter passwords, tokens, or private keys in prompts or notes.</p>
+      <pre><code>nautical memory add --global -- "Prefer concise answers."
+nautical memory add --project workshop --ttl-days 30 -- "Build uses Rust."
+nautical memory list --project workshop
+nautical memory snapshot --ttl-days 7     # Optional OS/RAM/GPU/package inventory
+nautical memory overview</code></pre>
       <ul>
-        <li><strong>Automatic secret redaction:</strong> Lines matching passwords, API keys, bearer tokens, private key blocks, JWTs, or email credentials are stripped or rejected before saving or sending to the local model.</li>
-        <li><strong>Scoped &amp; expirable:</strong> Memories can be scoped globally or per project slug and optionally given an expiration window.</li>
-        <li><strong>Your data stays local:</strong> Nothing is synced to any remote service.</li>
+        <li><strong>Scoped isolation:</strong> Project notes stay inside their project; only <code>--global</code> notes are shared across projects. Note that <code>nautical memory clear</code> permanently deletes every note in the selected scope without an extra prompt—double-check the scope first.</li>
+        <li><strong>Chat history off by default:</strong> In <code>nautical-ui</code>, saved per-project chat history (<code>~/.local/state/nautical/ui/chat-*.json</code>) is <strong>off initially</strong>. When enabled, it stores up to 40 exchanges and includes at most 5 recent exchanges (capped at 8 KiB) in the next prompt. Clear saved messages any time in <strong>Settings → Privacy</strong>.</li>
       </ul>
 
-      <h2 id="voice-consent">Microphone Consent &amp; Offline Voice</h2>
-      <p>Voice input is strictly opt-in and runs 100% locally using <code>arecord</code> (from <code>alsa-utils</code>) piped in memory to <code>whisper-cli</code> with the local model <code>/usr/share/nautical/voice/ggml-base.en.bin</code> (overrideable via <code>NAUTICAL_WHISPER_MODEL</code>):</p>
+      <h3>Offline Voice &amp; Microphone Consent</h3>
+      <p>Voice uses <code>arecord</code> piped directly in memory to <code>whisper-cli</code> with <code>/usr/share/nautical/voice/ggml-base.en.bin</code> (or <code>NAUTICAL_WHISPER_MODEL</code>). <strong>No audio files are ever written to disk.</strong></p>
       <ul>
-        <li><strong>One-shot capture only:</strong> Recording runs for a bounded window (timed or hold-to-talk) and stops immediately if the UI closes.</li>
-        <li><strong>No audio saved to disk:</strong> PCM audio is passed directly over a pipe to <code>whisper-cli</code> and discarded from memory.</li>
-        <li><strong>Draft-only wake behavior:</strong> Even when voice is triggered (<kbd>SUPER</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd> via <code>nautical-launch-ui --voice</code> once UI integration is active), transcription only populates a text draft—it never auto-submits a prompt or approves a system action.</li>
-        <li><strong>Hardware &amp; mixer control:</strong> You can mute or disable your microphone globally at any time in <code>pavucontrol</code> or via <code>wpctl set-mute @DEFAULT_AUDIO_SOURCE@ 1</code>.</li>
+        <li><strong>Manual capture:</strong> Hold <kbd>Ctrl</kbd>+<kbd>Space</kbd> (up to 30 seconds) and release, or click the microphone button for an 8-second capture. Press <kbd>Esc</kbd> to discard.</li>
+        <li><strong>Draft-only guarantee:</strong> Transcription always creates an editable draft—it never auto-sends a prompt or approves an action. The speaker button reads up to 2,500 characters via <code>espeak-ng</code>.</li>
+        <li><strong>Optional wake phrase:</strong> Wake listening ("Hey Nautical") is <strong>off initially</strong>. Enable it in <strong>Settings → Privacy</strong> and click the wake control in chat; it stops automatically after one request, cancellation, leaving chat, or 29 minutes. Mute your mic globally any time with <code>wpctl set-mute @DEFAULT_AUDIO_SOURCE@ 1</code>.</li>
       </ul>
 
-      <h2 id="tool-learning">Offline Tool &amp; Documentation Learning</h2>
-      <p>Nautical's documentation store indexes local manual pages and plain-text/HTML documentation (up to 2 MiB per file, including <code>.gz</code> man pages) into a local SQLite FTS5 full-text index:</p>
-      <ul>
-        <li><strong>Never executes the indexed tool:</strong> Ingesting documentation reads files only—it never invokes the program being documented.</li>
-        <li><strong>Sanitized before indexing:</strong> Control characters, private keys, and personal home paths are sanitized before storage.</li>
-        <li><strong>Offline by default:</strong> Network documentation fetching is never part of the model's operation vocabulary.</li>
-      </ul>
+      <h2 id="docs-and-changes">Offline Manuals &amp; Reviewed Maintenance</h2>
+      <p>Index local manuals without executing the indexed program (2 MiB expanded limit per file; online <code>docs fetch</code> is an explicit operator command limited to approved official HTTPS hosts):</p>
+      <pre><code>nautical docs index tar
+nautical docs search --tool tar -- extract
+nautical docs import --tool mytool --version 2.4 --license "Local reference" -- ./manual.md
+nautical docs sources</code></pre>
+      <p>Maintenance changes always require an explicit preview and a separate human confirmation code (valid 5 minutes, single-use; service restarts are limited by root-owned policy to allowlisted active units <code>bluetooth.service</code> and <code>cups.service</code>):</p>
+      <pre><code>nautical plan update
+nautical plan restart bluetooth.service
+nautical approve --confirm -- &lt;CODE&gt;
+nautical cancel -- &lt;CODE&gt;
+nautical audit --project default</code></pre>
 
       <nav class="pager" aria-label="Chapter navigation">
-        <a href="recovery.html"><small>← Previous</small>Snapshots, Backups &amp; Recovery</a>
-        <a href="troubleshooting.html"><small>Next Chapter →</small>Troubleshooting, NVIDIA &amp; LTS</a>
+        <a href="recovery.html"><small>← Previous</small>Snapshots, Backups &amp; Root Audit</a>
+        <a href="troubleshooting.html"><small>Next Chapter →</small>Troubleshooting, NVIDIA, LTS &amp; VMs</a>
       </nav>
-      <p class="footer-note">Nautical OS Offline Handbook · Chapter 5</p>
+      <p class="footer-note">Nautical OS Offline Handbook · Chapter 6</p>
     </main>
   </div>
 

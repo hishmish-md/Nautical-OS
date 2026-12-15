@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 import re
+import stat
 import subprocess
 from pathlib import Path, PurePosixPath
 
@@ -12,6 +13,38 @@ MEDIA = Path("/run/archiso/bootmnt/nautical")
 SYSTEM = "x86_64/target.sfs"
 RUNTIME = "runtime/runtime.sfs"
 CHUNK = 4 * 1024**2
+KEYRING = Path("/usr/share/pacman/keyrings/nautical.gpg")
+
+
+def trusted_key():
+    key = KEYRING.lstat()
+    check(stat.S_ISREG(key.st_mode) and key.st_uid == 0 and not key.st_mode & 0o022,
+          "The Nautical verification key in the live system is unsafe.")
+    return KEYRING
+
+
+def authenticate(path, data):
+    """Verify the exact manifest bytes parsed below against the live image's public key."""
+    signature = Path(str(path) + ".sig")
+    check(signature.is_file() and signature.resolve() == signature
+          and 0 < signature.stat().st_size <= 256 * 1024,
+          f"Missing or invalid signature for {path.name}.")
+    with signature.open("rb") as stream:
+        check(int.from_bytes(stream.read(1), "big") & 0x80, f"Expected a binary signature for {path.name}.")
+        stream.seek(0)
+        result = subprocess.run(
+            ["/usr/bin/gpgv", "--keyring", trusted_key(), "--status-fd=1", "--weak-digest", "SHA1",
+             "--", f"/proc/self/fd/{stream.fileno()}", "-"],
+            pass_fds=(stream.fileno(),), input=data, stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL, timeout=30, env={"PATH": "/usr/bin", "HOME": "/",
+                                                       "LC_ALL": "C", "GNUPGHOME": "/nonexistent"})
+    records = [line.split() for line in result.stdout.splitlines() if line.startswith(b"[GNUPG:] ")]
+    valid = [row for row in records if len(row) >= 11 and row[1] == b"VALIDSIG"]
+    failed = {b"BADSIG", b"ERRSIG", b"NO_PUBKEY", b"EXPSIG", b"EXPKEYSIG",
+              b"REVKEYSIG", b"NODATA", b"BADARMOR", b"FAILURE"}
+    check(result.returncode == 0 and len(valid) == 1 and valid[0][9] in (b"8", b"9", b"10", b"12", b"14")
+          and valid[0][10] == b"00" and not any(len(row) > 1 and row[1] in failed for row in records),
+          f"Signature verification failed for {path.name}. Use an authentic Nautical installation medium.")
 
 
 def profile_item(media, item):
@@ -32,10 +65,12 @@ def profile_item(media, item):
 
 
 def manifest(path):
-    check(path.is_file() and not path.is_symlink() and path.stat().st_size <= 8 * 1024**2,
+    check(path.is_file() and path.resolve() == path and path.stat().st_size <= 8 * 1024**2,
           f"Missing or invalid checksum file {path.name}.")
+    data = path.read_bytes()
+    authenticate(path, data)
     hashes = {}
-    for line in path.read_text(encoding="utf-8").splitlines():
+    for line in data.decode("utf-8").splitlines():
         match = re.fullmatch(r"([a-fA-F0-9]{64}) [ *]([^\x00-\x1f\\]+)", line)
         check(match, f"Invalid SHA-256 entry in {path.name}.")
         digest, name = match.groups()

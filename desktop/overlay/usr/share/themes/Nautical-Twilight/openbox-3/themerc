@@ -1,0 +1,83 @@
+# Nautical OS — Openbox Twilight Dark Theme
+# Matches the deep maritime twilight & luminous horizon blue Hyprland theme.
+
+border.width: 2
+padding.width: 8
+padding.height: 5
+window.handle.width: 3
+window.client.padding.width: 0
+window.client.padding.height: 0
+menu.overlap.x: -2
+menu.overlap.y: 0
+
+window.active.border.color: #38BDF8
+window.inactive.border.color: #1E3352
+window.active.client.color: #0E1F3A
+window.inactive.client.color: #071120
+
+window.active.title.bg: flat solid
+window.active.title.bg.color: #162C4E
+window.active.label.bg: parentrelative
+window.active.label.text.color: #E6F1FC
+window.active.handle.bg: flat solid
+window.active.handle.bg.color: #0C1B33
+window.active.grip.bg: flat solid
+window.active.grip.bg.color: #38BDF8
+
+window.inactive.title.bg: flat solid
+window.inactive.title.bg.color: #0C1B33
+window.inactive.label.bg: parentrelative
+window.inactive.label.text.color: #94AFCB
+window.inactive.handle.bg: flat solid
+window.inactive.handle.bg.color: #071120
+window.inactive.grip.bg: flat solid
+window.inactive.grip.bg.color: #1E3352
+
+window.active.button.unpressed.bg: parentrelative
+window.active.button.unpressed.image.color: #38BDF8
+window.active.button.hover.bg: flat solid
+window.active.button.hover.bg.color: #1D3A66
+window.active.button.hover.image.color: #7DD3FC
+window.active.button.pressed.bg: flat solid
+window.active.button.pressed.bg.color: #38BDF8
+window.active.button.pressed.image.color: #04101F
+window.active.button.disabled.bg: parentrelative
+window.active.button.disabled.image.color: #476082
+
+window.inactive.button.unpressed.bg: parentrelative
+window.inactive.button.unpressed.image.color: #476082
+window.inactive.button.hover.bg: flat solid
+window.inactive.button.hover.bg.color: #162C4E
+window.inactive.button.hover.image.color: #E6F1FC
+window.inactive.button.pressed.bg: flat solid
+window.inactive.button.pressed.bg.color: #1E3352
+window.inactive.button.pressed.image.color: #E6F1FC
+window.inactive.button.disabled.bg: parentrelative
+window.inactive.button.disabled.image.color: #1E3352
+
+menu.border.width: 1
+menu.border.color: #254E80
+menu.items.bg: flat solid
+menu.items.bg.color: #0E1F3A
+menu.items.text.color: #E6F1FC
+menu.items.active.bg: flat solid
+menu.items.active.bg.color: #16355B
+menu.items.active.text.color: #7DD3FC
+menu.items.disabled.text.color: #476082
+menu.title.bg: flat solid
+menu.title.bg.color: #0C1B33
+menu.title.text.color: #38BDF8
+menu.separator.color: #1E3352
+menu.separator.padding.width: 6
+menu.separator.padding.height: 4
+
+osd.border.width: 2
+osd.border.color: #38BDF8
+osd.bg: flat solid
+osd.bg.color: #0E1F3A
+osd.label.bg: parentrelative
+osd.label.text.color: #E6F1FC
+osd.hilight.bg: flat solid
+osd.hilight.bg.color: #38BDF8
+osd.unhilight.bg: flat solid
+osd.unhilight.bg.color: #162C4E

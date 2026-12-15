@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Nautical OS User Handbook</title>
-  <meta name="description" content="Offline user handbook for Nautical OS — installation, Hyprland desktop, packages, containers, snapshots, backups, local AI, and troubleshooting.">
+  <meta name="description" content="Offline user handbook for Nautical OS — first-day checklist, safe UEFI installation, Hyprland desktop, local development, self-hosting, packages, snapshots, local AI, and troubleshooting.">
   <link rel="icon" type="image/svg+xml" href="assets/nautical-star.svg">
   <link rel="stylesheet" href="assets/handbook.css">
 </head>
@@ -39,13 +39,14 @@
     <nav id="sidebar" class="sidebar" aria-label="Handbook chapters">
       <div class="nav-group-label">Chapters</div>
       <ul class="nav-list">
-        <li><a href="index.html" aria-current="page">Overview &amp; Start Here</a></li>
+        <li><a href="index.html" aria-current="page">Overview &amp; First-Day Checklist</a></li>
         <li><a href="install.html">Safe UEFI Installation &amp; Encryption</a></li>
-        <li><a href="desktop.html">Desktop, Terminal, Waybar &amp; Projects</a></li>
+        <li><a href="desktop.html">Desktop, Terminal &amp; Waybar</a></li>
+        <li><a href="development.html">Local Development &amp; Self-Hosting</a></li>
         <li><a href="packages-containers.html">Packages, Upgrades, AUR &amp; Docker</a></li>
-        <li><a href="recovery.html">Snapshots, Backups &amp; Recovery</a></li>
-        <li><a href="assistant.html">Offline Assistant, Memory &amp; Voice</a></li>
-        <li><a href="troubleshooting.html">Troubleshooting, NVIDIA &amp; LTS</a></li>
+        <li><a href="recovery.html">Snapshots, Backups &amp; Root Audit</a></li>
+        <li><a href="assistant.html">Offline Assistant, Models &amp; Privacy</a></li>
+        <li><a href="troubleshooting.html">Troubleshooting, NVIDIA, LTS &amp; VMs</a></li>
       </ul>
       <div class="nav-group-label">Quick Reference</div>
       <ul class="nav-list">
@@ -61,11 +62,25 @@
       <section class="hero">
         <p class="hero-kicker">Nautical OS · Arch Linux · Offline Edition</p>
         <h1>Nautical OS User Handbook</h1>
-        <p>A concise, offline-first reference for running, maintaining, and troubleshooting Nautical OS—designed for new Linux users, software developers, and server administrators.</p>
+        <p>A concise, offline-first reference for installing, running, developing on, and maintaining Nautical OS—built for new Linux users, software developers, and local self-hosters.</p>
       </section>
 
+      <h2 id="first-day-checklist">First-Day Checklist</h2>
+      <p>Just signed in for the first time? Walk through these six quick, safe steps—no terminal experience required to start:</p>
+      <ol>
+        <li><strong>Run the setup guide:</strong> Open <code>nautical-ui --welcome</code> (or press <kbd>SUPER</kbd>+<kbd>A</kbd>) to review your theme, privacy preferences, and optional model status. You can skip local AI setup completely and still use the full desktop.</li>
+        <li><strong>Learn five essential shortcuts:</strong> <kbd>SUPER</kbd>+<kbd>Space</kbd> opens apps (Fuzzel), <kbd>SUPER</kbd>+<kbd>Return</kbd> opens Terminal (Kitty), <kbd>SUPER</kbd>+<kbd>Q</kbd> closes a window, <kbd>SUPER</kbd>+<kbd>T</kbd> toggles Light/Twilight, and <kbd>SUPER</kbd>+<kbd>/</kbd> shows all shortcuts (or print the <a href="hotkeys.html">One-Page Hotkey Sheet</a>).</li>
+        <li><strong>Check system &amp; recovery health:</strong> Open a terminal and run read-only checks:
+          <pre><code>nautical diagnose --quick
+nautical-recovery status</code></pre>
+        </li>
+        <li><strong>Connect to your network &amp; run your first full upgrade:</strong> Click the Waybar network icon (or run <code>nm-connection-editor</code>), then update all packages together with <code>sudo pacman -Syu</code> (see <a href="packages-containers.html#upgrades">Why Full Upgrades Matter</a>).</li>
+        <li><strong>Configure your assistant prompt or stay in No-AI mode:</strong> Run <code>nautical prompt init</code> if you want to personalize assistant preferences, or keep local model serving stopped (<code>nautical-model status</code>). No model starts automatically at login.</li>
+        <li><strong>Plan an external backup:</strong> Btrfs snapshots protect against bad updates on the same drive, not drive failure. Connect an external USB drive and preview a safe non-destructive backup with <code>nautical-recovery backup</code> (see <a href="recovery.html">Chapter 5</a>).</li>
+      </ol>
+
       <h2 id="how-to-use">How to Use This Handbook</h2>
-      <p>Everything in this handbook lives locally under <code>/usr/share/nautical/handbook/</code> and requires no internet connection. Open it any time from your application launcher or terminal with <code>nautical-handbook</code>.</p>
+      <p>Everything in this handbook lives locally under <code>/usr/share/nautical/handbook/</code> and requires no internet connection. Open it any time from your application launcher or terminal with <code>nautical-handbook</code> (or <code>nautical-handbook --hotkeys</code>).</p>
       <ul>
         <li><strong>Instant local search:</strong> Press <kbd>/</kbd> anywhere to search across all chapters. Use <kbd>↑</kbd> / <kbd>↓</kbd> and <kbd>Enter</kbd> to jump directly to a section.</li>
         <li><strong>Theme matching:</strong> Press <kbd>t</kbd> or click <strong>Light / Twilight</strong> to match your Nautical desktop theme.</li>
@@ -77,17 +92,17 @@
         <div class="card">
           <span class="badge ok">Novice</span>
           <h3>New to Linux or Hyprland</h3>
-          <p>Start with <a href="install.html">Safe UEFI Installation</a>, learn the core keys on the <a href="hotkeys.html">Hotkey Sheet</a>, and read <a href="desktop.html">Desktop &amp; Waybar</a>. Remember you can always choose the classic Openbox X11 session at login.</p>
+          <p>Start with the <a href="#first-day-checklist">First-Day Checklist</a>, review <a href="install.html">Safe UEFI Installation</a>, print the <a href="hotkeys.html">Hotkey Sheet</a>, and read <a href="desktop.html">Desktop &amp; Waybar</a>. You can always pick the classic Openbox X11 session at SDDM (<kbd>F1</kbd>).</p>
         </div>
         <div class="card">
           <span class="badge">Developer</span>
-          <h3>Projects, Toolchains &amp; Containers</h3>
-          <p>Jump to <a href="desktop.html#projects-editors">Working with Projects &amp; Editors</a> and <a href="packages-containers.html">Packages, AUR &amp; Docker</a>. Git, Neovim, Python/uv, Rust, Go, Node.js, Clang, and Docker are preinstalled.</p>
+          <h3>Projects, Templates &amp; Containers</h3>
+          <p>Jump to <a href="development.html">Local Development &amp; Self-Hosting</a> for minimal Python, Rust, and container starter tutorials using <code>nautical-workbench</code>, plus <a href="packages-containers.html">Packages, AUR &amp; Docker</a>.</p>
         </div>
         <div class="card">
-          <span class="badge warn">Server / Admin</span>
+          <span class="badge warn">Server / Self-Hoster</span>
           <h3>Maintenance &amp; Reliability</h3>
-          <p>Review <a href="packages-containers.html#upgrades">Safe Upgrades</a>, <a href="recovery.html">Snapshots vs. Backups</a>, <a href="install.html#encryption">LUKS2 Trade-Offs</a>, and <a href="troubleshooting.html">Diagnostics &amp; LTS Kernel</a>.</p>
+          <p>Review <a href="development.html#self-hosting">Loopback-First Self-Hosting</a>, <a href="packages-containers.html#upgrades">Safe Upgrades</a>, <a href="recovery.html">Snapshots, Backups &amp; Offline Root Audit</a>, and <a href="troubleshooting.html">GRUB LTS &amp; Diagnostics</a>.</p>
         </div>
       </div>
 
@@ -95,36 +110,33 @@
       <div class="card-grid">
         <a class="card" href="install.html">
           <h3>1. Safe UEFI Installation</h3>
-          <p>Dedicated empty 64-bit UEFI drive rules, partition layout, and full-disk encryption trade-offs.</p>
+          <p>Dedicated empty 64-bit UEFI drive rules, disk minimums, dual-boot firmware menu, and optional LUKS2.</p>
         </a>
         <a class="card" href="desktop.html">
-          <h3>2. Desktop, Terminal &amp; Projects</h3>
-          <p>Hyprland vs. Openbox, Light/Twilight themes, Waybar, Kitty, settings, editors, and dev workflows.</p>
+          <h3>2. Desktop, Terminal &amp; Waybar</h3>
+          <p>Hyprland vs. Openbox X11, Light/Twilight themes, Waybar, Kitty, Control Center, and CLI tools.</p>
+        </a>
+        <a class="card" href="development.html">
+          <h3>3. Local Dev &amp; Self-Hosting</h3>
+          <p>Minimal Python, Rust, and container tutorials with <code>nautical-workbench</code>, editors, and loopback hosting.</p>
         </a>
         <a class="card" href="packages-containers.html">
-          <h3>3. Packages, AUR &amp; Docker</h3>
-          <p><code>pacman -Syu</code>, avoiding partial updates, non-root <code>makepkg</code>, and Docker root-privilege safety.</p>
+          <h3>4. Packages, AUR &amp; Docker</h3>
+          <p><code>pacman -Syu</code>, avoiding partial updates, opt-in AUR review &amp; <code>makepkg</code>, and Docker privilege safety.</p>
         </a>
         <a class="card" href="recovery.html">
-          <h3>4. Snapshots &amp; Backups</h3>
-          <p>Btrfs/Snapper vs. off-drive <code>rsync</code> backups using <code>nautical-recovery</code> and LTS kernel fallback.</p>
+          <h3>5. Snapshots, Backups &amp; Audit</h3>
+          <p><code>nautical-recovery</code> GUI/CLI, Btrfs Snapper vs. <code>rsync</code> backups, and offline <code>nautical-recovery-check</code>.</p>
         </a>
         <a class="card" href="assistant.html">
-          <h3>5. Offline Assistant &amp; Voice</h3>
-          <p>Light, Full, and No-AI profiles, <code>nautical-model</code>, private SQLite memory, mic consent, and tool docs.</p>
+          <h3>6. Offline Assistant &amp; Privacy</h3>
+          <p><code>nautical</code>, <code>nautical-ui</code>, <code>nautical-model</code>, <code>nautical-media</code> ISO add-ons, memory &amp; voice privacy.</p>
         </a>
         <a class="card" href="troubleshooting.html">
-          <h3>6. Troubleshooting &amp; Hardware</h3>
-          <p>Live fallback, Openbox X11, LTS kernel, NVIDIA open drivers, audio, networking, and diagnostics.</p>
+          <h3>7. Troubleshooting &amp; Hardware</h3>
+          <p>Diagnostics, GRUB LTS text recovery, UEFI boot workarounds, VM Openbox X11, and NVIDIA headroom.</p>
         </a>
       </div>
-
-      <h2 id="design-principles">Core Nautical Principles</h2>
-      <ul>
-        <li><strong>Offline-first:</strong> Installation, desktop themes, recovery tools, documentation, and optional local models work without an account or network connection.</li>
-        <li><strong>Explicit human control:</strong> Neither the installer nor the assistant runs destructive actions or arbitrary shell commands behind your back. Services like Docker and local AI inference stay off until you choose to start them.</li>
-        <li><strong>Honest scope:</strong> Commands in this handbook reflect what is actually packaged in Nautical OS. Components still under active integration (such as the top-level <code>nautical-ui</code> graphical shell and <code>nautical</code> assistant CLI entrypoint) are explicitly marked where referenced.</li>
-      </ul>
 
       <nav class="pager" aria-label="Chapter navigation">
         <span></span>

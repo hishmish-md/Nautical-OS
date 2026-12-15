@@ -14,7 +14,7 @@ return {
     inactive_opacity = 0.90,
     animations_enabled = true,
     reduced_motion = false,
-    border_active = "rgba(2563ebeb) rgba(0ea5e9d9) 45deg",
+    border_active = { colors = {"rgba(2563ebeb)", "rgba(0ea5e9d9)"}, angle = 45 },
     border_inactive = "rgba(cbd5e18c)",
     shadow = "rgba(0f172a29)",
     wallpaper = "~/.cache/nautical/wallpaper-light.png",

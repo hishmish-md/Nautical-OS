@@ -1,8 +1,7 @@
 import QtQuick
-import QtQuick.Controls
+import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import Qt5Compat.GraphicalEffects
-import SddmComponents 2.0
 
 Rectangle {
     id: root
@@ -30,7 +29,7 @@ Rectangle {
 
     function currentUserName() {
         if (userBox.currentIndex >= 0 && userModel.count > 0) {
-            return userModel.data(userModel.index(userBox.currentIndex, 0), Qt.UserRole + 1) || userBox.currentText
+            return userBox.currentValue || ""
         }
         return userModel.lastUser || ""
     }
@@ -58,11 +57,11 @@ Rectangle {
     }
 
     Component.onCompleted: {
-        // Default to Hyprland (Wayland) session on fresh boot; Openbox X11 remains selectable via F1
+        // Keep the session seeded for software-only virtual GPUs, even before first login.
         var preferred = (config.DefaultSession || "hyprland").toLowerCase()
-        if (sessionModel.count > 0 && (!userModel.lastUser || sessionModel.lastIndex < 0)) {
+        if (sessionModel.count > 0 && sessionModel.lastIndex < 0) {
             for (var i = 0; i < sessionModel.count; i++) {
-                var name = String(sessionModel.data(sessionModel.index(i, 0), Qt.DisplayRole) || "").toLowerCase()
+                var name = sessionBox.textAt(i).toLowerCase()
                 if (name.indexOf(preferred) !== -1) {
                     sessionBox.currentIndex = i
                     break
@@ -76,6 +75,7 @@ Rectangle {
         target: sddm
         function onLoginFailed() {
             errorMessage = "Authentication failed. Please check your password."
+            showPassword = false
             passwordInput.text = ""
             passwordInput.forceActiveFocus()
         }
@@ -158,8 +158,9 @@ Rectangle {
     }
 
     ColumnLayout {
+        visible: parent.height >= 650
         anchors.top: parent.top
-        anchors.topMargin: Math.max(44, parent.height * 0.08)
+        anchors.topMargin: parent.height < 735 ? 14 : Math.max(28, parent.height * 0.065)
         anchors.horizontalCenter: parent.horizontalCenter
         spacing: 4
 
@@ -167,7 +168,7 @@ Rectangle {
             id: clockLabel
             Layout.alignment: Qt.AlignHCenter
             font.family: root.uiFont
-            font.pixelSize: 64
+            font.pixelSize: root.height < 735 ? 44 : 64
             font.weight: Font.DemiBold
             color: root.textPrimary
         }
@@ -188,7 +189,7 @@ Rectangle {
         width: Math.min(430, parent.width - 48)
         implicitHeight: cardColumn.implicitHeight + 56
         anchors.centerIn: parent
-        anchors.verticalCenterOffset: 24
+        anchors.verticalCenterOffset: parent.height < 650 ? -20 : 24
         radius: 20
         color: root.glassFill
         border.color: root.glassBorder
@@ -253,6 +254,7 @@ Rectangle {
                     Layout.preferredHeight: 42
                     model: userModel
                     textRole: "realName"
+                    valueRole: "name"
                     currentIndex: root.userIndex
                     font.family: root.uiFont
                     font.pixelSize: 14
@@ -297,7 +299,7 @@ Rectangle {
                         text: "Caps Lock is ON"
                         font.family: root.uiFont
                         font.pixelSize: 11
-                        font.weight: Font.SemiBold
+                        font.weight: Font.DemiBold
                         color: "#D97706"
                     }
                 }
@@ -431,7 +433,7 @@ Rectangle {
                 text: "Sign In"
                 font.family: root.uiFont
                 font.pixelSize: 14
-                font.weight: Font.SemiBold
+                font.weight: Font.DemiBold
                 KeyNavigation.tab: suspendButton
                 KeyNavigation.backtab: sessionBox
                 onClicked: root.attemptLogin()
@@ -459,7 +461,7 @@ Rectangle {
     // Bottom keyboard hints + power controls bar
     Rectangle {
         anchors.bottom: parent.bottom
-        anchors.bottomMargin: 28
+        anchors.bottomMargin: parent.height < 735 ? 12 : 28
         anchors.horizontalCenter: parent.horizontalCenter
         implicitWidth: bottomRow.implicitWidth + 32
         height: 44
@@ -474,7 +476,7 @@ Rectangle {
             spacing: 14
 
             Label {
-                text: "Tab: Navigate   •   F1: Session   •   F2: User   •   Enter: Sign In"
+                text: root.width < 860 ? "F1  Session   •   F2  User" : "Tab  Navigate   •   F1  Session   •   F2  User   •   Enter  Sign in"
                 font.family: root.uiFont
                 font.pixelSize: 12
                 color: root.textMuted
@@ -483,6 +485,7 @@ Rectangle {
             Rectangle {
                 width: 1
                 height: 18
+                visible: suspendButton.visible || sddm.canReboot || sddm.canPowerOff
                 color: root.glassBorder
             }
 

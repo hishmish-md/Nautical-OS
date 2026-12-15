@@ -1,36 +1,41 @@
 # Nautical OS — Hyprland 0.57.2+ Lua, Control Center & Openbox X11 Fallback
 
 The complete, offline-ready desktop overlay for **Nautical OS** (Arch Linux, targeting **Hyprland 0.57.2+** native Lua configuration).
-Designed around white translucent frosted glass with cool blue accents (**Light**, default) and a deep maritime dark counterpart (**Twilight**), original scalable SVG artwork, a GTK4 **Nautical Control Center** (`nautical-settings`), an X11 SDDM Qt6 greeter defaulting to Hyprland Wayland, and a matching Openbox X11 fallback session for low-GPU VMs.
+Designed around white translucent frosted glass with cool blue accents (**Light**, default) and a deep maritime dark counterpart (**Twilight**), original scalable SVG artwork, a GTK4 **Nautical Control Center** (`nautical-settings`), privacy-first opt-in clipboard history, an X11 SDDM Qt6 greeter defaulting to Hyprland Wayland, and a matching Openbox + `tint2` + `xcompmgr` X11 fallback session for low-GPU VMs.
 
 ## Installer & Locale Integration
 
 - **Locale**: No fixed `LANG` or `LC_ALL` is hardcoded in Hyprland, `environment.d`, or Openbox; the system locale chosen during install (`/etc/locale.conf`) is inherited cleanly.
 - **Keyboard Layout**: `hyprland.lua` loads installer keyboard choices via `local ok, keyboard = pcall(dofile, "/etc/nautical/keyboard.lua")` with fallback `{ layout = "us", variant = "" }`. Openbox `autostart` also mirrors `/etc/nautical/keyboard.lua` via `setxkbmap` when present.
 - **First-Login Welcome**: Both Hyprland (`hl.on("hyprland.start", ...)`) and Openbox (`autostart`) invoke `nautical-launch-ui --welcome-once` after startup (silent no-op if `/usr/bin/nautical-ui` is absent).
+- **Installed OS Cleanliness**: No `/usr/bin/nautical-install` launcher or installer desktop shortcut is shipped in the installed OS overlay, and no duplicate launcher for `org.nautical.Assistant` is created.
+
+## Privacy-First Clipboard History (Off by Default)
+
+- Clipboard history recording is **disabled by default** so passwords and sensitive text are never stored automatically.
+- Pressing **`SUPER + V`** when disabled opens a helpful menu offering to launch **Nautical Settings → Clipboard & Privacy** (`nautical-settings --page privacy`).
+- When explicitly opted in from `nautical-settings`:
+  - **Session-only mode (default)**: stores `cliphist -db-path` strictly under `$XDG_RUNTIME_DIR/nautical/cliphist/db` (`0700` private directory), cleared automatically on logout/reboot.
+  - **Persistent mode (opt-in)**: stores under `$XDG_STATE_HOME/nautical/cliphist/db` (`0700`).
+  - **Never reads, modifies, or deletes** any existing user `~/.cache/cliphist/db`.
+  - Managed via `/usr/bin/nautical-clipboard-service` using exact tracked PIDs in `$XDG_RUNTIME_DIR/nautical/cliphist/pids.json` (no `killall` or wildcard process kills).
 
 ## Nautical Control Center (`nautical-settings`)
 
-Launch with **`SUPER + ,`**, from Waybar/SwayNC/Openbox menus, or via the `Nautical Settings` desktop entry (`org.nautical.Settings`). Built with Python 3 + GTK4 (`python-gobject`), offline, accessible, and requiring zero root privileges:
+Launch with **`SUPER + ,`**, from Waybar, SwayNC, `tint2`, or Openbox menus (`org.nautical.Settings`). Built with Python 3 + GTK4 (`python-gobject`), offline, accessible, and requiring zero root privileges:
 
-- **Appearance & Motion**: Switch between **Nautical Light** and **Nautical Twilight**, toggle **Animations**, **Transparency & Frosted Glass**, and **Reduced Motion**. Preferences are stored in user-owned `~/.config/nautical/desktop-settings.toml` (preserving unrelated user comments/sections) and applied live to both `hypr-theme.lua` and `waybar-theme.css` via `nautical-theme apply`.
-- **Displays, Audio & Connectivity**: Dynamically detects installed tools only — Displays (`nwg-displays` / `wdisplays` on Wayland, `arandr` on X11), Audio (`pavucontrol`), Network (`nm-connection-editor`), Bluetooth (`blueman-manager`), and Printers (`system-config-printer`), plus Session & Default Apps summary.
-- **Nautical Services & Support**: Shortcuts to Assistant Settings (`nautical-ui --settings`), System Recovery (`nautical-recovery` if available), Nautical Handbook (`nautical-handbook` if available), and System Diagnostics (`nautical-ui --diagnostics` or `nautical-fallback-diagnostics`).
-- **Hotkeys Cheatsheet**: Built-in searchable shortcut browser loaded from `/usr/share/nautical/shortcuts.toml`, plus quick overlay trigger (`SUPER + /` or `SUPER + F1`).
+- **Appearance & Motion**: Light/Twilight theme switch, **Animations**, **Transparency & Frosted Glass**, and **Reduced Motion** toggles persisted in user-owned `~/.config/nautical/desktop-settings.toml` (preserving unrelated user preferences) and applied live to `hypr-theme.lua` and `waybar-theme.css`.
+- **Clipboard & Privacy**: Privacy notice, explicit opt-in switch, session vs. persistent mode selector, image recording toggle, and one-click **Clear Clipboard History** action.
+- **Displays, Audio & Connectivity**: Launches available installed tools only — Displays (`nwg-displays` / `wdisplays` / `arandr`), Audio (`pavucontrol`), Network (`nm-connection-editor`), Bluetooth (`blueman-manager`), and Printers (`system-config-printer`).
+- **Nautical Services & Support**: Assistant Settings (`nautical-ui --settings`), System Recovery (`nautical-recovery`), Nautical Handbook (`nautical-handbook`), and System Diagnostics.
+- **Hotkeys Cheatsheet**: Built-in searchable shortcut reference loaded from `/usr/share/nautical/shortcuts.toml`.
 
-## GTK App ID Window Rules (`hyprland.lua`)
+## Openbox X11 Fallback Session
 
-- `org.nautical.Sidebar` — Floating, pinned, right edge with 12px margin, width `408`, height `90%`.
-- `org.nautical.Float` — Floating, centered, `610x460`.
-- `org.nautical.Settings` — Floating, centered, `920x640`.
-- `org.nautical.Assistant` — Normal tiled window (no float override).
-
-## System Completeness
-
-- **File Manager & Default Browser**: `thunar` (`thunar-volman`, `gvfs`, `tumbler`) and `firefox` configured in `/etc/skel/.config/mimeapps.list` with `xdg-utils`.
-- **Notifications & Agents**: `swaync` + `hyprpolkitagent` + XDG portals on Hyprland; `dunst` + `hyprpolkitagent` on Openbox X11 fallback.
-- **Screens & Lock**: `nwg-displays`, `hyprlock`, `hypridle --grace 2`, and `hyprpaper` (current `wallpaper { ... }` block syntax) on Wayland; `arandr`, `i3lock`, `feh`, `tint2`, `rofi`, and `nautical-fallback-terminal` (`kitty` -> `xterm`) on Openbox X11.
-- **SDDM**: X11 display server (`DisplayServer=x11`, no `weston`) with Qt6 + `qt6-5compat` frosted glass QML greeter and full keyboard login (`Tab`, `F1`, `F2`, `Enter`, `Esc`, `Ctrl+Alt+S/R/P`), defaulting to Hyprland Wayland.
+Selectable from SDDM (`F1`) as **Nautical Fallback (Openbox X11)**:
+- Preserves active `xcompmgr -n` compositing, `xset` blanking, `feh` sea-horizon wallpaper, `dunst` notifications, and `hyprpolkitagent`.
+- Polished `tint2` top bar with **Apps** button, quick launchers (Settings, Thunar, Terminal, Network Connections, Shortcuts), multi-desktop workspace switcher (1–4), system tray, battery, clock, and **Session (Power / Lock / Logout)** button.
+- Consistent `Nautical-Light` (and `Nautical-Twilight`) Openbox themes, complete desktop right-click menu (`menu.xml`), and mirrored hotkeys (`SUPER + ,` Settings, `SUPER + L` Lock via `i3lock`, `SUPER + V` Clipboard, `SUPER + Return` Terminal, `SUPER + Space` Rofi, `SUPER + E` Thunar, `SUPER + /` Shortcuts, `SUPER + Esc` Power Menu).
 
 ## Running Offline Validation
 

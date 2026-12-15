@@ -1,13 +1,74 @@
 #!/usr/bin/env sh
-# Nautical OS — Clipboard history picker using cliphist + fuzzel
+# Nautical OS — Privacy-first clipboard picker (SUPER + V)
+# When clipboard history is disabled (default), offers a quick choice to open Nautical Settings.
+# When opted in, uses Nautical's private cliphist DB path without touching ~/.cache/cliphist/db.
 
 set -eu
 
-if ! command -v cliphist >/dev/null 2>&1 || ! command -v fuzzel >/dev/null 2>&1; then
+menu_pick() {
+    PROMPT="$1"
+    WIDTH="$2"
+    LINES="$3"
+    if [ -n "${WAYLAND_DISPLAY:-}" ] && command -v fuzzel >/dev/null 2>&1; then
+        fuzzel --dmenu --prompt="$PROMPT" --width="$WIDTH" --lines="$LINES"
+    elif [ -n "${DISPLAY:-}" ] && command -v rofi >/dev/null 2>&1; then
+        RASI="${XDG_CONFIG_HOME:-$HOME/.config}/nautical/generated/rofi-theme.rasi"
+        if [ -f "$RASI" ]; then
+            rofi -dmenu -i -p "$PROMPT" -theme "$RASI"
+        else
+            rofi -dmenu -i -p "$PROMPT"
+        fi
+    else
+        return 1
+    fi
+}
+
+STATUS_JSON="$(nautical-clipboard-service status 2>/dev/null || printf '{"enabled": false}')"
+ENABLED="$(printf '%s' "$STATUS_JSON" | python3 -c 'import json,sys; print("1" if json.load(sys.stdin).get("enabled") else "0")' 2>/dev/null || echo 0)"
+
+if [ "$ENABLED" != "1" ]; then
+    CHOICE="$(printf '󰒓  Open Nautical Settings (Enable Clipboard History)\n󰍁  Keep Clipboard History Off (Private Default)\n' | menu_pick '✦ Clipboard (Off): ' 56 2)" || exit 0
+    case "$CHOICE" in
+        *"Open Nautical Settings"*)
+            exec nautical-settings --page privacy
+            ;;
+    esac
     exit 0
 fi
 
-CHOICE="$(cliphist list | fuzzel --dmenu --prompt='✦ Clipboard: ' --width=58 --lines=12)" || exit 0
+DB_PATH="$(nautical-clipboard-service db-path 2>/dev/null || true)"
+if [ -z "$DB_PATH" ] || ! command -v cliphist >/dev/null 2>&1; then
+    exit 0
+fi
+
+if [ ! -f "$DB_PATH" ]; then
+    CHOICE="$(printf '󰒓  Open Clipboard Privacy Settings\n󰋼  No clipboard items recorded in this session yet\n' | menu_pick '✦ Clipboard: ' 54 2)" || exit 0
+    case "$CHOICE" in
+        *"Open Clipboard Privacy Settings"*)
+            exec nautical-settings --page privacy
+            ;;
+    esac
+    exit 0
+fi
+
+ENTRIES="$(cliphist -db-path "$DB_PATH" list 2>/dev/null || true)"
+MENU_ITEMS="$(printf '󰃢  Clear Nautical Clipboard History\n󰒓  Clipboard Privacy Settings\n%s\n' "$ENTRIES")"
+CHOICE="$(printf '%s\n' "$MENU_ITEMS" | menu_pick '✦ Clipboard: ' 60 12)" || exit 0
 [ -n "$CHOICE" ] || exit 0
 
-printf '%s\n' "$CHOICE" | cliphist decode | wl-copy
+case "$CHOICE" in
+    *"Clear Nautical Clipboard History"*)
+        nautical-clipboard-service clear
+        if command -v notify-send >/dev/null 2>&1; then
+            notify-send -a "Nautical OS" "Clipboard cleared" "Nautical clipboard history has been wiped."
+        fi
+        exit 0
+        ;;
+    *"Clipboard Privacy Settings"*)
+        exec nautical-settings --page privacy
+        ;;
+esac
+
+if [ -n "${WAYLAND_DISPLAY:-}" ] && command -v wl-copy >/dev/null 2>&1; then
+    printf '%s\n' "$CHOICE" | cliphist -db-path "$DB_PATH" decode | wl-copy
+fi

@@ -1,0 +1,653 @@
+#!/usr/bin/python -ISB
+"""Prepare a one-boot Nautical text recovery clone from a numbered local Snapper snapshot."""
+import argparse
+from contextlib import contextmanager, ExitStack
+import ctypes
+import fcntl
+import hashlib
+import os
+from pathlib import Path
+import re
+import stat
+import struct
+import sys
+from typing import NamedTuple
+import uuid
+import xml.etree.ElementTree as ET
+
+GIB = 1024**3
+MIB = 1024**2
+SUBVOLUMES = {"/": "@", "/home": "@home", "/var/cache": "@cache", "/var/log": "@log",
+              "/var/lib/docker": "@docker", "/var/lib/nautical/models": "@models"}
+KERNELS = {"linux", "linux-lts"}
+MASKS = (
+    "snapper-cleanup.timer", "snapper-cleanup.service", "snapper-timeline.timer",
+    "snapper-timeline.service", "snapper-boot.timer", "snapper-boot.service",
+    "fstrim.timer", "fstrim.service", "NetworkManager.service", "systemd-networkd.service",
+    "sshd.socket", "sshd.service", "docker.service", "docker.socket", "containerd.service",
+    "bluetooth.service", "systemd-timesyncd.service", "sddm.service",
+)
+READ = os.O_RDONLY | os.O_NOFOLLOW | os.O_NOATIME | os.O_CLOEXEC | os.O_NONBLOCK
+DIR = READ | os.O_DIRECTORY
+EMPTY = bytes(16)
+SAFE_UUID = r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}"
+
+# Linux x86_64 <linux/btrfs.h>. No ioctl to delete a subvolume or change the default.
+FS_INFO = 0x8400941F
+GET_SUBVOL_INFO = 0x81F8943C
+SNAP_CREATE_V2 = 0x50009417
+# GET_SUBVOL_INFO exposes on-disk root item flags from btrfs_tree.h.
+# SNAP_CREATE_V2 has a distinct flag set and receives zero (writable).
+SUBVOL_RDONLY = 1
+
+
+class Refusal(RuntimeError):
+    pass
+
+
+def require(condition, reason):
+    if not condition:
+        raise Refusal(reason)
+
+
+def existing(fd, name):
+    try:
+        os.stat(name, dir_fd=fd, follow_symlinks=False)
+        return True
+    except FileNotFoundError:
+        return False
+
+
+def directory(stack, root, path):
+    fd = root
+    for name in path.split("/"):
+        require(name not in ("", ".", ".."), "Invalid directory name.")
+        fd = os.open(name, DIR, dir_fd=fd)
+        stack.callback(os.close, fd)
+    return fd
+
+
+@contextmanager
+def regular(root, path, maximum, minimum=0):
+    with ExitStack() as stack:
+        folder, _, name = path.rpartition("/")
+        fd = directory(stack, root, folder) if folder else root
+        probe = os.open(name, os.O_PATH | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=fd)
+        stack.callback(os.close, probe)
+        info = os.fstat(probe)
+        require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and info.st_uid == 0
+                and not info.st_mode & 0o022 and minimum <= info.st_size <= maximum,
+                "Missing, linked, writable or unusual system file. Inspect the target offline.")
+        data = os.open(name, READ, dir_fd=fd)
+        with os.fdopen(data, "rb") as stream:
+            require(os.path.samestat(info, os.fstat(data)), "File identity changed during inspection.")
+            yield stream
+
+
+def read(root, path, maximum=2 * MIB):
+    with regular(root, path, maximum) as stream:
+        return stream.read(maximum + 1).decode("utf-8")
+
+
+def digest(root, path, maximum=128 * MIB):
+    with regular(root, path, maximum) as stream:
+        return hashlib.file_digest(stream, "sha256").digest()
+
+
+class Mount(NamedTuple):
+    identity: str
+    fsroot: str
+    location: str
+    options: frozenset
+    filesystem: str
+    source: str
+
+
+def mounts():
+    rows = []
+    for line in Path("/proc/self/mountinfo").read_text(errors="surrogateescape").splitlines():
+        head, _, tail = line.partition(" - ")
+        fields, details = head.split(), tail.split()
+        require(len(fields) >= 6 and len(details) >= 3, "Unrecognized mount record.")
+        rows.append(Mount(fields[0], fields[3], fields[4], frozenset(fields[5].split(",")),
+                          details[0], details[1]))
+    return rows
+
+
+def live(rows):
+    require(sys.platform == "linux" and os.uname().machine == "x86_64" and os.geteuid() == 0,
+            "Boot the Nautical offline rescue entry on x86-64 and use its local root console.")
+    require("nautical.rescue=1" in Path("/proc/cmdline").read_text().split()
+            and Path("/usr/lib/calamares/nautical-disk-guard").read_text().strip() == "dedicated-disk-v2",
+            "Use Nautical offline rescue (local root console) from trusted installation media.")
+    discs = [r for r in rows if r.location == "/run/archiso/bootmnt"]
+    require(len(discs) == 1 and discs[0].filesystem == "iso9660" and "ro" in discs[0].options,
+            "The read-only Nautical installation medium is missing.")
+
+
+def selected_mounts(rows, pool, root, creating):
+    require(root != pool and all(re.fullmatch(r"/mnt/[A-Za-z0-9][A-Za-z0-9._-]{0,62}", p)
+                                 for p in (root, pool)),
+            "Choose distinct, direct mount points under /mnt.")
+    expected = {pool: ("btrfs", "/"), root: ("btrfs", "/@"),
+                root + "/boot": ("ext4", "/"), root + "/boot/efi": ("vfat", "/")}
+    selected = {}
+    for row in rows:
+        if not any(row.location == p or row.location.startswith(p + "/") for p in (pool, root)):
+            continue
+        path = row.location
+        require(path not in selected and expected.get(path) == (row.filesystem, row.fsroot),
+                "Unexpected nested, duplicate or misplaced target mount.")
+        require(path == pool or "ro" in row.options, "Mount the installed root, boot and EFI read-only.")
+        selected[path] = row
+    require(expected.keys() == selected.keys(), "Mount the top level, root, boot and EFI exactly as documented.")
+    require(not creating or "rw" in selected[pool].options, "Clone requires a writable top-level mount.")
+    require(selected[pool].source == selected[root].source, "Top-level and installed mounts differ.")
+    sources = {r.source for r in selected.values()}
+    require(len(sources) == 3 and all(r.location in selected or r.source not in sources for r in rows),
+            "One of the selected devices is in use elsewhere.")
+    require(len({row.identity for row in selected.values()}) == 4,
+            "Duplicate target mount identity.")
+    return selected
+
+
+def mounted(stack, row):
+    base = os.open("/", DIR)
+    stack.callback(os.close, base)
+    fd = directory(stack, base, row.location[1:])
+    info = Path(f"/proc/self/fdinfo/{fd}").read_text()
+    match = re.search(r"(?m)^mnt_id:\s*(\d+)$", info)
+    require(match and match[1] == row.identity, "A target mount changed.")
+    return fd
+
+
+class Volume(NamedTuple):
+    id: int
+    parent: int
+    flags: int
+    uuid: bytes
+    origin: bytes
+
+
+def filesystem(fd):
+    data = bytearray(1024)
+    fcntl.ioctl(fd, FS_INFO, data)
+    count, fsid = struct.unpack_from("<Q16s", data, 8)
+    require(count == 1 and fsid != EMPTY, "Only a single-device Btrfs filesystem is supported.")
+    return str(uuid.UUID(bytes=fsid))
+
+
+def volume(fd):
+    require(os.fstat(fd).st_ino == 256, "Expected a Btrfs subvolume root.")
+    data = bytearray(504)
+    fcntl.ioctl(fd, GET_SUBVOL_INFO, data)
+    tree, parent, flags, identity, origin, received = struct.unpack_from("<Q256xQ16xQ16s16s16s", data)
+    require(received == EMPTY and (identity != EMPTY or tree == 5),
+            "Remote or unidentifiable Btrfs subvolume.")
+    return Volume(tree, parent, flags, identity, origin)
+
+
+def create_snapshot(pool, snapshot, name):
+    # The kernel creates exactly one sibling or returns EEXIST. A pre-existing
+    # directory can never redirect a snapshot into a nested destination.
+    require(re.fullmatch(r"\.nautical-rescue-[1-9][0-9]{0,8}\.incomplete", name),
+            "Invalid rescue destination.")
+    data = bytearray(4096)
+    struct.pack_into("<q", data, 0, snapshot)
+    encoded = name.encode("ascii")
+    data[56:56 + len(encoded)] = encoded
+    fcntl.ioctl(pool, SNAP_CREATE_V2, data)
+
+
+def publish(pool, pending, name):
+    rename = ctypes.CDLL(None, use_errno=True).renameat2
+    rename.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint]
+    rename.restype = ctypes.c_int
+    if rename(pool, pending.encode(), pool, name.encode(), 1) != 0:  # RENAME_NOREPLACE
+        code = ctypes.get_errno()
+        raise OSError(code, os.strerror(code))
+    os.fsync(pool)
+
+
+class Layout(NamedTuple):
+    root: str
+    boot: str
+    efi: str
+    luks: str
+
+
+def table(text):
+    return [line.partition("#")[0].split() for line in text.splitlines() if line.partition("#")[0].strip()]
+
+
+def layout(fstab, crypttab, fsid):
+    records = table(fstab)
+    require(len(records) == 8 and all(len(r) == 6 for r in records)
+            and {r[1] for r in records} == SUBVOLUMES.keys() | {"/boot", "/boot/efi"},
+            "Expected the six Nautical subvolumes and two boot partitions, with no swap or additional mounts.")
+    by_mount = {r[1]: r for r in records}
+    source = by_mount["/"][0]
+    for mount, name in SUBVOLUMES.items():
+        fields = by_mount[mount]
+        options = fields[3].split(",")
+        require(fields[0] == source and fields[2] == "btrfs" and fields[4:] == ["0", "0"]
+                and len(options) == 4 and set(options) == {"subvol=/" + name, "defaults", "noatime", "compress=zstd:1"},
+                "The source or Btrfs layout differs from the installed Nautical configuration.")
+    boot, efi = by_mount["/boot"], by_mount["/boot/efi"]
+    require(re.fullmatch("UUID=" + SAFE_UUID, boot[0]) and boot[2:] == ["ext4", "defaults", "0", "2"]
+            and re.fullmatch(r"UUID=[A-Fa-f0-9]{4}-[A-Fa-f0-9]{4}", efi[0]) and efi[2] == "vfat"
+            and set(efi[3].split(",")) == {"defaults", "umask=0077"} and efi[4:] == ["0", "2"],
+            "Unexpected boot or EFI configuration.")
+    mappings = table(crypttab)
+    luks = ""
+    if source.startswith("/dev/mapper/"):
+        mapper = source.removeprefix("/dev/mapper/")
+        require(re.fullmatch(r"[A-Za-z0-9_+-][A-Za-z0-9_+.-]{0,126}", mapper)
+                and len(mappings) == 1 and len(mappings[0]) in (3, 4)
+                and mappings[0][0] == mapper and mappings[0][2:] in (["none"], ["none", "luks"])
+                and re.fullmatch("UUID=" + SAFE_UUID, mappings[0][1]),
+                "Expected the original single LUKS mapping without a key file.")
+        luks = mappings[0][1][5:]
+        require(luks != fsid, "The LUKS container cannot be the inner filesystem.")
+    else:
+        require(not mappings and source == "UUID=" + fsid, "The root UUID or crypttab differs from this mount.")
+    return Layout(source, boot[0], efi[0], luks)
+
+
+def block(path):
+    info = os.stat(path)
+    require(stat.S_ISBLK(info.st_mode), "The selected source is not a block device.")
+    return info.st_rdev
+
+
+def sysfs(device):
+    node = Path(f"/sys/dev/block/{os.major(device)}:{os.minor(device)}").resolve(strict=True)
+    require(node.is_relative_to("/sys/devices"), "Unexpected block device metadata.")
+    return node
+
+
+def source_devices(mounts_, root, settings, fsid):
+    """Correlate the three selected, already-mounted partitions. No device enumeration."""
+    devices = []
+    for path, identity in (("/boot/efi", settings.efi[5:]), ("/boot", settings.boot[5:]), ("", fsid)):
+        source = mounts_[root + path].source
+        require(re.fullmatch(r"/dev/(?:mapper/)?[a-zA-Z0-9_+-][a-zA-Z0-9_.+-]*", source),
+                "Unsupported mounted source.")
+        device = block(source)
+        require(device == block("/dev/disk/by-uuid/" + identity), "The device UUID does not match the mount.")
+        devices.append(sysfs(device))
+    if settings.luks:
+        dm = devices[-1]
+        label = "CRYPT-LUKS2-" + settings.luks.replace("-", "") + "-" + settings.root.split("/")[-1]
+        require((dm / "dm/uuid").read_text().strip() == label and block(settings.root) == block(mounts_[root].source),
+                "Open the selected LUKS2 root with the installed mapper name.")
+        members = list((dm / "slaves").iterdir())
+        require(len(members) == 1 and members[0].resolve(strict=True) ==
+                sysfs(block("/dev/disk/by-uuid/" + settings.luks)), "Unexpected LUKS2 container.")
+        devices[-1] = members[0].resolve(strict=True)
+    parent = devices[0].parent
+    require(re.fullmatch(r"(?:[sv]d[a-z]+|xvd[a-z]+|nvme[0-9]+n[0-9]+)", parent.name)
+            and all(item.parent == parent and (item / "partition").read_text().strip() == str(index)
+                    for index, item in enumerate(devices, start=1)),
+            "Expected partitions 1, 2 and 3 on one dedicated disk.")
+    return parent.name, int((parent / "diskseq").read_text())
+
+
+def inventory(root, count, depth=0):
+    """Digest the complete module tree, refusing redirected files and nested subvolumes."""
+    require(depth <= 24, "Unexpected module hierarchy.")
+    checksum = hashlib.sha256()
+    for name in sorted(os.listdir(root)):
+        count[0] += 1
+        require(count[0] <= 60000, "Excessive module tree size.")
+        info = os.stat(name, dir_fd=root, follow_symlinks=False)
+        checksum.update(os.fsencode(name) + b"\0")
+        if stat.S_ISDIR(info.st_mode):
+            require(info.st_dev == os.fstat(root).st_dev and info.st_ino != 256, "Unexpected nested module mount.")
+            with ExitStack() as stack:
+                checksum.update(b"D" + inventory(directory(stack, root, name), count, depth + 1))
+        else:
+            count[1] += info.st_size
+            require(count[1] <= 6 * GIB, "The module tree is too large to verify.")
+            checksum.update(b"F" + digest(root, name, 512 * MIB))
+    return checksum.digest()
+
+
+def kernel_modules(root, kernels):
+    found = set()
+    with ExitStack() as stack:
+        base = directory(stack, root, "usr/lib/modules")
+        releases = sorted(os.listdir(base))
+        require(len(releases) == 2, "Exactly two installed kernel releases are required.")
+        for release in releases:
+            require(re.fullmatch(r"[0-9][A-Za-z0-9_.+-]{1,99}", release), "Invalid kernel release.")
+            tree = directory(stack, base, release)
+            name = read(tree, "pkgbase", 128).strip()
+            require(name in KERNELS and name not in found and digest(tree, "vmlinuz") == kernels[name],
+                    "A snapshot or installed kernel does not match the selected /boot.")
+            found.add(name)
+            deps = read(tree, "modules.dep", 16 * MIB)
+            builtin = read(tree, "modules.builtin")
+            require(deps and "btrfs.ko" in deps + builtin and "/nvidia.ko" in deps,
+                    "The expected Btrfs or NVIDIA module metadata is missing.")
+        return inventory(base, [0, 0])
+
+
+def boot_images(boot, efi, settings):
+    for path in ("EFI/Nautical/grubx64.efi", "EFI/BOOT/BOOTX64.EFI"):
+        with regular(efi, path, 32 * MIB, 512) as stream:
+            header = stream.read(8192)
+            start, = struct.unpack_from("<I", header, 60)
+            require(header[:2] == b"MZ" and header[start:start+6] == b"PE\x00\x00\x64\x86"
+                    and header[start+24:start+26] == b"\x0b\x02" and header[start+92:start+94] == b"\x0a\x00",
+                    "Invalid x86-64 EFI application header.")
+    loader = digest(efi, "EFI/Nautical/grubx64.efi")
+    require(loader == digest(efi, "EFI/BOOT/BOOTX64.EFI"), "The two EFI loaders differ.")
+    kernels, initrds = {}, {}
+    for name in sorted(KERNELS):
+        kernel, initrd = "vmlinuz-" + name, "initramfs-" + name + ".img"
+        with regular(boot, kernel, 128 * MIB, MIB) as stream:
+            require(stream.read(518)[514:] == b"HdrS", "Unrecognized Linux kernel header.")
+        with regular(boot, initrd, GIB, MIB) as stream:
+            require(stream.read(8).startswith((b"070701", b"070702", b"\x28\xb5\x2f\xfd", b"\x1f\x8b", b"\xfd7zXZ")),
+                    "Unrecognized initramfs header.")
+        kernels[name] = digest(boot, kernel)
+        initrds[name] = digest(boot, initrd, GIB)
+    require(len(set(kernels.values())) == 2 and len(set(initrds.values())) == 2, "Ambiguous kernel pair.")
+    grub = read(boot, "grub/grub.cfg")
+    commands = [words for words in map(str.split, grub.splitlines())
+                if words and words[0] in ("linux", "initrd", "linuxefi", "initrdefi")]
+    menu = ["linux", "linux-lts", "linux-lts"]
+    require(len(commands) == 6, "Unexpected GRUB kernel or initramfs count.")
+    entries = commands[::2]
+    require(all(len(line) > 2 and line[:2] == ["linux", "/vmlinuz-" + name]
+                for name, line in zip(menu, entries)),
+            "Expected the installed current kernel, LTS and text recovery entries.")
+    for name, line in zip(menu, commands[1::2]):
+        require(line[0] == "initrd" and line[-1] == f"/initramfs-{name}.img"
+                and all(item in ("/intel-ucode.img", "/amd-ucode.img") for item in line[1:-1]),
+                "A GRUB entry does not pair its kernel and initramfs.")
+    recovery = grub.partition("--id nautical-text-recovery")[2].split("}", 1)[0]
+    require(grub.count("--id nautical-text-recovery") == 1
+            and "Nautical Linux LTS - Text recovery" in grub
+            and "root=" + settings.root in entries[-1] and "rootflags=subvol=/@" in entries[-1]
+            and {"nomodeset", "systemd.unit=multi-user.target"} <= set(entries[-1])
+            and "--set=root " + settings.boot[5:] in recovery
+            and "/vmlinuz-linux-lts" in recovery and "/initramfs-linux-lts.img" in recovery,
+            "The expected recovery boot path is unavailable.")
+    unlock = ["rd.luks.name=" + settings.luks + "=" + settings.root.split("/")[-1]] if settings.luks else []
+    for line in entries:
+        require([opt for opt in line if opt.startswith("rootflags=")] in
+                (["rootflags=subvol=@"], ["rootflags=subvol=/@"])
+                and len([opt for opt in line if opt.startswith("root=")]) == 1
+                and (settings.luks or "root=" + settings.root in line)
+                and [item for item in line if item.startswith("rd.luks.name=")] == unlock,
+                "GRUB root flags or LUKS mapping differ from the installation.")
+    return kernels, initrds, loader, hashlib.sha256(grub.encode()).digest()
+
+
+def snapshot_metadata(root, snapshot_number):
+    xml = read(root, f".snapshots/{snapshot_number}/info.xml", 65536)
+    require("<!" not in xml, "Unexpected snapshot metadata.")
+    node = ET.fromstring(xml)
+    require(node.tag == "snapshot" and node.findtext("num") == str(snapshot_number)
+            and node.findtext("type") in ("single", "pre", "post"),
+            "The Snapper metadata does not identify this snapshot.")
+    conf = read(root, "etc/snapper/configs/root", 65536)
+    require(re.search(r'(?m)^SUBVOLUME="/"\s*$', conf) and re.search(r'(?m)^FSTYPE="btrfs"\s*$', conf),
+            "The root Snapper configuration is missing.")
+
+
+def compare_roots(current, snapshot, settings):
+    # Account state must not revert to an older password or privilege policy.
+    # Compare locally only. Never return hashes or read private key material.
+    for path in ("etc/machine-id", "etc/passwd", "etc/group", "etc/shadow", "etc/gshadow",
+                 "etc/sudoers", "etc/mkinitcpio.conf.d/90-nautical.conf", "etc/default/grub",
+                 "usr/share/nautical/os-release", "etc/snapper/configs/root"):
+        require(digest(current, path) == digest(snapshot, path),
+                "Installation identity, accounts, boot settings or recovery policy changed since the snapshot.")
+    release = read(snapshot, "usr/share/nautical/os-release", 65536)
+    require(re.search(r'(?m)^ID="?nautical"?$', release) and re.search(r'(?m)^ID_LIKE="?arch"?$', release),
+            "This is not a matching Nautical installation.")
+    hooks = read(snapshot, "etc/mkinitcpio.conf.d/90-nautical.conf", 65536)
+    require("systemd" in hooks and ("sd-encrypt" in hooks) == bool(settings.luks),
+            "The initramfs encryption policy is inconsistent.")
+    for tree in (current, snapshot):
+        with ExitStack() as stack:
+            etc = directory(stack, tree, "etc")
+            require(os.readlink("os-release", dir_fd=etc) in
+                    ("../usr/share/nautical/os-release", "/usr/share/nautical/os-release"),
+                    "A different operating system owns this root.")
+            require(not existing(tree, "swapfile") and not existing(tree, "swap")
+                    and not existing(tree, "crypto_keyfile.bin"), "Unexpected swap or unlock configuration.")
+            directory(stack, tree, "var/lib/pacman/local")
+            directory(stack, tree, "opt")
+    with ExitStack() as stack:
+        units = directory(stack, snapshot, "etc/systemd/system")
+        require(not any(existing(units, name) for name in MASKS),
+                "A local systemd policy conflicts with the rescue profile.")
+        for point in [*SUBVOLUMES.keys(), "/boot", "/.snapshots"]:
+            if point != "/":
+                stub = directory(stack, snapshot, point[1:])
+                require(not os.listdir(stub), "A snapshot mount point contains unexpected data.")
+
+
+class Proof(NamedTuple):
+    number: str
+    disk: tuple
+    fsid: str
+    mounts: tuple
+    source: Volume
+    original: Volume
+    settings: Layout
+    modules: bytes
+    boot: tuple
+    table: str
+
+    @property
+    def destination(self):
+        return "@nautical-rescue-" + self.number
+
+    @property
+    def pending(self):
+        return ".nautical-rescue-" + self.number + ".incomplete"
+
+    @property
+    def token(self):
+        mark = hashlib.sha256(self.source.uuid + self.fsid.encode() + self.destination.encode())
+        return "CLONE " + self.number + " " + mark.hexdigest()[:12].upper()
+
+
+def pool_state(pool, root, store, snapshot, number):
+    expected = set(SUBVOLUMES.values())
+    entries = set(os.listdir(pool))
+    require(expected <= entries and all(re.fullmatch(r"@nautical-rescue-[1-9][0-9]{0,8}", name)
+                                        for name in entries - expected),
+            "Unexpected top-level layout or an incomplete earlier operation.")
+    require("@nautical-rescue-" + number not in entries, "The requested rescue clone already exists.")
+    fsid = filesystem(pool)
+    top, original, nested, source = map(volume, (pool, root, store, snapshot))
+    require(top.id == 5 and top.parent == 0 and not top.flags & SUBVOL_RDONLY
+            and original.parent == 5 and original.origin == EMPTY and not original.flags & SUBVOL_RDONLY,
+            "The current root is not the original writable Nautical @ subvolume.")
+    require(nested.parent == original.id and nested.origin == EMPTY and source.parent == nested.id
+            and source.origin == original.uuid and source.flags & SUBVOL_RDONLY,
+            "Expected a read-only local snapshot of @ in its nested Snapper store.")
+    visited = {top.id, original.id, nested.id, source.id}
+    require(len(visited) == 4 and all(filesystem(fd) == fsid for fd in (root, store, snapshot)),
+            "The snapshot and root do not belong to the selected filesystem.")
+    for name in expected:
+        with ExitStack() as stack:
+            sub = directory(stack, pool, name)
+            item = volume(sub)
+            require(item.parent == 5 and filesystem(sub) == fsid and not item.flags & SUBVOL_RDONLY,
+                    "Unexpected or read-only data subvolume.")
+            if name == "@":
+                require(item == original, "The installed mount and the pool's @ differ.")
+            else:
+                require(item.id not in visited, "Duplicate Btrfs subvolume identity.")
+                visited.add(item.id)
+    available = os.fstatvfs(pool)
+    require(available.f_bavail * available.f_frsize >= 8 * GIB,
+            "Leave at least 8 GiB free on the pool for rescue operations.")
+    return fsid, original, source
+
+
+@contextmanager
+def inspect(args):
+    rows = mounts()
+    live(rows)
+    selected = selected_mounts(rows, args.pool, args.root, args.action == "clone")
+    require(re.fullmatch("[1-9][0-9]{0,8}", args.snapshot), "Choose a positive numbered Snapper snapshot.")
+    with ExitStack() as stack:
+        pool = mounted(stack, selected[args.pool])
+        root = mounted(stack, selected[args.root])
+        boot = mounted(stack, selected[args.root + "/boot"])
+        efi = mounted(stack, selected[args.root + "/boot/efi"])
+        store = directory(stack, root, ".snapshots")
+        snapshot = directory(stack, store, args.snapshot + "/snapshot")
+        fsid, original, source = pool_state(pool, root, store, snapshot, args.snapshot)
+        snapshot_metadata(root, args.snapshot)
+        fstab = read(root, "etc/fstab", 65536)
+        crypttab = read(root, "etc/crypttab", 65536)
+        settings = layout(fstab, crypttab, fsid)
+        require(fstab == read(snapshot, "etc/fstab", 65536)
+                and crypttab == read(snapshot, "etc/crypttab", 65536),
+                "The snapshot and current mount or unlock configuration differ.")
+        disk = source_devices(selected, args.root, settings, fsid)
+        compare_roots(root, snapshot, settings)
+        images = boot_images(boot, efi, settings)
+        modules = kernel_modules(root, images[0])
+        require(kernel_modules(snapshot, images[0]) == modules,
+                "The snapshot and current module trees differ. Recovery has stopped.")
+        require(selected == selected_mounts(mounts(), args.pool, args.root, args.action == "clone")
+                and disk == source_devices(selected, args.root, settings, fsid)
+                and (fsid, original, source) == pool_state(pool, root, store, snapshot, args.snapshot),
+                "The selected devices, mounts or snapshot changed during verification.")
+        proof = Proof(args.snapshot, disk, fsid, tuple(selected.values()), source, original,
+                      settings, modules, images, fstab)
+        yield proof, pool, snapshot
+
+
+def rescue_fstab(proof):
+    source = proof.settings.root
+    # The original snapshot store is nested under @ and never mounted in the clone.
+    lines = [
+        "# Nautical one-boot rescue clone. Keep the original root and boot entries unchanged.",
+        f"{source} / btrfs subvol=/{proof.destination},defaults,noatime,compress=zstd:1 0 0",
+        f"{source} /home btrfs subvol=/@home,ro,noatime,nosuid,nodev,noexec 0 0",
+        f"{source} /var/lib/docker btrfs subvol=/@docker,noauto,ro,nosuid,nodev,noexec 0 0",
+        f"{source} /var/lib/nautical/models btrfs subvol=/@models,noauto,ro,nosuid,nodev,noexec 0 0",
+        "tmpfs /var/log tmpfs mode=0755,nosuid,nodev,noexec,size=256M 0 0",
+        "tmpfs /var/cache tmpfs mode=0755,nosuid,nodev,noexec,size=256M 0 0",
+        f"{proof.settings.boot} /boot ext4 noauto,ro,nosuid,nodev,noexec 0 0",
+        f"{proof.settings.efi} /boot/efi vfat noauto,ro,nosuid,nodev,noexec,umask=0077 0 0",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def prepare_clone(pool, snapshot, proof):
+    require(not existing(pool, proof.pending) and not existing(pool, proof.destination)
+            and filesystem(pool) == proof.fsid and volume(snapshot) == proof.source,
+            "The destination or source changed. Nothing was created.")
+    create_snapshot(pool, snapshot, proof.pending)
+    with ExitStack() as stack:
+        clone = directory(stack, pool, proof.pending)
+        info = volume(clone)
+        require(info.origin == proof.source.uuid and info.parent == 5 and info.uuid != proof.source.uuid
+                and not info.flags & SUBVOL_RDONLY and filesystem(clone) == proof.fsid,
+                "The new sibling is not a writable snapshot of the requested source.")
+        require(read(clone, "etc/fstab", 65536) == proof.table,
+                "The clone does not match the checked snapshot.")
+        etc = directory(stack, clone, "etc")
+        units = directory(stack, etc, "systemd/system")
+        for name in MASKS:
+            os.symlink("/dev/null", name, dir_fd=units)
+        os.fsync(units)
+        temporary = ".fstab.nautical-rescue"
+        fd = os.open(temporary, os.O_CREAT | os.O_WRONLY | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC,
+                     0o600, dir_fd=etc)
+        replacement = rescue_fstab(proof)
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            stream.write(replacement)
+            stream.flush()
+            os.fchmod(stream.fileno(), 0o644)
+            os.fsync(stream.fileno())
+        os.replace(temporary, "fstab", src_dir_fd=etc, dst_dir_fd=etc)
+        os.fsync(etc)
+        require(read(clone, "etc/fstab", 65536) == replacement and volume(snapshot) == proof.source
+                and volume(clone) == info and volume(directory(stack, pool, proof.pending)) == info,
+                "The prepared clone or source changed. Do not boot it.")
+    publish(pool, proof.pending, proof.destination)
+
+
+def review(proof):
+    print("Verified the selected Nautical root, Snapper origin, boot and EFI partitions.")
+    print("Both installed kernels match the snapshot. The module trees match byte for byte.")
+    print(f"Selected disk  /dev/{proof.disk[0]}     Snapshot  {proof.number}")
+    print(f"Create writable sibling  {proof.destination}")
+    print("The original root, snapshots, kernel images, boot configuration and EFI stay in place.")
+    print("Home will mount read-only. Logs and cache will use temporary storage.")
+    print("Boot, EFI, Docker and model data will stay unmounted in the clone.")
+    print("The clone retains the snapshot's /opt, packages and private system state.")
+    print("A clone shares this disk's storage. It is not an independent backup.")
+
+
+def confirm(proof):
+    require(sys.stdin.isatty() and sys.stdout.isatty()
+            and re.fullmatch(r"/dev/tty(?:[1-9][0-9]*|S[0-9]+)|/dev/console", os.ttyname(0))
+            and os.ttyname(0) == os.ttyname(1),
+            "Cloning requires the local rescue console.")
+    require(input(f"Type {proof.token} to create this clone > ") == proof.token, "Cancelled before creation.")
+
+
+def run(args):
+    print("Checking the selected offline installation. Reading both complete module trees.", flush=True)
+    with inspect(args) as (preview, _, _):
+        review(preview)
+    if args.action == "plan":
+        print("Plan complete. No changes made.")
+        return
+    confirm(preview)
+    print("Rechecking devices, mounts, snapshot, boot files and modules.", flush=True)
+    with inspect(args) as (checked, pool, snapshot):
+        require(preview == checked, "The recovery evidence changed. Start again.")
+        fcntl.flock(pool, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        try:
+            prepare_clone(pool, snapshot, checked)
+        except BaseException:
+            print("Preparation stopped. Never boot a partial clone. No subvolume has been deleted.",
+                  file=sys.stderr)
+            raise
+    print("Clone ready. Unmount the selected filesystems as documented and reboot without the ISO.")
+    print("Highlight Nautical Linux LTS - Text recovery in GRUB and press e.")
+    print(f"Replace only rootflags=subvol=/@ with rootflags=subvol=/{checked.destination}")
+    print("Press Ctrl+X for one boot. Reboot normally to return to the original system.")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False,
+                                     epilog="Guide: /usr/share/doc/nautical-rescue/README.md")
+    parser.add_argument("action", choices=("plan", "clone"))
+    parser.add_argument("--pool", required=True, help="Explicit Btrfs top-level mount under /mnt")
+    parser.add_argument("--root", required=True, help="Explicit read-only @ mount under /mnt")
+    parser.add_argument("--snapshot", required=True, help="Positive local Snapper snapshot number")
+    args = parser.parse_args()
+    os.umask(0o077)
+    try:
+        run(args)
+        return 0
+    except Refusal as error:
+        print(f"Nautical rescue stopped. {error}", file=sys.stderr)
+    except (KeyboardInterrupt, EOFError):
+        print("Rescue interrupted.", file=sys.stderr)
+    except OSError as error:
+        print(f"Nautical rescue stopped on a filesystem or device check (errno {error.errno}).",
+              file=sys.stderr)
+    except (ValueError, ET.ParseError, struct.error):
+        print("Nautical rescue stopped. A metadata record is invalid.", file=sys.stderr)
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

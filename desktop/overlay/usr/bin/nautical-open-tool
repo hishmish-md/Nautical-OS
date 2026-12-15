@@ -1,0 +1,32 @@
+#!/usr/bin/env sh
+# Nautical OS — Graceful launcher for optional Nautical suite binaries
+# Supports: nautical-handbook, nautical-recovery, nautical-host, nautical-workbench, etc.
+
+set -eu
+
+TOOL="${1:-}"
+if [ -z "$TOOL" ]; then
+    printf 'Usage: nautical-open-tool <binary> [args...]\n' >&2
+    exit 2
+fi
+shift
+
+if command -v "$TOOL" >/dev/null 2>&1; then
+    exec "$TOOL" "$@"
+fi
+
+if [ -x "/usr/bin/$TOOL" ]; then
+    exec "/usr/bin/$TOOL" "$@"
+fi
+
+if command -v notify-send >/dev/null 2>&1; then
+    notify-send \
+        -a "Nautical OS" \
+        -i "nautical-os" \
+        "$TOOL unavailable" \
+        "Optional Nautical component '$TOOL' is not installed on this system."
+elif command -v zenity >/dev/null 2>&1; then
+    zenity --info --title="Nautical OS" --text="Optional component '$TOOL' is not installed on this system." >/dev/null 2>&1 || true
+fi
+
+exit 0

@@ -37,8 +37,7 @@ def pe_binary():
 @unittest.skipUnless(sys.platform.startswith("linux"), "Linux descriptor-relative file checks")
 class AuditTests(unittest.TestCase):
     def setUp(self):
-        (HERE / ".research").mkdir(exist_ok=True)
-        temporary = tempfile.TemporaryDirectory(dir=HERE / ".research")
+        temporary = tempfile.TemporaryDirectory(prefix="nautical-recovery-")
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name).resolve() / "target"
         self.root.mkdir()
@@ -52,9 +51,10 @@ class AuditTests(unittest.TestCase):
     def prepare(self, encrypted=False):
         part = dict(luksUuid=LUKS_ID, luksMapperName="mapped", luksPassphrase="SECRET_PASS") if encrypted else {}
         device = "/dev/mapper/mapped" if encrypted else "UUID=" + ROOT_ID
-        self.put("usr/lib/os-release", 'ID=nautical\nID_LIKE="arch"\n')
+        self.put("usr/lib/os-release", "ID=arch\n")
+        self.put("usr/share/nautical/os-release", 'ID=nautical\nID_LIKE="arch"\n')
         self.put("etc/default/grub", 'GRUB_CMDLINE_LINUX=""\n')
-        (self.root / "etc/os-release").symlink_to("../usr/lib/os-release")
+        (self.root / "etc/os-release").symlink_to("../usr/share/nautical/os-release")
         self.put("etc/snapper/configs/root", 'SUBVOLUME="/"\nFSTYPE="btrfs"\n')
         self.put("etc/crypttab", "SECRET_NEVER_OPEN\n")
         self.put("etc/shadow", "SECRET_NEVER_OPEN\n")
@@ -81,7 +81,8 @@ class AuditTests(unittest.TestCase):
             modules = f"usr/lib/modules/7.1.2-arch-{name}"
             self.put(modules + "/pkgbase", name + "\n")
             self.put(modules + "/vmlinuz", image)
-            self.put(modules + "/modules.dep", "kernel/fs/btrfs/btrfs.ko.zst:\nextramodules/nvidia.ko.zst:\n")
+            self.put(modules + "/modules.dep", "extramodules/nvidia.ko.zst:\n")
+            self.put(modules + "/modules.builtin", "kernel/fs/btrfs/btrfs.ko\n")
             config.append(f"linux /vmlinuz-{name} root={device} rw rootflags=subvol=@ {target.encryption(part)}\n"
                           f"initrd /initramfs-{name}.img\n")
         config.append(recovery.split("<<'NAUTICAL_ENTRY'\n")[1].split("\nNAUTICAL_ENTRY")[0])

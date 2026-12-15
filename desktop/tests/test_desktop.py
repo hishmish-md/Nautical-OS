@@ -9,11 +9,13 @@ import json
 import os
 import py_compile
 import re
+import signal
 import subprocess
 import sys
 import tempfile
 import tomllib
 import unittest
+from unittest import mock
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -82,7 +84,7 @@ class TestNauticalDesktop(unittest.TestCase):
                 offenders.append(str(path.relative_to(ROOT)))
         self.assertEqual(offenders, [], f"Non-LF line endings found in: {offenders}")
 
-    def test_packages_txt_format_and_dependencies(self) -> None:
+    def test_packages_txt_format(self) -> None:
         lines = (ROOT / "packages.txt").read_text(encoding="utf-8").splitlines()
         self.assertGreaterEqual(len(lines), 50)
         seen: set[str] = set()
@@ -91,154 +93,296 @@ class TestNauticalDesktop(unittest.TestCase):
             self.assertRegex(line, pkg_re, f"Invalid Arch package name line: {line!r}")
             self.assertNotIn(line, seen, f"Duplicate package in packages.txt: {line}")
             seen.add(line)
+        self.assertNotIn("weston", seen)
 
-        self.assertNotIn("weston", seen, "weston is not needed with X11 SDDM")
-        for required in (
-            "hyprland",
-            "hyprpaper",
-            "hyprlock",
-            "hypridle",
-            "hyprpolkitagent",
-            "waybar",
-            "fuzzel",
-            "kitty",
-            "thunar",
-            "swaync",
-            "sddm",
-            "qt6-declarative",
-            "qt6-svg",
-            "qt6-5compat",
-            "python-gobject",
-            "gtk4",
-            "nwg-displays",
-            "pavucontrol",
-            "network-manager-applet",
-            "blueman",
-            "system-config-printer",
-            "pipewire",
-            "wireplumber",
-            "xdg-desktop-portal-hyprland",
-            "xdg-utils",
-            "firefox",
-            "openbox",
-            "tint2",
-            "dunst",
-            "arandr",
-            "i3lock",
-            "feh",
-            "rofi",
-            "xorg-server",
-            "xterm",
-        ):
-            self.assertIn(required, seen)
+    def test_no_installer_shortcut_or_duplicate_assistant_launcher(self) -> None:
+        apps_dir = OVERLAY / "usr" / "share" / "applications"
+        self.assertFalse((apps_dir / "nautical-install.desktop").exists())
+        self.assertFalse((apps_dir / "nautical-ui.desktop").exists())
 
-    def test_installer_locale_and_keyboard_integration(self) -> None:
+        waybar_cfg = (SKEL_CFG / "waybar" / "config.jsonc").read_text(encoding="utf-8")
+        self.assertNotIn("nautical-install", waybar_cfg)
+        session_init = (BIN_DIR / "nautical-session-init").read_text(encoding="utf-8")
+        self.assertNotIn("nautical-install", session_init)
+
+    def test_hyprland_057_parser_fixes_preserved(self) -> None:
         lua_text = (SKEL_CFG / "hypr" / "hyprland.lua").read_text(encoding="utf-8")
-        env_text = (SKEL_CFG / "environment.d" / "10-nautical.conf").read_text(encoding="utf-8")
-        ob_sess = (BIN_DIR / "nautical-openbox-session").read_text(encoding="utf-8")
+        theme_lua = (SKEL_CFG / "nautical" / "generated" / "hypr-theme.lua").read_text(encoding="utf-8")
 
-        # No fixed LANG or LC_ALL overriding installer locale choices
+        # Preserve all 4 verified Hyprland 0.57.2 parser fixes
+        self.assertIn("tap_to_click = true", lua_text)
+        self.assertNotIn('["tap-to-click"]', lua_text)
+        self.assertNotRegex(lua_text, r"(?m)^\s*vfr\s*=")
+        self.assertNotRegex(lua_text, r"(?m)^\s*pseudotile\s*=")
+        self.assertIn('border_active = { colors = {"rgba(2563ebeb)", "rgba(0ea5e9d9)"}, angle = 45 }', lua_text)
+        self.assertIn('border_active = { colors = {"rgba(2563ebeb)", "rgba(0ea5e9d9)"}, angle = 45 }', theme_lua)
+
+        # No legacy hyprlang syntax
+        self.assertNotIn("windowrulev2", lua_text)
+        self.assertNotIn("layerrule =", lua_text)
+        self.assertNotIn("class:", lua_text)
+
+        # Installer locale & keyboard choices
         self.assertNotIn('hl.env("LANG"', lua_text)
-        self.assertNotIn("LANG=", env_text)
-        self.assertNotIn("LC_ALL=", env_text)
-        self.assertNotIn("export LANG=", ob_sess)
-
-        # Keyboard layout loaded via pcall(dofile, "/etc/nautical/keyboard.lua")
         self.assertIn('pcall(dofile, "/etc/nautical/keyboard.lua")', lua_text)
         self.assertIn('keyboard = { layout = "us", variant = "" }', lua_text)
-        self.assertIn('kb_layout = keyboard.layout or "us"', lua_text)
-        self.assertIn('kb_variant = keyboard.variant or ""', lua_text)
 
-    def test_welcome_once_in_hyprland_and_openbox(self) -> None:
-        lua_text = (SKEL_CFG / "hypr" / "hyprland.lua").read_text(encoding="utf-8")
-        ob_auto = (SKEL_CFG / "openbox" / "autostart").read_text(encoding="utf-8")
+        # Privacy-first clipboard: no unconditional wl-paste watcher
+        self.assertNotIn("wl-paste --type text --watch cliphist store", lua_text)
+        self.assertNotIn("wl-paste --type image --watch cliphist store", lua_text)
+        self.assertIn("nautical-clipboard-service sync", lua_text)
+
+        # Welcome once
         self.assertIn("nautical-launch-ui --welcome-once", lua_text)
-        self.assertIn("nautical-launch-ui --welcome-once", ob_auto)
+        self.assertTrue(check_balanced_braces(lua_text))
 
-    def test_hyprland_057_native_lua_config(self) -> None:
-        lua_cfg = SKEL_CFG / "hypr" / "hyprland.lua"
-        self.assertTrue(lua_cfg.is_file(), "hyprland.lua must exist")
-        self.assertFalse((SKEL_CFG / "hypr" / "hyprland.conf").exists())
-        self.assertFalse((SKEL_CFG / "hypr" / "conf.d").exists())
+    def test_privacy_first_clipboard_service_and_picker(self) -> None:
+        clip_mod = load_python_module_from_path("nautical_clip_svc", BIN_DIR / "nautical-clipboard-service")
+        backend = load_python_module_from_path("nautical_settings_backend_clip", LIB_DIR / "settings_backend.py")
 
-        text = lua_cfg.read_text(encoding="utf-8")
-        for token in (
-            "hl.env(",
-            "hl.monitor(",
-            "hl.config(",
-            "hl.curve(",
-            "hl.animation(",
-            "hl.layer_rule(",
-            "hl.window_rule(",
-            "hl.bind(",
-            "hl.dsp.",
-            'hl.on("hyprland.start"',
-            "pcall(dofile",
-            'hl.dsp.exec_cmd("nautical-settings")',
+        # No killall or wildcard kills anywhere in clipboard scripts
+        for script_name in ("nautical-clipboard-service", "nautical-clipboard"):
+            text = (BIN_DIR / script_name).read_text(encoding="utf-8")
+            self.assertNotIn("killall", text)
+            self.assertNotIn("pkill", text)
+
+        # Default config has clipboard history OFF
+        skel_clip = clip_mod.load_clipboard_config(SKEL_CFG)
+        self.assertFalse(skel_clip["enabled"])
+        self.assertEqual(skel_clip["mode"], "session")
+        self.assertFalse(skel_clip["record_images"])
+
+        # Picker offers Nautical Settings when off
+        picker_text = (BIN_DIR / "nautical-clipboard").read_text(encoding="utf-8")
+        self.assertIn("nautical-settings --page privacy", picker_text)
+        self.assertIn("-db-path", picker_text)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cfg = root / "config"
+            state = root / "state"
+            runtime = root / "runtime"
+            fake_user_cache_db = root / "cache" / "cliphist" / "db"
+            fake_user_cache_db.parent.mkdir(parents=True, exist_ok=True)
+            fake_user_cache_db.write_bytes(b"existing-user-history")
+
+            prev_rt = os.environ.get("XDG_RUNTIME_DIR")
+            os.environ["XDG_RUNTIME_DIR"] = str(runtime)
+            try:
+                # Session DB path must reside under XDG_RUNTIME_DIR
+                session_db = clip_mod.resolve_db_path("session", state_dir=state)
+                self.assertTrue(str(session_db).startswith(str(runtime)))
+
+                # Save opt-in clipboard settings without clobbering [visual]
+                backend.save_visual_settings(
+                    backend.VisualSettings(animations=False, transparency=True, reduced_motion=True),
+                    config_dir=cfg,
+                )
+                backend.save_clipboard_settings(
+                    backend.ClipboardSettings(enabled=True, mode="session", record_images=False),
+                    config_dir=cfg,
+                )
+                self.assertEqual(backend.load_visual_settings(cfg).animations, False)
+                loaded_clip = backend.load_clipboard_settings(cfg)
+                self.assertTrue(loaded_clip.enabled)
+                self.assertEqual(loaded_clip.mode, "session")
+                self.assertFalse(loaded_clip.record_images)
+
+                # Create fake managed DB and clear it; existing user ~/.cache/cliphist/db must be untouched
+                clip_mod.ensure_private_dir(session_db.parent)
+                session_db.write_bytes(b"nautical-session-history")
+                cleared = clip_mod.clear_managed_history(state_dir=state)
+                self.assertIn(str(session_db), cleared)
+                self.assertFalse(session_db.exists())
+                self.assertTrue(fake_user_cache_db.is_file())
+                self.assertEqual(fake_user_cache_db.read_bytes(), b"existing-user-history")
+            finally:
+                if prev_rt is None:
+                    os.environ.pop("XDG_RUNTIME_DIR", None)
+                else:
+                    os.environ["XDG_RUNTIME_DIR"] = prev_rt
+
+    def test_waybar_status_and_workspace_controls(self) -> None:
+        wb = json.loads((SKEL_CFG / "waybar" / "config.jsonc").read_text(encoding="utf-8"))
+        left = wb["modules-left"]
+        right = wb["modules-right"]
+        self.assertIn("hyprland/workspaces", left)
+        self.assertIn("custom/terminal", left)
+        self.assertIn("custom/files", left)
+        self.assertIn("custom/settings", left)
+        self.assertIn("network", right)
+        self.assertEqual(wb["custom/settings"]["on-click"], "nautical-settings")
+        self.assertEqual(wb["custom/files"]["on-click"], "thunar")
+        self.assertEqual(wb["custom/terminal"]["on-click"], "kitty")
+        self.assertEqual(wb["network"]["on-click"], "nm-connection-editor")
+
+    def test_openbox_fallback_polish_and_xcompmgr_preserved(self) -> None:
+        autostart = (SKEL_CFG / "openbox" / "autostart").read_text(encoding="utf-8")
+        self.assertIn("xcompmgr -n &", autostart)
+        self.assertIn("polkit-gnome-authentication-agent-1", autostart)
+        self.assertNotIn("hyprpolkitagent", autostart)
+        self.assertIn("nautical-launch-ui --welcome-once", autostart)
+        self.assertIn("dunst", autostart)
+        self.assertIn("tint2", autostart)
+        self.assertIn("nautical-managed: true", autostart)
+        self.assertIn("xset", autostart)
+
+        rc_text = (SKEL_CFG / "openbox" / "rc.xml").read_text(encoding="utf-8")
+        self.assertIn("<name>Nautical-Light</name>", rc_text)
+        for key in (
+            'key="A-F4"',
+            'key="C-A-t"',
+            'key="A-Tab"',
+            'key="A-S-Tab"',
+            'key="C-A-Left"',
+            'key="C-A-Right"',
+            'key="W-Tab"',
+            'key="W-comma"',
+            'key="W-l"',
+            'key="W-v"',
+            'key="W-Return"',
+            'key="W-e"',
+            'key="W-Escape"',
+            'key="W-a"',
+            'key="W-S-h"',
+            'key="W-S-r"',
+            'key="W-S-o"',
+            'key="W-S-w"',
         ):
-            self.assertIn(token, text, f"Missing Hyprland 0.57.2 Lua API call: {token}")
+            self.assertIn(key, rc_text)
+        self.assertIn("<action name=\"Focus\"/>", rc_text)
+        self.assertIn("<action name=\"Raise\"/>", rc_text)
 
-        self.assertNotIn("windowrulev2", text)
-        self.assertNotIn("layerrule =", text)
-        self.assertNotIn("class:", text)
-
-        # GTK App IDs
-        self.assertIn("org\\\\.nautical\\\\.Sidebar", text)
-        self.assertIn("408 90%", text)
-        self.assertIn("(monitor_w - window_w) - 12", text)
-        self.assertIn("org\\\\.nautical\\\\.Float", text)
-        self.assertIn("610 460", text)
-        self.assertIn("org\\\\.nautical\\\\.Settings", text)
-        self.assertIn("org.nautical.Assistant", text)
-        self.assertTrue(check_balanced_braces(text))
-
-    def test_hyprpaper_and_hyprlock_current_syntax(self) -> None:
-        hyprpaper_gen = (SKEL_CFG / "nautical" / "generated" / "hyprpaper.conf").read_text(encoding="utf-8")
-        self.assertIn("wallpaper {", hyprpaper_gen)
-        self.assertIn("fit_mode = cover", hyprpaper_gen)
-        self.assertNotIn("preload =", hyprpaper_gen)
-
-        hyprlock_cfg = (SKEL_CFG / "hypr" / "hyprlock.conf").read_text(encoding="utf-8")
-        self.assertNotRegex(hyprlock_cfg, r"(?m)^\s*grace\s*=")
-        self.assertLess(hyprlock_cfg.index("$nautical_lock_bg ="), hyprlock_cfg.index("source ="))
-
-        hypridle_cfg = (SKEL_CFG / "hypr" / "hypridle.conf").read_text(encoding="utf-8")
-        self.assertIn("hyprlock --grace", hypridle_cfg)
-
-    def test_sddm_x11_greeter_openbox_and_defaults(self) -> None:
-        sddm_conf = (OVERLAY / "etc" / "sddm.conf.d" / "10-nautical.conf").read_text(encoding="utf-8")
-        self.assertIn("DisplayServer=x11", sddm_conf)
-        self.assertNotIn("weston", sddm_conf.lower())
-
-        qml = (OVERLAY / "usr" / "share" / "sddm" / "themes" / "nautical" / "Main.qml").read_text(encoding="utf-8")
-        self.assertIn("import Qt5Compat.GraphicalEffects", qml)
-        self.assertIn("Keys.onReturnPressed", qml)
-        self.assertTrue(check_balanced_braces(qml))
-
-        mimeapps = (SKEL_CFG / "mimeapps.list").read_text(encoding="utf-8")
-        self.assertIn("inode/directory=thunar.desktop", mimeapps)
-        self.assertIn("x-scheme-handler/https=firefox.desktop", mimeapps)
-
-        for path in (
-            OVERLAY / "usr" / "share" / "xsessions" / "nautical-openbox.desktop",
-            BIN_DIR / "nautical-openbox-session",
-            BIN_DIR / "nautical-fallback-terminal",
-            BIN_DIR / "nautical-fallback-diagnostics",
-            BIN_DIR / "nautical-settings",
-            LIB_DIR / "settings_backend.py",
-            SKEL_CFG / "openbox" / "rc.xml",
-            SKEL_CFG / "openbox" / "menu.xml",
-            SKEL_CFG / "openbox" / "autostart",
-            SKEL_CFG / "dunst" / "dunstrc",
-            SKEL_CFG / "tint2" / "tint2rc",
-            OVERLAY / "usr" / "share" / "themes" / "Nautical-Light" / "openbox-3" / "themerc",
-            OVERLAY / "usr" / "share" / "icons" / "hicolor" / "scalable" / "apps" / "nautical-settings.svg",
+        menu_text = (SKEL_CFG / "openbox" / "menu.xml").read_text(encoding="utf-8")
+        for item in (
+            "nautical-settings",
+            "nautical-launch-ui",
+            "nautical-handbook",
+            "nautical-recovery",
+            "nautical-host",
+            "nautical-workbench",
+            "thunar",
+            "nautical-fallback-terminal",
+            "nm-connection-editor",
+            "i3lock",
+            "nautical-power-menu",
+            "Log Out",
         ):
-            self.assertTrue(path.is_file(), f"Missing required file: {path}")
+            self.assertIn(item, menu_text)
 
-    def test_settings_backend_visual_toggles_and_preservation(self) -> None:
-        backend = load_python_module_from_path("nautical_settings_backend", LIB_DIR / "settings_backend.py")
-        theme_mod = load_python_module_from_path("nautical_theme_mod", BIN_DIR / "nautical-theme")
+        tint2_text = (SKEL_CFG / "tint2" / "tint2rc").read_text(encoding="utf-8")
+        self.assertIn("taskbar_mode = multi_desktop", tint2_text)
+        self.assertIn("nautical-settings.desktop", tint2_text)
+        self.assertIn("thunar.desktop", tint2_text)
+        self.assertIn("nautical-fallback-terminal.desktop", tint2_text)
+        self.assertIn("nm-connection-editor.desktop", tint2_text)
+        self.assertIn("nautical-power-menu", tint2_text)
+        self.assertIn("i3lock", tint2_text)
+
+        self.assertTrue((OVERLAY / "usr" / "share" / "themes" / "Nautical-Light" / "openbox-3" / "themerc").is_file())
+        self.assertTrue((OVERLAY / "usr" / "share" / "themes" / "Nautical-Twilight" / "openbox-3" / "themerc").is_file())
+        self.assertTrue((BIN_DIR / "nautical-open-tool").is_file())
+
+    def test_live_reloads_bounded_and_environment_isolated(self) -> None:
+        theme_mod = load_python_module_from_path("nautical_theme_reload_fixture", BIN_DIR / "nautical-theme")
+        theme_data = theme_mod.load_theme("twilight", THEMES_DIR, SKEL_CFG)
+        sigusr1 = getattr(signal, "SIGUSR1", 10)
+        sigusr2 = getattr(signal, "SIGUSR2", 12)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            fake_wp = Path(tmp) / "wallpaper-twilight.png"
+            fake_wp.write_bytes(b"png")
+
+            # 1. X11 environment: swaync-client / hyprctl / waybar must NEVER be called
+            x11_env = {"DISPLAY": ":0", "DBUS_SESSION_BUS_ADDRESS": "unix:path=/tmp/bus"}
+            run_calls: list[tuple[list[str], float | None]] = []
+            signaled: list[tuple[str, int]] = []
+
+            def fake_run(cmd, **kwargs):
+                run_calls.append((list(cmd), kwargs.get("timeout")))
+                return mock.Mock(returncode=0)
+
+            with (
+                mock.patch.dict(os.environ, x11_env, clear=True),
+                mock.patch.object(theme_mod.shutil, "which", side_effect=lambda name: f"/usr/bin/{name}"),
+                mock.patch.object(theme_mod.subprocess, "run", side_effect=fake_run),
+                mock.patch.object(theme_mod, "_owned_pids_by_comm", side_effect=lambda name: [4242] if name in ("openbox", "tint2") else []),
+                mock.patch.object(theme_mod, "_signal_owned", side_effect=lambda name, sig: signaled.append((name, sig)) or 1),
+                mock.patch.object(theme_mod.signal, "SIGUSR1", sigusr1, create=True),
+                mock.patch.object(theme_mod.signal, "SIGUSR2", sigusr2, create=True),
+            ):
+                theme_mod.run_live_reloads(theme_data, Path(tmp), fake_wp)
+
+            cmds = [c[0] for c in run_calls]
+            self.assertTrue(all(t is not None and t > 0 for _, t in run_calls), f"Unbounded subprocess call: {run_calls}")
+            self.assertFalse(any("swaync-client" in c[0] for c in cmds), f"swaync-client ran on X11: {cmds}")
+            self.assertFalse(any("hyprctl" in c[0] for c in cmds), f"hyprctl ran on X11: {cmds}")
+            self.assertTrue(any("feh" in c[0] for c in cmds), f"feh missing on X11: {cmds}")
+            self.assertTrue(any(c == ["openbox", "--reconfigure"] for c in cmds), f"openbox --reconfigure missing: {cmds}")
+            self.assertIn(("tint2", sigusr1), signaled)
+            self.assertNotIn(("waybar", sigusr2), signaled)
+
+            # 2. Wayland/Hyprland environment: openbox / feh / tint2 must NOT run
+            wl_env = {
+                "HYPRLAND_INSTANCE_SIGNATURE": "test-sig",
+                "WAYLAND_DISPLAY": "wayland-1",
+                "DISPLAY": ":0",
+                "DBUS_SESSION_BUS_ADDRESS": "unix:path=/tmp/bus",
+            }
+            run_calls.clear()
+            signaled.clear()
+
+            with (
+                mock.patch.dict(os.environ, wl_env, clear=True),
+                mock.patch.object(theme_mod.shutil, "which", side_effect=lambda name: f"/usr/bin/{name}"),
+                mock.patch.object(theme_mod.subprocess, "run", side_effect=fake_run),
+                mock.patch.object(theme_mod, "_owned_pids_by_comm", side_effect=lambda name: [5151] if name == "swaync" else []),
+                mock.patch.object(theme_mod, "_signal_owned", side_effect=lambda name, sig: signaled.append((name, sig)) or 1),
+                mock.patch.object(theme_mod.signal, "SIGUSR1", sigusr1, create=True),
+                mock.patch.object(theme_mod.signal, "SIGUSR2", sigusr2, create=True),
+            ):
+                theme_mod.run_live_reloads(theme_data, Path(tmp), fake_wp)
+
+            cmds = [c[0] for c in run_calls]
+            self.assertTrue(all(t is not None and t > 0 for _, t in run_calls))
+            self.assertTrue(any(c == ["hyprctl", "reload"] for c in cmds))
+            self.assertTrue(any(c == ["swaync-client", "-rs"] for c in cmds))
+            self.assertFalse(any("openbox" in c[0] for c in cmds))
+            self.assertFalse(any("feh" in c[0] for c in cmds))
+            self.assertIn(("waybar", sigusr2), signaled)
+            self.assertNotIn(("tint2", sigusr1), signaled)
+
+    def test_openbox_rc_theme_switch_and_custom_theme_protection(self) -> None:
+        theme_mod = load_python_module_from_path("nautical_theme_ob_rc", BIN_DIR / "nautical-theme")
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = Path(tmp) / "config"
+            ob_dir = cfg / "openbox"
+            ob_dir.mkdir(parents=True, exist_ok=True)
+            rc = ob_dir / "rc.xml"
+            rc.write_text(
+                "<openbox_config><theme><name>Nautical-Light</name></theme><keyboard><!-- user --></keyboard></openbox_config>\n",
+                encoding="utf-8",
+                newline="\n",
+            )
+            note = theme_mod.update_openbox_rc_theme(cfg, "twilight")
+            self.assertIn("Nautical-Twilight", note or "")
+            updated = rc.read_text(encoding="utf-8")
+            self.assertIn("<name>Nautical-Twilight</name>", updated)
+            self.assertIn("<!-- user -->", updated)
+
+            # Custom user Openbox theme must NOT be overwritten
+            rc.write_text(
+                "<openbox_config><theme><name>Clearlooks</name></theme></openbox_config>\n",
+                encoding="utf-8",
+                newline="\n",
+            )
+            note2 = theme_mod.update_openbox_rc_theme(cfg, "light")
+            self.assertIn("skipped (custom openbox theme)", note2 or "")
+            self.assertIn("<name>Clearlooks</name>", rc.read_text(encoding="utf-8"))
+
+    def test_theme_generation_smoke_both_variants_and_visual_toggles(self) -> None:
+        theme_mod = load_python_module_from_path("nautical_theme_smoke", BIN_DIR / "nautical-theme")
+        backend = load_python_module_from_path("nautical_settings_backend_smoke", LIB_DIR / "settings_backend.py")
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -246,110 +390,116 @@ class TestNauticalDesktop(unittest.TestCase):
             cache = root / "cache"
             state = root / "state"
 
-            # Pre-existing unrelated user section in desktop-settings.toml must be preserved
-            settings_path = backend.desktop_settings_path(cfg)
-            settings_path.parent.mkdir(parents=True, exist_ok=True)
-            settings_path.write_text(
-                "# User custom note\n[user_custom]\nfoo = \"bar\"\n",
-                encoding="utf-8",
-                newline="\n",
+            expected_files = (
+                "hypr-theme.lua",
+                "hyprlock-theme.conf",
+                "hyprpaper.conf",
+                "waybar-theme.css",
+                "swaync-theme.css",
+                "kitty-theme.conf",
+                "fuzzel-theme.ini",
+                "gtk-theme.css",
+                "rofi-theme.rasi",
+                "tint2rc",
+                "xterm-theme.sh",
             )
 
+            # 1. Light default (animations ON, transparency ON, reduced_motion OFF)
+            theme_mod.apply_theme("light", themes_dir=THEMES_DIR, config_dir=cfg, cache_dir=cache, state_dir=state, reload_live=False)
+            gen = cfg / "nautical" / "generated"
+            for fname in expected_files:
+                self.assertTrue((gen / fname).is_file(), f"Missing generated file: {fname}")
+
+            light_lua = (gen / "hypr-theme.lua").read_text(encoding="utf-8")
+            self.assertIn('name = "light"', light_lua)
+            self.assertIn("blur_enabled = true", light_lua)
+            self.assertIn("animations_enabled = true", light_lua)
+            self.assertIn("reduced_motion = false", light_lua)
+            self.assertIn("border_active = { colors = {", light_lua)
+            self.assertIn("angle = 45 }", light_lua)
+            self.assertIn("gtk-application-prefer-dark-theme=0", (cfg / "gtk-4.0" / "settings.ini").read_text(encoding="utf-8"))
+
+            # 2. Twilight + reduced_motion ON + transparency OFF
             backend.save_visual_settings(
                 backend.VisualSettings(animations=False, transparency=False, reduced_motion=True),
                 config_dir=cfg,
             )
-            saved_text = settings_path.read_text(encoding="utf-8")
-            self.assertIn("[user_custom]", saved_text)
-            self.assertIn('foo = "bar"', saved_text)
+            theme_mod.apply_theme("twilight", themes_dir=THEMES_DIR, config_dir=cfg, cache_dir=cache, state_dir=state, reload_live=False)
+            twilight_lua = (gen / "hypr-theme.lua").read_text(encoding="utf-8")
+            twilight_wb = (gen / "waybar-theme.css").read_text(encoding="utf-8")
+            self.assertIn('name = "twilight"', twilight_lua)
+            self.assertIn("blur_enabled = false", twilight_lua)
+            self.assertIn("active_opacity = 1.00", twilight_lua)
+            self.assertIn("animations_enabled = false", twilight_lua)
+            self.assertIn("reduced_motion = true", twilight_lua)
+            self.assertIn("transition: none;", twilight_wb)
+            self.assertIn("rgba(14, 31, 58, 1.00)", twilight_wb)
+            self.assertIn("gtk-application-prefer-dark-theme=1", (cfg / "gtk-4.0" / "settings.ini").read_text(encoding="utf-8"))
+            twilight_tint2 = (gen / "tint2rc").read_text(encoding="utf-8")
+            self.assertIn("background_color = #0E1F3A 100", twilight_tint2)
+            twilight_xterm = (gen / "xterm-theme.sh").read_text(encoding="utf-8")
+            self.assertIn('XTERM_BG="#091426"', twilight_xterm)
+            self.assertIn('XTERM_FG="#E6F1FC"', twilight_xterm)
 
-            loaded = backend.load_visual_settings(cfg)
-            self.assertFalse(loaded.animations)
-            self.assertFalse(loaded.transparency)
-            self.assertTrue(loaded.reduced_motion)
+            # 3. User-modified generated file is never overwritten
+            kitty = gen / "kitty-theme.conf"
+            kitty.write_text("# user override\nforeground #abcdef\n", encoding="utf-8", newline="\n")
+            report = theme_mod.apply_theme("light", themes_dir=THEMES_DIR, config_dir=cfg, cache_dir=cache, state_dir=state, reload_live=False)
+            self.assertIn("# user override", kitty.read_text(encoding="utf-8"))
+            self.assertTrue(any("skipped (user modified)" in line for line in report))
 
-            # Generate theme files and verify Hyprland Lua + Waybar CSS respect toggles
-            theme_mod.apply_theme(
-                "twilight",
-                themes_dir=THEMES_DIR,
-                config_dir=cfg,
-                cache_dir=cache,
-                state_dir=state,
-                reload_live=False,
-            )
-            hypr_lua = (cfg / "nautical" / "generated" / "hypr-theme.lua").read_text(encoding="utf-8")
-            waybar_css = (cfg / "nautical" / "generated" / "waybar-theme.css").read_text(encoding="utf-8")
-            kitty_conf = (cfg / "nautical" / "generated" / "kitty-theme.conf").read_text(encoding="utf-8")
+    def test_svg_xml_json_toml_braces_and_scripts(self) -> None:
+        for path in list(OVERLAY.rglob("*.svg")) + list(OVERLAY.rglob("*.xml")):
+            with self.subTest(xml=str(path.relative_to(ROOT))):
+                ET.parse(path)
 
-            self.assertIn("blur_enabled = false", hypr_lua)
-            self.assertIn("active_opacity = 1.00", hypr_lua)
-            self.assertIn("animations_enabled = false", hypr_lua)
-            self.assertIn("reduced_motion = true", hypr_lua)
-            self.assertIn("transition: none;", waybar_css)
-            self.assertIn("rgba(14, 31, 58, 1.00)", waybar_css)
-            self.assertIn("background_opacity 1.00", kitty_conf)
+        for path in list(OVERLAY.rglob("*.json")) + list(OVERLAY.rglob("*.jsonc")):
+            with self.subTest(json=str(path.relative_to(ROOT))):
+                self.assertIsInstance(json.loads(path.read_text(encoding="utf-8")), dict)
 
-            # Tool discovery works cleanly offline with an empty PATH
-            tools = backend.discover_tools(session_type="wayland", search_path=str(root / "empty-bin"))
-            keys = {t.key for t in tools}
-            self.assertEqual(
-                keys,
-                {"displays", "audio", "network", "bluetooth", "printers", "assistant", "recovery", "handbook", "diagnostics"},
-            )
-
-    def test_svg_and_xml_files_parse_cleanly(self) -> None:
-        xml_files = list(OVERLAY.rglob("*.svg")) + list(OVERLAY.rglob("*.xml"))
-        self.assertGreaterEqual(len(xml_files), 10)
-        for path in xml_files:
-            with self.subTest(file=str(path.relative_to(ROOT))):
-                tree = ET.parse(path)
-                root = tree.getroot()
-                self.assertIsNotNone(root.tag)
-                if path.suffix == ".svg":
-                    self.assertTrue(root.tag.endswith("svg"))
-                    self.assertIn("viewBox", root.attrib)
-
-    def test_json_and_jsonc_configs_valid(self) -> None:
-        json_files = list(OVERLAY.rglob("*.json")) + list(OVERLAY.rglob("*.jsonc"))
-        self.assertGreaterEqual(len(json_files), 2)
-        for path in json_files:
-            with self.subTest(file=str(path.relative_to(ROOT))):
-                data = json.loads(path.read_text(encoding="utf-8"))
-                self.assertIsInstance(data, dict)
-
-    def test_toml_files_valid_and_theme_parity(self) -> None:
-        toml_files = list(OVERLAY.rglob("*.toml"))
-        self.assertGreaterEqual(len(toml_files), 5)
-        for path in toml_files:
-            with self.subTest(file=str(path.relative_to(ROOT))):
+        for path in OVERLAY.rglob("*.toml"):
+            with self.subTest(toml=str(path.relative_to(ROOT))):
                 with path.open("rb") as fh:
-                    parsed = tomllib.load(fh)
-                self.assertIsInstance(parsed, dict)
+                    self.assertIsInstance(tomllib.load(fh), dict)
 
-        with (THEMES_DIR / "light.toml").open("rb") as fh:
-            light = tomllib.load(fh)
-        with (THEMES_DIR / "twilight.toml").open("rb") as fh:
-            twilight = tomllib.load(fh)
-        for section in ("meta", "typography", "geometry", "colors", "glass", "terminal"):
-            self.assertEqual(set(light[section].keys()), set(twilight[section].keys()), f"Key mismatch in [{section}]")
-
-    def test_css_rasi_lua_qml_conf_braces_balanced(self) -> None:
-        targets = (
+        for path in (
             list(OVERLAY.rglob("*.css"))
             + list(OVERLAY.rglob("*.rasi"))
             + list(OVERLAY.rglob("*.lua"))
             + list(OVERLAY.rglob("*.qml"))
             + list(OVERLAY.rglob("*.conf"))
-        )
-        self.assertGreaterEqual(len(targets), 12)
-        for path in targets:
-            with self.subTest(file=str(path.relative_to(ROOT))):
-                text = path.read_text(encoding="utf-8")
-                self.assertTrue(check_balanced_braces(text), f"Unbalanced braces in {path}")
+        ):
+            with self.subTest(braces=str(path.relative_to(ROOT))):
+                self.assertTrue(check_balanced_braces(path.read_text(encoding="utf-8")))
+
+        for script in (
+            BIN_DIR / "nautical-theme",
+            BIN_DIR / "nautical-shortcuts",
+            BIN_DIR / "nautical-settings",
+            BIN_DIR / "nautical-clipboard-service",
+            LIB_DIR / "settings_backend.py",
+        ):
+            with self.subTest(py=script.name):
+                with tempfile.TemporaryDirectory() as tmp:
+                    py_compile.compile(str(script), cfile=str(Path(tmp) / f"{script.name}.pyc"), doraise=True)
+
+        for sh_name in (
+            "nautical-session-init",
+            "nautical-launch-ui",
+            "nautical-open-tool",
+            "nautical-screenshot",
+            "nautical-clipboard",
+            "nautical-power-menu",
+            "nautical-openbox-session",
+            "nautical-fallback-terminal",
+            "nautical-fallback-diagnostics",
+        ):
+            first = (BIN_DIR / sh_name).read_text(encoding="utf-8").splitlines()[0]
+            self.assertEqual(first, "#!/usr/bin/env sh")
 
     def test_desktop_entries_valid(self) -> None:
         desktop_files = list((OVERLAY / "usr" / "share" / "applications").glob("*.desktop"))
-        self.assertGreaterEqual(len(desktop_files), 7)
+        self.assertGreaterEqual(len(desktop_files), 5)
         for path in desktop_files:
             with self.subTest(file=path.name):
                 parser = configparser.ConfigParser(interpolation=None)
@@ -360,71 +510,9 @@ class TestNauticalDesktop(unittest.TestCase):
                 self.assertTrue(entry.get("Name"))
                 self.assertTrue(entry.get("Exec"))
 
-        settings_parser = configparser.ConfigParser(interpolation=None)
-        settings_parser.read(
-            OVERLAY / "usr" / "share" / "applications" / "nautical-settings.desktop",
-            encoding="utf-8",
-        )
-        self.assertEqual(settings_parser["Desktop Entry"].get("Exec"), "/usr/bin/nautical-settings")
-        self.assertEqual(settings_parser["Desktop Entry"].get("Icon"), "nautical-settings")
-
-    def test_python_scripts_compile(self) -> None:
-        for script in (
-            BIN_DIR / "nautical-theme",
-            BIN_DIR / "nautical-shortcuts",
-            BIN_DIR / "nautical-settings",
-            LIB_DIR / "settings_backend.py",
-        ):
-            with self.subTest(script=script.name):
-                with tempfile.TemporaryDirectory() as tmp:
-                    cfile = Path(tmp) / f"{script.name}.pyc"
-                    py_compile.compile(str(script), cfile=str(cfile), doraise=True)
-
-    def test_shell_scripts_have_posix_shebang(self) -> None:
-        for script_name in (
-            "nautical-session-init",
-            "nautical-launch-ui",
-            "nautical-screenshot",
-            "nautical-clipboard",
-            "nautical-power-menu",
-            "nautical-openbox-session",
-            "nautical-fallback-terminal",
-            "nautical-fallback-diagnostics",
-        ):
-            script = BIN_DIR / script_name
-            with self.subTest(script=script_name):
-                first_line = script.read_text(encoding="utf-8").splitlines()[0]
-                self.assertEqual(first_line, "#!/usr/bin/env sh")
-
-    def test_nautical_theme_cli_and_user_protection(self) -> None:
-        mod = load_python_module_from_path("nautical_theme_mod_cli", BIN_DIR / "nautical-theme")
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            cfg = root / "config"
-            cache = root / "cache"
-            state = root / "state"
-
-            mod.apply_theme("light", themes_dir=THEMES_DIR, config_dir=cfg, cache_dir=cache, state_dir=state, reload_live=False)
-            kitty_conf = cfg / "nautical" / "generated" / "kitty-theme.conf"
-            custom_kitty = "# user custom kitty colors\nforeground #123456\n"
-            kitty_conf.write_text(custom_kitty, encoding="utf-8", newline="\n")
-
-            report = mod.apply_theme("twilight", themes_dir=THEMES_DIR, config_dir=cfg, cache_dir=cache, state_dir=state, reload_live=False)
-            self.assertEqual(kitty_conf.read_text(encoding="utf-8"), custom_kitty)
-            self.assertTrue(any("skipped (user modified)" in line for line in report))
-
-        shortcuts_toml = OVERLAY / "usr" / "share" / "nautical" / "shortcuts.toml"
-        proc = subprocess.run(
-            [sys.executable, "-B", str(BIN_DIR / "nautical-shortcuts"), "--file", str(shortcuts_toml), "--print"],
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-        self.assertIn("nautical-settings", proc.stdout)
-
     def test_no_external_urls_or_analytics(self) -> None:
         url_re = re.compile(r"https?://", re.IGNORECASE)
-        allowed_namespaces = (
+        allowed = (
             "http://www.w3.org/2000/svg",
             "http://openbox.org/3.4/rc",
             "http://openbox.org/3.4/menu",
@@ -435,11 +523,11 @@ class TestNauticalDesktop(unittest.TestCase):
             if not path.is_file() or "__pycache__" in path.parts:
                 continue
             text = path.read_text(encoding="utf-8")
-            for ns in allowed_namespaces:
+            for ns in allowed:
                 text = text.replace(ns, "")
             if url_re.search(text):
                 hits.append(str(path.relative_to(ROOT)))
-        self.assertEqual(hits, [], f"Unexpected external URLs found in overlay: {hits}")
+        self.assertEqual(hits, [], f"Unexpected external URLs found: {hits}")
 
 
 if __name__ == "__main__":

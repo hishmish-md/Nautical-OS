@@ -34,13 +34,14 @@
     <nav id="sidebar" class="sidebar" aria-label="Handbook chapters">
       <div class="nav-group-label">Chapters</div>
       <ul class="nav-list">
-        <li><a href="index.html">Overview &amp; Start Here</a></li>
+        <li><a href="index.html">Overview &amp; First-Day Checklist</a></li>
         <li><a href="install.html">Safe UEFI Installation &amp; Encryption</a></li>
-        <li><a href="desktop.html">Desktop, Terminal, Waybar &amp; Projects</a></li>
+        <li><a href="desktop.html">Desktop, Terminal &amp; Waybar</a></li>
+        <li><a href="development.html">Local Development &amp; Self-Hosting</a></li>
         <li><a href="packages-containers.html" aria-current="page">Packages, Upgrades, AUR &amp; Docker</a></li>
-        <li><a href="recovery.html">Snapshots, Backups &amp; Recovery</a></li>
-        <li><a href="assistant.html">Offline Assistant, Memory &amp; Voice</a></li>
-        <li><a href="troubleshooting.html">Troubleshooting, NVIDIA &amp; LTS</a></li>
+        <li><a href="recovery.html">Snapshots, Backups &amp; Root Audit</a></li>
+        <li><a href="assistant.html">Offline Assistant, Models &amp; Privacy</a></li>
+        <li><a href="troubleshooting.html">Troubleshooting, NVIDIA, LTS &amp; VMs</a></li>
       </ul>
       <div class="nav-group-label">Quick Reference</div>
       <ul class="nav-list">
@@ -54,13 +55,13 @@
 
     <main id="main-content" class="content" tabindex="-1">
       <section class="hero">
-        <p class="hero-kicker">Chapter 3 · Software &amp; Containers</p>
+        <p class="hero-kicker">Chapter 4 · Software &amp; Containers</p>
         <h1>Packages, Upgrades, AUR &amp; Docker</h1>
-        <p>Understand Arch Linux package management, keep your rolling-release system healthy with full upgrades, build opt-in AUR packages safely as a non-root user, and run containers responsibly.</p>
+        <p>Manage official Arch packages with <code>pacman</code>, keep your system healthy with full upgrades, inspect opt-in AUR recipes safely as a non-root user, and run containers responsibly.</p>
       </section>
 
       <h2 id="package-basics">Linux Package Basics with <code>pacman</code></h2>
-      <p>On Arch Linux and Nautical OS, software is distributed as signed packages managed by <code>pacman</code>. Rather than downloading random installers from websites, install and query software through the official repositories first.</p>
+      <p>On Arch Linux and Nautical OS, software is installed as signed packages through <code>pacman</code>. Prefer official repositories over ad-hoc web downloads:</p>
       <pre><code># Search official repositories
 pacman -Ss &lt;keyword&gt;
 
@@ -68,7 +69,7 @@ pacman -Ss &lt;keyword&gt;
 pacman -Si &lt;package&gt;
 pacman -Qi &lt;package&gt;
 
-# List files owned by an installed package, or find which package owns a file
+# List files owned by a package, or find which package owns a file
 pacman -Ql &lt;package&gt;
 pacman -Qo /usr/bin/git
 
@@ -77,56 +78,60 @@ sudo pacman -S &lt;package&gt;
 sudo pacman -Rns &lt;package&gt;</code></pre>
 
       <h2 id="upgrades">Upgrades via <code>pacman -Syu</code> &amp; Avoiding Partial Updates</h2>
-      <p>Arch Linux is a rolling release: shared libraries and applications are built against each other as a coherent set. Always perform a <strong>full system upgrade</strong>:</p>
+      <p>Arch Linux is a rolling release: shared libraries and binaries are built as a single coherent set. Always perform a <strong>full synchronized upgrade</strong>:</p>
       <pre><code>sudo pacman -Syu</code></pre>
 
       <div class="callout danger">
         <div class="callout-title">Never perform partial upgrades</div>
-        <p>Do <strong>not</strong> run <code>sudo pacman -Sy &lt;package&gt;</code> without <code>-u</code>. Refreshing the package database (<code>-y</code>) and installing only one new package can pull in a newer shared library version than the rest of your system expects, breaking applications or even <code>pacman</code> itself. If you want to refresh and install a package in one step, use <code>sudo pacman -Syu &lt;package&gt;</code>.</p>
+        <p>Do <strong>not</strong> run <code>sudo pacman -Sy &lt;package&gt;</code> without <code>-u</code>. Refreshing the sync database (<code>-y</code>) and installing only one package can pull in a newer shared library than the rest of the system expects, breaking applications or <code>pacman</code> itself. To refresh and install a package together, always use <code>sudo pacman -Syu &lt;package&gt;</code>.</p>
       </div>
 
       <ul>
-        <li><strong>Before major upgrades:</strong> Snapper with <code>snap-pac</code> automatically creates pre/post root snapshots when configured, or you can create a named snapshot first (see <a href="recovery.html">Snapshots &amp; Backups</a>).</li>
-        <li><strong>Reboot after kernel or driver updates:</strong> If <code>linux</code>, <code>linux-lts</code>, <code>nvidia-open</code>, or <code>systemd</code> is upgraded, reboot so running services and kernel modules match the files on disk.</li>
-        <li><strong>Keyring &amp; mirrors:</strong> Both <code>archlinux-keyring</code> and <code>reflector</code> are included. If a system has been offline for months, update <code>archlinux-keyring</code> first if signature errors appear.</li>
+        <li><strong>Before major upgrades:</strong> Create a named root snapshot first (<code>nautical-recovery snapshots create --name "before-upgrade"</code>) and keep external backups of personal files.</li>
+        <li><strong>Reboot after kernel or driver updates:</strong> Reboot whenever <code>linux</code>, <code>linux-lts</code>, <code>nvidia-open</code>, or <code>systemd</code> updates so running modules match disk.</li>
+        <li><strong>Keyring &amp; mirrors:</strong> <code>archlinux-keyring</code> and <code>reflector</code> are included. After long offline periods, update <code>archlinux-keyring</code> if signature errors appear.</li>
       </ul>
 
-      <h2 id="aur">Opt-In AUR with <code>makepkg</code> as Non-Root</h2>
-      <p>The Arch User Repository (AUR) contains community-maintained build scripts (<code>PKGBUILD</code>) for software not in the official repositories. AUR use is strictly <strong>opt-in</strong>—Nautical does not enable automatic AUR helpers or blind downloads.</p>
-      <p>Both <code>git</code> and <code>base-devel</code> are preinstalled. Always build AUR packages as your <strong>regular non-root user</strong> and read the <code>PKGBUILD</code> before building:</p>
-      <pre><code># 1. Create a working build folder in your home directory (as non-root)
-mkdir -p ~/Builds &amp;&amp; cd ~/Builds
+      <h2 id="aur">Opt-In AUR Review &amp; Non-Root <code>makepkg</code></h2>
+      <p>The Arch User Repository (AUR) contains community-submitted <code>PKGBUILD</code> scripts—not official Arch binaries. Because <code>makepkg</code> executes <code>PKGBUILD</code> as a shell script with your user privileges, AUR use is strictly <strong>opt-in</strong>.</p>
 
-# 2. Clone a specific AUR package repository
+      <h3>Step 1: Optional Read-Only Preview with <code>nautical-workbench</code></h3>
+      <p><code>nautical-workbench aur review</code> is disabled by default, runs only as a non-root user in a local TTY, fetches only the plain <code>PKGBUILD</code> over HTTPS with strict size/timeout caps, neutralizes control characters, and <strong>never executes or installs</strong> anything:</p>
+      <pre><code># Opt in (writes ~/.config/nautical-workbench/aur-opt-in)
+nautical-workbench aur opt-in
+
+# Read-only inspection of a single package's PKGBUILD
+nautical-workbench aur review &lt;package-name&gt;
+
+# Opt back out at any time
+nautical-workbench aur opt-out</code></pre>
+
+      <h3>Step 2: Clone, Audit, and Build Manually as Non-Root</h3>
+      <pre><code># 1. Clone into a clean folder in your home directory (never as root)
+mkdir -p ~/Builds &amp;&amp; cd ~/Builds
 git clone https://aur.archlinux.org/&lt;package-name&gt;.git
 cd &lt;package-name&gt;
 
-# 3. Inspect PKGBUILD and any .install scripts BEFORE building!
+# 2. Inspect git history, PKGBUILD, .SRCINFO, and any .install files
+git log -p -n 5
 less PKGBUILD
 
-# 4. Build as non-root and install the resulting package (prompts for sudo only to install)
-makepkg -si</code></pre>
-      <div class="callout warn">
-        <div class="callout-title">AUR safety rules</div>
-        <ul>
-          <li>Never run <code>makepkg</code> as <code>root</code> (it refuses by design to protect your system).</li>
-          <li>Verify the <code>source=()</code> URLs and checksums in <code>PKGBUILD</code> before trusting a community script.</li>
-          <li>Prefer official Arch packages whenever available; AUR packages are not automatically rebuilt when system libraries upgrade.</li>
-        </ul>
-      </div>
+# 3. Build as non-root, inspect the built archive, then install explicitly
+makepkg -s
+tar -tf *.pkg.tar.*
+sudo pacman -U &lt;reviewed-package&gt;.pkg.tar.zst</code></pre>
 
-      <h2 id="containers-docker">Container Basics &amp; Docker</h2>
-      <p>Containers package an application together with its user-space libraries and runtime configuration, isolated by Linux namespaces and cgroups while sharing the host kernel. Nautical preinstalls <code>docker</code>, <code>docker-compose</code>, and <code>docker-buildx</code>.</p>
+      <h2 id="containers-docker">Container Basics &amp; Docker Safety</h2>
+      <p>Nautical preinstalls <code>docker</code>, <code>docker-compose</code>, and <code>docker-buildx</code>. See <a href="development.html#tutorial-compose">Chapter 3</a> for a starter Compose tutorial using <code>nautical-workbench</code>.</p>
 
       <h3>Docker Service Is Off by Default</h3>
-      <p>To minimize background attack surface and resource usage, <code>docker.service</code> is <strong>disabled and stopped by default</strong>. Start it only when you need containers:</p>
-      <pre><code># Check current service state
+      <pre><code># Check current state
 systemctl status docker
 
-# Start Docker for the current session only (stops on reboot)
+# Start Docker for this session only (stops on reboot)
 sudo systemctl start docker
 
-# Or enable Docker to start automatically on boot (opt-in)
+# Or enable at boot (opt-in)
 sudo systemctl enable --now docker
 
 # Stop Docker when finished
@@ -134,43 +139,30 @@ sudo systemctl stop docker</code></pre>
 
       <div class="callout danger">
         <div class="callout-title">Docker &amp; Root Privileges Security Notice</div>
-        <p>The Docker daemon runs as <code>root</code>. <strong>Adding a user to the <code>docker</code> group grants root-equivalent privileges on the host</strong> (anyone who can talk to the Docker socket can bind-mount <code>/</code> and modify host files).</p>
+        <p>The Docker daemon (<code>dockerd</code>) runs as <code>root</code>. <strong>Adding your user to the <code>docker</code> group grants root-equivalent privileges on the host</strong> (anyone who can access the Docker socket can bind-mount <code>/</code> and edit host files).</p>
         <ul>
-          <li>For occasional use, prefer running <code>sudo docker ...</code> instead of permanently adding your daily user to the <code>docker</code> group.</li>
-          <li>Only add a user to the <code>docker</code> group (<code>sudo usermod -aG docker "$USER"</code>) on a single-user workstation where you explicitly accept that trade-off, and log out and back in for group changes to apply.</li>
-          <li>Avoid mounting sensitive host directories (such as <code>/</code> or <code>~/.ssh</code>) into untrusted containers, and avoid <code>--privileged</code> unless strictly required.</li>
+          <li>Prefer running explicit <code>sudo docker ...</code> commands rather than permanently joining the <code>docker</code> group.</li>
+          <li>Bind local container ports to loopback only (<code>127.0.0.1:8080:8080</code>) and never mount <code>/var/run/docker.sock</code> into application containers.</li>
+          <li>Want rootless, daemonless containers? Install <code>podman</code> and <code>podman-compose</code> from official Arch repos and run <code>podman compose -f compose.yaml up --build</code>.</li>
         </ul>
       </div>
 
-      <h3>Common Container Commands</h3>
-      <pre><code># List running / all containers and local images
-sudo docker ps -a
-sudo docker images
-
-# Run an interactive container and remove it on exit
-sudo docker run --rm -it alpine sh
-
-# Manage multi-container projects with Compose
-sudo docker compose up -d
-sudo docker compose logs -f
-sudo docker compose down</code></pre>
-
       <h2 id="firewall">Firewall Basics (Server &amp; Workstation)</h2>
-      <p>Both <code>nftables</code> and <code>ufw</code> (Uncomplicated Firewall) are included. For a straightforward host firewall on laptops or servers:</p>
+      <p>Both <code>nftables</code> and <code>ufw</code> are preinstalled. For a clear default-deny host firewall:</p>
       <pre><code># Inspect status
 sudo ufw status verbose
 
-# Example: deny unsolicited inbound traffic, allow outbound, optionally allow SSH
+# Deny unsolicited inbound connections while allowing outbound traffic
 sudo ufw default deny incoming
 sudo ufw default allow outgoing
 # sudo ufw allow ssh   # uncomment only if you intentionally run sshd
 sudo ufw enable</code></pre>
 
       <nav class="pager" aria-label="Chapter navigation">
-        <a href="desktop.html"><small>← Previous</small>Desktop, Terminal, Waybar &amp; Projects</a>
-        <a href="recovery.html"><small>Next Chapter →</small>Snapshots, Backups &amp; Recovery</a>
+        <a href="development.html"><small>← Previous</small>Local Development &amp; Self-Hosting</a>
+        <a href="recovery.html"><small>Next Chapter →</small>Snapshots, Backups &amp; Root Audit</a>
       </nav>
-      <p class="footer-note">Nautical OS Offline Handbook · Chapter 3</p>
+      <p class="footer-note">Nautical OS Offline Handbook · Chapter 4</p>
     </main>
   </div>
 

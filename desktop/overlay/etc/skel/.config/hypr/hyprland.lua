@@ -23,7 +23,7 @@ local theme = {
     inactive_opacity = 0.90,
     animations_enabled = true,
     reduced_motion = false,
-    border_active = "rgba(2563ebeb) rgba(0ea5e9d9) 45deg",
+    border_active = { colors = {"rgba(2563ebeb)", "rgba(0ea5e9d9)"}, angle = 45 },
     border_inactive = "rgba(cbd5e18c)",
     shadow = "rgba(0f172a29)",
 }
@@ -137,7 +137,7 @@ hl.config({
         repeat_delay = 240,
         touchpad = {
             natural_scroll = true,
-            ["tap-to-click"] = true,
+            tap_to_click = true,
             drag_lock = false,
             disable_while_typing = true,
             scroll_factor = 0.85,
@@ -145,7 +145,6 @@ hl.config({
     },
 
     dwindle = {
-        pseudotile = true,
         preserve_split = true,
         smart_split = false,
         force_split = 2,
@@ -162,7 +161,6 @@ hl.config({
         disable_splash_rendering = true,
         mouse_move_enables_dpms = true,
         key_press_enables_dpms = true,
-        vfr = true,
         vrr = 1,
         enable_swallow = false,
         focus_on_activate = true,
@@ -410,9 +408,8 @@ hl.on("hyprland.start", function()
     hl.exec_cmd("swaync")
     hl.exec_cmd("hypridle")
 
-    -- Clipboard history watchers
-    hl.exec_cmd("wl-paste --type text --watch cliphist store")
-    hl.exec_cmd("wl-paste --type image --watch cliphist store")
+    -- Opt-in clipboard history watcher (disabled by default for privacy)
+    hl.exec_cmd("nautical-clipboard-service sync")
 
     -- First-login welcome via nautical-ui (silent no-op if nautical-ui is absent)
     hl.exec_cmd("nautical-launch-ui --welcome-once")

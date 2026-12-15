@@ -10,8 +10,10 @@
 
   "modules-left": [
     "custom/nautical",
-    "custom/install",
     "hyprland/workspaces",
+    "custom/terminal",
+    "custom/files",
+    "custom/settings",
     "hyprland/window"
   ],
   "modules-center": [
@@ -39,12 +41,22 @@
     "on-click-middle": "nautical-shortcuts"
   },
 
-  "custom/install": {
-    "exec-if": "test -x /usr/bin/nautical-install",
-    "exec": "printf '{\"text\":\"Install Nautical\",\"tooltip\":\"Install Nautical OS to disk\"}'",
-    "return-type": "json",
-    "interval": 60,
-    "on-click": "/usr/bin/nautical-install"
+  "custom/terminal": {
+    "format": "󰆍",
+    "tooltip-format": "Terminal (SUPER + Return)",
+    "on-click": "kitty"
+  },
+
+  "custom/files": {
+    "format": "󰉋",
+    "tooltip-format": "File Manager — Thunar (SUPER + E)",
+    "on-click": "thunar"
+  },
+
+  "custom/settings": {
+    "format": "󰒓",
+    "tooltip-format": "Nautical Control Center (SUPER + ,)",
+    "on-click": "nautical-settings"
   },
 
   "hyprland/workspaces": {
@@ -58,7 +70,7 @@
 
   "hyprland/window": {
     "format": "{title}",
-    "max-length": 44,
+    "max-length": 40,
     "separate-outputs": true,
     "rewrite": {
       "": "Nautical Desktop"
@@ -96,8 +108,9 @@
 
   "custom/clipboard": {
     "format": "󰅌",
-    "tooltip-format": "Clipboard history (SUPER + V)",
-    "on-click": "nautical-clipboard"
+    "tooltip-format": "Clipboard (opt-in, off by default — SUPER + V)",
+    "on-click": "nautical-clipboard",
+    "on-click-right": "nautical-settings --page privacy"
   },
 
   "wireplumber": {
@@ -116,9 +129,9 @@
     "format-ethernet": "󰈀 Wired",
     "format-disconnected": "󰤭 Offline",
     "max-length": 18,
-    "tooltip-format-wifi": "{essid} ({signalStrength}%)\n{ipaddr}/{cidr}",
-    "tooltip-format-ethernet": "{ifname}\n{ipaddr}/{cidr}",
-    "tooltip-format-disconnected": "No network connection",
+    "tooltip-format-wifi": "{essid} ({signalStrength}%)\n{ipaddr}/{cidr}\nClick for Network Connections",
+    "tooltip-format-ethernet": "{ifname}\n{ipaddr}/{cidr}\nClick for Network Connections",
+    "tooltip-format-disconnected": "No network connection — click to open Network Connections",
     "on-click": "nm-connection-editor"
   },
 

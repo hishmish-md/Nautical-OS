@@ -67,6 +67,58 @@ def mounted_target(storage, confirmed):
     return root, root_part
 
 
+def filesystem_id(path):
+    return str(uuid.UUID(output("findmnt", "-n", "-o", "UUID", "--mountpoint", str(path))))
+
+
+def write_subvolumes(root, part):
+    """Expand Calamares' generic Btrfs row using the mounts validated by mounted_target."""
+    # KPMcore can report "Btrfs". Calamares 3.4.3 mounts it correctly but
+    # tests "btrfs" case-sensitively when deciding to write the subvolume rows.
+    source = "UUID=" + filesystem_id(root)
+    if encryption(part):
+        # The mounted filesystem UUID belongs to the decrypted filesystem.
+        # Keep the mapper used by crypttab and the initramfs for encrypted roots.
+        source = "/dev/mapper/" + part["luksMapperName"]
+    elif part.get("uuid"):
+        check(source == "UUID=" + str(uuid.UUID(part["uuid"])),
+              "The Btrfs filesystem UUID changed after partitioning.")
+    path = root / "etc/fstab"
+    check(path.resolve() == path and path.is_file() and path.stat().st_nlink == 1,
+          "Expected a regular filesystem table on the installation target.")
+    previous = path.read_text()
+    lines = []
+    seen = set()
+    for line in previous.splitlines(keepends=True):
+        fields = line.partition("#")[0].split()
+        if len(fields) < 2 or fields[1] not in SUBVOLUMES:
+            lines.append(line)
+            continue
+        mount = fields[1]
+        check(len(fields) == 6 and fields[0] == source and fields[2].lower() == "btrfs"
+              and mount not in seen, f"Unexpected or duplicate filesystem entry for {mount}.")
+        seen.add(mount)
+        selected = [o for o in fields[3].split(",") if o.startswith(("subvol=", "subvolid="))]
+        expected = SUBVOLUMES[mount]
+        check(not selected or selected in (["subvol=" + expected], ["subvol=" + expected[1:]]),
+              f"The configured subvolume for {mount} differs from the selected layout.")
+        if mount == "/":
+            options = [o for o in fields[3].split(",") if o not in selected]
+            check(options and all(o in ("defaults", "noatime", "compress=zstd:1") for o in options),
+                  "Unexpected Btrfs mount options.")
+            for point, volume in SUBVOLUMES.items():
+                flags = ",".join(["subvol=" + volume, *options])
+                lines.append(f"{source} {point} btrfs {flags} 0 0\n")
+    check(seen == {"/"} or seen == set(SUBVOLUMES), "Incomplete Btrfs mount table.")
+    updated = "".join(lines)
+    if updated != previous:
+        pending = path.with_name(".fstab.nautical")
+        with pending.open("x") as stream:
+            stream.write(updated)
+            os.fchmod(stream.fileno(), 0o644)
+        pending.replace(path)
+
+
 def command(*args):
     env = dict(PATH="/usr/bin", HOME="/root", USER="root", LANG="C.UTF-8", TERM="dumb")
     result = subprocess.run(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
@@ -131,18 +183,27 @@ def boot_settings(root, part):
 
 
 def write_recovery(root, part, template=Path("/usr/share/nautical-installer/11_nautical_recovery.in")):
-    def identifier(path):
-        return str(uuid.UUID(output("findmnt", "-n", "-o", "UUID", "--mountpoint", str(path))))
-
     unlock = encryption(part)
-    device = "/dev/mapper/" + part["luksMapperName"] if unlock else "UUID=" + identifier(root)
+    device = "/dev/mapper/" + part["luksMapperName"] if unlock else "UUID=" + filesystem_id(root)
     # Insert only UUIDs and a validated mapper name. Never copy the passphrase.
-    script = (template.read_text().replace("@BOOT_UUID@", identifier(root / "boot"))
+    script = (template.read_text().replace("@BOOT_UUID@", filesystem_id(root / "boot"))
               .replace("@ROOT_DEVICE@", device).replace("@UNLOCK@", unlock))
     entry = root / "etc/grub.d/11_nautical_recovery"
     with entry.open("x") as stream:
         stream.write(script)
     entry.chmod(0o755)
+
+
+def label_boot_menu(root):
+    """Normalize only the two default Arch titles, preserving GRUB IDs and commands."""
+    path = root / "boot/grub/grub.cfg"
+    menu = path.read_text()
+    for kernel, title in (("linux", "Nautical Linux"), ("linux-lts", "Nautical Linux LTS")):
+        menu = menu.replace(
+            f"menuentry 'Nautical Linux, with Linux {kernel}' ",
+            f"menuentry '{title}' ",
+        )
+    path.write_text(menu)
 
 
 def check_boot_files(root, part):
@@ -168,6 +229,7 @@ def configure(root, part, storage, progress):
     def inside(*args):
         command("chroot", root, *args)
 
+    write_subvolumes(root, part)
     write_keyboard(root, storage.value("keyboardLayout"), storage.value("keyboardVariant"))
     boot_settings(root, part)
     inside("visudo", "-c")
@@ -194,6 +256,7 @@ def configure(root, part, storage, progress):
     shutil.copyfile(esp / "Nautical/grubx64.efi", fallback / "BOOTX64.EFI")
     write_recovery(root, part)
     inside("grub-mkconfig", "-o", "/boot/grub/grub.cfg")
+    label_boot_menu(root)
     inside("grub-script-check", "/boot/grub/grub.cfg")
     check_boot_files(root, part)
     progress(0.85)

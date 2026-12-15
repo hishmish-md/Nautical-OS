@@ -38,6 +38,19 @@ class CliTests(unittest.TestCase):
         self.assertEqual(rc2, 0)
         self.assertIn("linux-lts", out2.getvalue())
 
+        out3 = io.StringIO()
+        rc3 = run_cli(
+            ["maintenance", "--json"],
+            runner=lambda argv: CommandResult(tuple(argv), 1, "", ""),
+            stdout=out3,
+            stderr=err,
+        )
+        self.assertEqual(rc3, 0)
+        m_payload = json.loads(out3.getvalue())
+        self.assertIn("pacman_history", m_payload)
+        self.assertIn("update_recipe", m_payload)
+        self.assertIn("never runs pacman -Sy", m_payload["sync_policy_note"])
+
     def test_snapshot_create_cancel_vs_confirm(self) -> None:
         out = io.StringIO()
         err = io.StringIO()

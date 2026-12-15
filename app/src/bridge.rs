@@ -359,14 +359,15 @@ impl Job {
             Ok(v) => v,
             Err(e) => {
                 return Reply::error(if e.kind() == std::io::ErrorKind::NotFound {
-                    match self.program{
-                    "nautical"=>"The Nautical assistant is not installed. Install the assistant package to use this feature.",
-                    "nautical-model"=>"The local model manager is not installed.",
-                    "nautical-voice"=>"The Nautical voice helper is unavailable.",
-                    "espeak-ng"=>"Install eSpeak NG for offline speech.",
-                    "nautical-theme"=>"The app theme changed. The desktop theme helper is unavailable.",
-                    _=>"This component is not installed."
-                }.to_string()
+                    match self.program {
+                        "nautical" => "The Nautical assistant is not installed. Install the assistant package to use this feature.",
+                        "nautical-model" => "The local model manager is not installed.",
+                        "nautical-voice" => "The Nautical voice helper is unavailable.",
+                        "espeak-ng" => "Install eSpeak NG for offline speech.",
+                        "nautical-theme" => "The app theme changed. The desktop theme helper is unavailable.",
+                        _ => "This component is not installed.",
+                    }
+                    .to_string()
                 } else {
                     format!("Could not start {}. {e}", self.program)
                 });
@@ -510,7 +511,7 @@ mod tests {
     #[test]
     fn approval() {
         let j = Job::ask("demo", "ask", &[]);
-        let good=serde_json::json!({"ok":true,"message":"Preview only.","data":{"preview":{"id":"23","action":"preview","target":"demo","description":"Example","executable":true,"expires_at":120}}}).to_string();
+        let good = serde_json::json!({"ok":true,"message":"Preview only.","data":{"preview":{"id":"23","action":"preview","target":"demo","description":"Example","executable":true,"expires_at":120}}}).to_string();
         assert!(
             j.decode(true, &good, "")
                 .preview()

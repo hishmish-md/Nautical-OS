@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Nautical Host
+GenericName=Host Overview
+Comment=Check local services, resource use, container health and recovery tools
+Icon=org.nautical.Host
+Exec=nautical-host
+TryExec=nautical-host
+Terminal=false
+StartupNotify=true
+Categories=System;Monitor;
+Keywords=Host;Server;Status;System;CPU;Memory;Storage;Docker;Containers;Services;Developer;Recovery;

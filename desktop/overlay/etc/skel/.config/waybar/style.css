@@ -49,17 +49,23 @@ tooltip label {
   color: @nautical_accent_fg;
 }
 
-#custom-install {
-  background: @nautical_accent;
-  color: @nautical_accent_fg;
-  font-weight: 600;
-  padding: 0 12px;
-  margin: 4px 2px;
-  border-radius: 10px;
+#custom-terminal,
+#custom-files,
+#custom-settings {
+  padding: 0 9px;
+  margin: 4px 1px;
+  border-radius: 9px;
+  color: @nautical_fg_muted;
+  background: transparent;
+  font-size: 14px;
+  transition: background-color 160ms ease, color 160ms ease;
 }
 
-#custom-install:hover {
-  background: @nautical_accent_hover;
+#custom-terminal:hover,
+#custom-files:hover,
+#custom-settings:hover {
+  background: @nautical_surface_hover;
+  color: @nautical_accent;
 }
 
 #workspaces {

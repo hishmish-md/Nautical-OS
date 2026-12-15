@@ -1,0 +1,23 @@
+# Personal sources, generated reports and exports never belong in the checkout.
+/dataset/
+/private/
+/runs/
+/workspace/
+/checkpoints/
+/merged/
+/bnb4/
+/adapter/
+*.ipynb
+*.zip
+*.jsonl
+*.log
+*.safetensors
+*.pth
+*.pt
+*.gguf
+*.bin
+*.ckpt
+*.partial
+**/__pycache__/
+.venv/
+.env*

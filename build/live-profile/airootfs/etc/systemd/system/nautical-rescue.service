@@ -1,0 +1,22 @@
+[Unit]
+Description=Nautical recovery console on the local keyboard and monitor
+ConditionKernelCommandLine=nautical.rescue=1
+ConditionPathIsMountPoint=/run/archiso/bootmnt
+Conflicts=getty@tty1.service display-manager.service NetworkManager.service
+After=systemd-vconsole-setup.service systemd-udev-trigger.service
+SuccessAction=poweroff
+
+[Service]
+Type=idle
+StandardInput=tty-force
+StandardOutput=tty
+StandardError=tty
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=yes
+PrivateNetwork=yes
+WorkingDirectory=/root
+UMask=0077
+Environment=HOME=/root TERM=linux HISTFILE=/dev/null
+ExecStart=/bin/bash --noprofile --rcfile /etc/nautical-rescue.bashrc -i
