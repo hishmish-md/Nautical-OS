@@ -237,9 +237,35 @@ class KeyboardTests(TempCase):
     def test_us_arabic_preserves_custom_switch_and_both_layouts(self):
         original = self.keyboard("us,ara", switcher="grp:win_space_toggle")
         target.write_keyboard(self.folder, "ara", "")
+        self.assertEqual((self.folder / "etc/vconsole.conf").read_text(), "KEYMAP=us\n")
         self.assertEqual(self.lua.read_text(),
                          'return { layout = "us,ara", variant = "", options = "grp:win_space_toggle" }\n')
         self.assertEqual(self.x11.read_text(), original)
+
+    def test_paired_console_uses_us_before_unlock_and_preserves_font(self):
+        self.keyboard("us,ara", switcher="grp:alt_shift_toggle")
+        path = self.folder / "etc/vconsole.conf"
+        path.write_text("# KEYMAP=fr\nKEYMAP=ara\nFONT=test\n KEYMAP = ara")
+        for _ in range(2):
+            target.write_keyboard(self.folder, "ara", "")
+            self.assertEqual(path.read_text(), "# KEYMAP=fr\nFONT=test\nKEYMAP=us\n")
+
+    def test_single_layout_leaves_console_alone(self):
+        self.keyboard("de")
+        path = self.folder / "etc/vconsole.conf"
+        path.write_text("KEYMAP=de-latin1\n")
+        target.write_keyboard(self.folder, "de", "")
+        self.assertEqual(path.read_text(), "KEYMAP=de-latin1\n")
+
+    @unittest.skipUnless(os.name == "posix", "Requires symlink")
+    def test_paired_console_refuses_an_indirect_target(self):
+        self.keyboard("us,ara", switcher="grp:alt_shift_toggle")
+        other = self.folder / "other"
+        other.write_text("KEYMAP=fr\n")
+        (self.folder / "etc/vconsole.conf").symlink_to(other)
+        with self.assertRaises(InstallError):
+            target.write_keyboard(self.folder, "ara", "")
+        self.assertEqual(other.read_text(), "KEYMAP=fr\n")
 
     def test_second_layout_variant_does_not_replace_us_variant(self):
         original = self.keyboard("us,ara", "azerty", "grp:alt_shift_toggle")

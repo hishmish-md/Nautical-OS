@@ -128,6 +128,27 @@ def command(*args):
         raise InstallError(f"{step} failed (exit {result.returncode}).\n{result.stdout[-1800:]}")
 
 
+def paired_console(root):
+    """Use the pair's US group on the console, including before LUKS unlock."""
+    # Calamares can fall back to the XKB name (e.g. ara), which loadkeys
+    # cannot load. sd-vconsole runs before sd-encrypt on both kernels.
+    path = root / "etc/vconsole.conf"
+    check(path.resolve() == path and (not path.exists() or (
+        path.is_file() and path.stat().st_nlink == 1 and path.stat().st_size <= 8192)),
+        "Unexpected virtual console configuration path.")
+    current = path.read_text(encoding="utf-8") if path.exists() else ""
+    lines = [line for line in current.splitlines()
+             if not re.match(r"^\s*KEYMAP\s*=", line)]
+    updated = "\n".join([*lines, "KEYMAP=us", ""])
+    if updated != current:
+        pending = path.with_name(".vconsole.nautical")
+        with pending.open("x", encoding="utf-8", newline="\n") as stream:
+            stream.write(updated)
+            if hasattr(os, "fchmod"):
+                os.fchmod(stream.fileno(), 0o644)
+        pending.replace(path)
+
+
 def write_keyboard(root, layout, variant):
     """Keep the final Calamares X11 keyboard groups in Hyprland and its locker."""
     layout = "us" if layout in (None, "") else layout
@@ -181,6 +202,7 @@ def write_keyboard(root, layout, variant):
                 stream.write(corrected)
             pending.replace(x11)
         variant = paired_variant
+        paired_console(root)
 
     lua.write_text(f'return {{ layout = "{layout}", variant = "{variant}"{options} }}\n',
                    encoding="ascii", newline="\n")
