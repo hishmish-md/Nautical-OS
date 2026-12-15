@@ -46,7 +46,10 @@ fn built_in_gguf_uses_signed_profile_directory_metadata() {
         r#"{"profile":"light","fine_tuned":true}"#,
     )
     .unwrap();
-    assert_eq!(load_origin_metadata(&weight).unwrap().fine_tuned, Some(true));
+    assert_eq!(
+        load_origin_metadata(&weight).unwrap().fine_tuned,
+        Some(true)
+    );
     let sha = profile.join("nautical-gguf.sha256");
     fs::write(&sha, format!("{}  light.gguf\n", sha256_bytes(data))).unwrap();
     assert_eq!(verify_gguf_sidecar(&weight).unwrap(), Some(1));
@@ -169,7 +172,10 @@ fn nvidia_smi_csv_parser_handles_valid_and_fallback_cases() {
 
     // Invalid / missing output returns None gracefully
     assert_eq!(parse_nvidia_smi_csv(""), None);
-    assert_eq!(parse_nvidia_smi_csv("[Not Supported], [Not Supported]\n"), None);
+    assert_eq!(
+        parse_nvidia_smi_csv("[Not Supported], [Not Supported]\n"),
+        None
+    );
     assert_eq!(parse_nvidia_smi_csv("0, 0\n"), None);
 }
 
@@ -180,20 +186,48 @@ fn gpu_memory_headroom_and_auto_gguf_fallback() {
         free_mib: 15100,
     };
 
-    // Light on 16GB GPU: capped at ~5.5 GiB (5632 / 16384 = 0.34375 -> ~0.34)
+    // Light on 16GB GPU: capped at ~4.25 GiB (4352 / 16384 = 0.265625 -> ~0.27)
     let light_plan = compute_gpu_memory_plan(ProfileKind::Light, Some(rtx_5060_ti), 0.85, false);
     assert!(!light_plan.insufficient_for_auto);
     assert!(light_plan.warning.is_none());
-    assert!((light_plan.effective_utilization - 0.34375).abs() < 0.01);
+    assert!((light_plan.effective_utilization - 0.265625).abs() < 0.01);
 
-    // Full on 16GB GPU: capped at ~9.0 GiB (9216 / 16384 = 0.5625)
+    // Full on 16GB GPU: capped at ~8.0 GiB (8192 / 16384 = 0.5000)
     let full_plan = compute_gpu_memory_plan(ProfileKind::Full, Some(rtx_5060_ti), 0.85, false);
     assert!(!full_plan.insufficient_for_auto);
-    assert!((full_plan.effective_utilization - 0.5625).abs() < 0.01);
+    assert!((full_plan.effective_utilization - 0.5000).abs() < 0.01);
 
     // User explicit lower cap (e.g. 0.30) is honored even if profile cap is higher.
     let capped_plan = compute_gpu_memory_plan(ProfileKind::Full, Some(rtx_5060_ti), 0.30, false);
     assert!((capped_plan.effective_utilization - 0.30).abs() < 0.01);
+    assert!(capped_plan.insufficient_for_auto);
+
+    // Existing apps count toward the 8/12 GiB targets even on a larger GPU.
+    let busy = NvidiaVram {
+        total_mib: 16384,
+        free_mib: 12544,
+    };
+    let light = compute_gpu_memory_plan(ProfileKind::Light, Some(busy), 0.85, false);
+    assert_eq!(light.target_budget_mib, Some(4096));
+    assert!(!light.insufficient_for_auto);
+    let over = NvidiaVram {
+        total_mib: 16384,
+        free_mib: 11000,
+    };
+    let full = compute_gpu_memory_plan(ProfileKind::Full, Some(over), 0.85, false);
+    assert_eq!(full.target_budget_mib, Some(6648));
+    assert!(full.insufficient_for_auto);
+    let manual = compute_gpu_memory_plan(ProfileKind::Full, Some(over), 0.5, true);
+    assert_eq!(manual.target_budget_mib, Some(8192));
+    assert!(!manual.insufficient_for_auto);
+    let unavailable = compute_gpu_memory_plan(ProfileKind::Full, None, 0.85, false);
+    assert!(unavailable.insufficient_for_auto);
+    assert_eq!(unavailable.target_budget_mib, None);
+    assert!(
+        compute_gpu_memory_plan(ProfileKind::Custom, None, 0.85, false)
+            .warning
+            .is_none()
+    );
 
     // Low VRAM for Light (< 3.75 GiB spendable: free=4608 -> spendable=3584 < 3840)
     let low_light_vram = NvidiaVram {
@@ -249,7 +283,8 @@ fn inspect_fixtures_origin_metadata_and_security_policies() {
     assert_eq!(full.origin.as_ref().and_then(|o| o.fine_tuned), Some(true));
     assert!(full.origin_summary().contains("fine-tuned"));
 
-    let full_awq = inspect_hf_directory(&fixtures.join("full_awq")).expect("valid full_awq fixture");
+    let full_awq =
+        inspect_hf_directory(&fixtures.join("full_awq")).expect("valid full_awq fixture");
     assert!(full_awq.gpu_only);
     assert_eq!(full_awq.quantization.as_deref(), Some("awq"));
     assert_eq!(
@@ -346,16 +381,37 @@ fn validated_vllm_035_argv_nf4_awq_and_cpu_fallbacks() {
     let spec = build_launch_spec(&sel, &paths, &prefs, &LaunchOverrides::default()).unwrap();
     assert!(spec.args.contains(&"--enforce-eager".to_string()));
     assert!(spec.args.windows(2).any(|w| w == ["--max-num-seqs", "1"]));
-    assert!(spec.args.windows(2).any(|w| w == ["--max-model-len", "4096"]));
-    assert!(spec.args.windows(2).any(|w| w == ["--served-model-name", SERVED_MODEL_ALIAS]));
+    assert!(spec
+        .args
+        .windows(2)
+        .any(|w| w == ["--max-model-len", "4096"]));
+    assert!(spec
+        .args
+        .windows(2)
+        .any(|w| w == ["--served-model-name", SERVED_MODEL_ALIAS]));
     assert!(spec.args.windows(2).any(|w| w == ["--host", LOOPBACK_HOST]));
-    assert!(spec.args.windows(2).any(|w| w == ["--quantization", "bitsandbytes"]));
-    assert!(spec.args.windows(2).any(|w| w == ["--load-format", "bitsandbytes"]));
+    assert!(spec
+        .args
+        .windows(2)
+        .any(|w| w == ["--quantization", "bitsandbytes"]));
+    assert!(spec
+        .args
+        .windows(2)
+        .any(|w| w == ["--load-format", "bitsandbytes"]));
     assert!(!spec.args.iter().any(|a| a == "--disable-log-requests"));
     assert!(!spec.args.iter().any(|a| a.contains("trust-remote-code")));
-    assert_eq!(spec.env.get("HF_HUB_OFFLINE").map(String::as_str), Some("1"));
-    assert_eq!(spec.env.get("VLLM_NO_USAGE_STATS").map(String::as_str), Some("1"));
-    assert_eq!(spec.env.get("VLLM_DO_NOT_TRACK").map(String::as_str), Some("1"));
+    assert_eq!(
+        spec.env.get("HF_HUB_OFFLINE").map(String::as_str),
+        Some("1")
+    );
+    assert_eq!(
+        spec.env.get("VLLM_NO_USAGE_STATS").map(String::as_str),
+        Some("1")
+    );
+    assert_eq!(
+        spec.env.get("VLLM_DO_NOT_TRACK").map(String::as_str),
+        Some("1")
+    );
 
     // 2. Full stock 7B AWQ infers `--quantization awq` (no bitsandbytes flags).
     let payloads_full_awq = ModelPayloads {
@@ -373,8 +429,12 @@ fn validated_vllm_035_argv_nf4_awq_and_cpu_fallbacks() {
         false,
     )
     .expect("select vllm-gpu for full AWQ");
-    let spec_awq = build_launch_spec(&sel_awq, &paths, &prefs, &LaunchOverrides::default()).unwrap();
-    assert!(spec_awq.args.windows(2).any(|w| w == ["--quantization", "awq"]));
+    let spec_awq =
+        build_launch_spec(&sel_awq, &paths, &prefs, &LaunchOverrides::default()).unwrap();
+    assert!(spec_awq
+        .args
+        .windows(2)
+        .any(|w| w == ["--quantization", "awq"]));
     assert!(!spec_awq.args.iter().any(|a| a == "bitsandbytes"));
     assert!(!spec_awq.args.iter().any(|a| a == "--disable-log-requests"));
 
@@ -466,8 +526,14 @@ fn validated_vllm_035_argv_nf4_awq_and_cpu_fallbacks() {
     assert_eq!(sel_vllm_cpu.provider, ProviderKind::VllmCpu);
     let spec_vllm_cpu =
         build_launch_spec(&sel_vllm_cpu, &paths, &prefs, &LaunchOverrides::default()).unwrap();
-    assert!(!spec_vllm_cpu.args.iter().any(|a| a == "--disable-log-requests"));
-    assert!(spec_vllm_cpu.args.windows(2).any(|w| w == ["--max-num-seqs", "1"]));
+    assert!(!spec_vllm_cpu
+        .args
+        .iter()
+        .any(|a| a == "--disable-log-requests"));
+    assert!(spec_vllm_cpu
+        .args
+        .windows(2)
+        .any(|w| w == ["--max-num-seqs", "1"]));
 
     // 7. `start full --cpu` (bitsandbytes NF4, no GGUF) is rejected cleanly.
     let payloads_full_no_gguf = ModelPayloads {
@@ -745,13 +811,19 @@ fn forget_alias_protects_files_other_entries_system_profiles_and_running_models(
     // System profiles must be rejected.
     for reserved in ["light", "full", "custom", "none"] {
         let mut out = Vec::new();
-        let err = dispatch(parse_args(["forget", reserved]).unwrap(), &paths, &mut out).unwrap_err();
+        let err =
+            dispatch(parse_args(["forget", reserved]).unwrap(), &paths, &mut out).unwrap_err();
         assert!(matches!(err, NauticalError::InvalidArgs(_)));
     }
 
     // Unknown alias rejected.
     let mut out = Vec::new();
-    let err = dispatch(parse_args(["forget", "does-not-exist"]).unwrap(), &paths, &mut out).unwrap_err();
+    let err = dispatch(
+        parse_args(["forget", "does-not-exist"]).unwrap(),
+        &paths,
+        &mut out,
+    )
+    .unwrap_err();
     assert!(matches!(err, NauticalError::NotFound(_)));
 
     // Running alias must be rejected with actionable `nautical-model stop` guidance.
@@ -769,7 +841,12 @@ fn forget_alias_protects_files_other_entries_system_profiles_and_running_models(
     state.save(&live_paths).unwrap();
 
     let mut out = Vec::new();
-    let err = dispatch(parse_args(["forget", "alpha"]).unwrap(), &live_paths, &mut out).unwrap_err();
+    let err = dispatch(
+        parse_args(["forget", "alpha"]).unwrap(),
+        &live_paths,
+        &mut out,
+    )
+    .unwrap_err();
     assert!(matches!(err, NauticalError::Service(_)));
     assert!(err.to_string().contains("nautical-model stop"));
     drop(listener);
@@ -931,10 +1008,19 @@ fn bnb_without_quant_method_home_import_and_service_env_preserved() {
     )
     .expect("select vllm-gpu");
     let spec = build_launch_spec(&sel, &paths, &prefs, &LaunchOverrides::default()).unwrap();
-    assert!(spec.args.windows(2).any(|w| w == ["--quantization", "bitsandbytes"]));
-    assert!(spec.args.windows(2).any(|w| w == ["--load-format", "bitsandbytes"]));
+    assert!(spec
+        .args
+        .windows(2)
+        .any(|w| w == ["--quantization", "bitsandbytes"]));
+    assert!(spec
+        .args
+        .windows(2)
+        .any(|w| w == ["--load-format", "bitsandbytes"]));
     assert!(spec.args.windows(2).any(|w| w == ["--host", LOOPBACK_HOST]));
-    assert_eq!(spec.env.get("PYTHONNOUSERSITE").map(String::as_str), Some("1"));
+    assert_eq!(
+        spec.env.get("PYTHONNOUSERSITE").map(String::as_str),
+        Some("1")
+    );
     assert_eq!(
         spec.env.get("PYTHONDONTWRITEBYTECODE").map(String::as_str),
         Some("1")
@@ -963,7 +1049,11 @@ fn relative_symlinks_inside_hf_model_directory_work_and_broken_symlinks_fail_cle
     fs::create_dir_all(&blobs).unwrap();
     fs::create_dir_all(&model).unwrap();
 
-    fs::copy(fixture_dir().join("light/config.json"), blobs.join("cfg.json")).unwrap();
+    fs::copy(
+        fixture_dir().join("light/config.json"),
+        blobs.join("cfg.json"),
+    )
+    .unwrap();
     fs::copy(
         fixture_dir().join("light/tokenizer_config.json"),
         blobs.join("tok.json"),
@@ -977,13 +1067,21 @@ fn relative_symlinks_inside_hf_model_directory_work_and_broken_symlinks_fail_cle
 
     symlink("../../blobs/cfg.json", model.join("config.json")).unwrap();
     symlink("../../blobs/tok.json", model.join("tokenizer_config.json")).unwrap();
-    symlink("../../blobs/weights.safetensors", model.join("model.safetensors")).unwrap();
+    symlink(
+        "../../blobs/weights.safetensors",
+        model.join("model.safetensors"),
+    )
+    .unwrap();
 
     let info = inspect_hf_directory(&model).expect("relative symlink HF model valid");
     assert_eq!(info.weight_file_count, 1);
 
     // Broken relative symlink produces clear ModelValidation error.
-    symlink("../../blobs/missing.safetensors", model.join("extra.safetensors")).unwrap();
+    symlink(
+        "../../blobs/missing.safetensors",
+        model.join("extra.safetensors"),
+    )
+    .unwrap();
     let err = inspect_hf_directory(&model).unwrap_err();
     assert!(matches!(err, NauticalError::ModelValidation { .. }));
     assert!(err.to_string().contains("broken symlink"));

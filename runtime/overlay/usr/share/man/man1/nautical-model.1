@@ -171,16 +171,19 @@ and never loads AMD devices into CUDA.
 When NVIDIA VRAM is queried via
 .BR "nvidia-smi --query-gpu=memory.total,memory.free --format=csv,noheader,nounits" ,
 at least 1 GiB (1024 MiB) is reserved for the desktop.
-Default GPU budgets cap at ~5.5 GiB for
+Default GPU budgets cap at ~4.25 GiB for
 .B light
-and ~9.0 GiB for
+and ~8.0 GiB for
 .BR full ,
 further bounded by the user's
 .B gpu_memory_utilization
 limit.
+Already occupied GPU memory counts toward the default 8 GiB Light and
+12 GiB Full desktop targets. The planner allows another 256 MiB for
+temporary allocations. An explicit --gpu-memory changes the target.
 In
 .B auto
-mode, if spendable VRAM is below 3.75 GiB
+mode, if the counters are unavailable or the model budget is below 3.75 GiB
 .RB ( light )
 or 7.0 GiB
 .RB ( full )

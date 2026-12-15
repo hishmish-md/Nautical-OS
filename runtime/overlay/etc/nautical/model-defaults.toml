@@ -4,7 +4,7 @@
 [preferences]
 # Upper cap on GPU VRAM fraction allocated by vLLM (0.10..=0.98).
 # Automatic NVIDIA headroom also reserves >= 1 GiB free for the desktop and caps
-# default allocations at ~5.5 GiB (Light) and ~9.0 GiB (Full).
+# default allocations at ~4.25 GiB (Light) and ~8.0 GiB (Full).
 gpu_memory_utilization = 0.85
 
 # Maximum context length in tokens (clamped to model max_position_embeddings)

@@ -187,19 +187,31 @@ fn cmd_list<W: Write>(paths: &RuntimePaths, out: &mut W) -> Result<()> {
     let _ = writeln!(
         out,
         "  vllm-gpu:     {} ({})",
-        if caps.has_gpu_vllm { "available" } else { "missing" },
+        if caps.has_gpu_vllm {
+            "available"
+        } else {
+            "missing"
+        },
         paths.gpu_vllm_bin.display()
     );
     let _ = writeln!(
         out,
         "  vllm-cpu:     {} ({})",
-        if caps.has_cpu_vllm { "available" } else { "missing" },
+        if caps.has_cpu_vllm {
+            "available"
+        } else {
+            "missing"
+        },
         paths.cpu_vllm_bin.display()
     );
     let _ = writeln!(
         out,
         "  llama-server: {} ({})",
-        if caps.has_llama_server { "available" } else { "missing" },
+        if caps.has_llama_server {
+            "available"
+        } else {
+            "missing"
+        },
         paths.llama_server_bin.display()
     );
     let _ = writeln!(out, "  no-ai:        supported (use 'nautical-model stop')");
@@ -387,7 +399,12 @@ fn resolve_target_payloads(
     target: &StartTarget,
     cfg: &UserConfig,
     paths: &RuntimePaths,
-) -> Result<(String, Option<String>, ModelPayloads, Option<CustomModelEntry>)> {
+) -> Result<(
+    String,
+    Option<String>,
+    ModelPayloads,
+    Option<CustomModelEntry>,
+)> {
     match target {
         StartTarget::Light | StartTarget::Full => {
             let name = match target {
@@ -544,14 +561,7 @@ fn cmd_start<W: Write>(opts: StartOptions, paths: &RuntimePaths, out: &mut W) ->
     let spec = build_launch_spec(&selected, paths, &cfg.preferences, &overrides)?;
 
     if opts.dry_run {
-        print_launch_plan(
-            out,
-            &target_label,
-            &selected,
-            &spec,
-            paths,
-            &checksum_note,
-        );
+        print_launch_plan(out, &target_label, &selected, &spec, paths, &checksum_note);
         return Ok(());
     }
 
@@ -563,6 +573,8 @@ fn cmd_start<W: Write>(opts: StartOptions, paths: &RuntimePaths, out: &mut W) ->
     state.desired_custom_name = custom_name;
     state.desired_cpu_only = opts.cpu_only;
     state.desired_provider = Some(selected.provider);
+    state.requested_provider = Some(preference);
+    state.requested_gpu_memory_utilization = opts.gpu_memory_utilization;
     state.desired_model_path = Some(selected.inspection.canonical_path.clone());
     state.desired_context_length = Some(spec.effective_context_length);
     state.desired_gpu_memory_utilization = spec
@@ -744,6 +756,8 @@ fn cmd_forget<W: Write>(raw_alias: &str, paths: &RuntimePaths, out: &mut W) -> R
         state.desired_custom_name = None;
         state.desired_model_path = None;
         state.desired_provider = None;
+        state.requested_provider = None;
+        state.requested_gpu_memory_utilization = None;
         state.save(paths)?;
     }
 
@@ -818,8 +832,9 @@ fn cmd_import<W: Write>(opts: ImportOptions, paths: &RuntimePaths, out: &mut W) 
 fn cmd_check<W: Write>(json: bool, paths: &RuntimePaths, out: &mut W) -> Result<()> {
     let report = run_check(paths, CheckLimits::default());
     if json {
-        let serialized = serde_json::to_string_pretty(&report)
-            .map_err(|e| NauticalError::Service(format!("failed to serialize check report: {e}")))?;
+        let serialized = serde_json::to_string_pretty(&report).map_err(|e| {
+            NauticalError::Service(format!("failed to serialize check report: {e}"))
+        })?;
         let _ = writeln!(out, "{serialized}");
     } else {
         write_human_report(out, &report, paths.port);
@@ -908,19 +923,23 @@ fn cmd_serve(paths: &RuntimePaths) -> Result<()> {
     let (_label, _cname, payloads, custom_entry) = resolve_target_payloads(&target, &cfg, paths)?;
     let profile_kind = target_profile_kind(&target);
 
-    let preference = state
-        .desired_provider
-        .map(|p| match p {
-            crate::config::ProviderKind::VllmGpu => ProviderPreference::VllmGpu,
-            crate::config::ProviderKind::VllmCpu => ProviderPreference::VllmCpu,
-            crate::config::ProviderKind::LlamaServer => ProviderPreference::LlamaServer,
-        })
-        .unwrap_or(cfg.preferences.prefer_provider);
+    // A running model may have been using VRAM during the preview. Re-check
+    // after systemd has stopped that model, preserving explicit user choices.
+    let preference = state.requested_provider.unwrap_or_else(|| {
+        state
+            .desired_provider
+            .map(|p| match p {
+                crate::config::ProviderKind::VllmGpu => ProviderPreference::VllmGpu,
+                crate::config::ProviderKind::VllmCpu => ProviderPreference::VllmCpu,
+                crate::config::ProviderKind::LlamaServer => ProviderPreference::LlamaServer,
+            })
+            .unwrap_or(cfg.preferences.prefer_provider)
+    });
 
     let user_gpu_limit = state
-        .desired_gpu_memory_utilization
+        .requested_gpu_memory_utilization
         .unwrap_or(cfg.preferences.gpu_memory_utilization);
-    let explicit_gpu_memory = state.desired_gpu_memory_utilization.is_some();
+    let explicit_gpu_memory = state.requested_gpu_memory_utilization.is_some();
 
     let selected = select_provider(
         &payloads,
@@ -939,7 +958,7 @@ fn cmd_serve(paths: &RuntimePaths) -> Result<()> {
 
     let overrides = LaunchOverrides {
         context_length: state.desired_context_length,
-        gpu_memory_utilization: state.desired_gpu_memory_utilization,
+        gpu_memory_utilization: state.requested_gpu_memory_utilization,
         cpu_threads: state.desired_cpu_threads,
     };
     let spec = build_launch_spec(&selected, paths, &cfg.preferences, &overrides)?;
@@ -950,14 +969,14 @@ fn cmd_serve(paths: &RuntimePaths) -> Result<()> {
 
     let now = now_epoch_secs();
     state.active_provider = Some(spec.provider);
+    state.desired_provider = Some(spec.provider);
+    state.desired_model_path = Some(selected.inspection.canonical_path.clone());
     state.active_pid = Some(std::process::id());
     state.started_at_epoch = Some(now);
     state.last_activity_epoch = Some(now);
     state.last_request_counter = None;
     state.consecutive_metrics_failures = 0;
-    if let Some(gpu_util) = spec.effective_gpu_memory_utilization {
-        state.desired_gpu_memory_utilization = Some(gpu_util);
-    }
+    state.desired_gpu_memory_utilization = spec.effective_gpu_memory_utilization;
     state.save(paths)?;
 
     let mut command = ProcessCommand::new(&spec.executable);

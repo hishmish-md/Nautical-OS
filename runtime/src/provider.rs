@@ -10,10 +10,12 @@ use crate::validate::ModelInspection;
 
 /// Minimum VRAM reserved for the desktop compositor / OS (1 GiB).
 pub const DESKTOP_RESERVE_MIB: u64 = 1024;
-/// Default VRAM cap for Light profile (~5.5 GiB).
-pub const LIGHT_DEFAULT_CAP_MIB: u64 = 5632;
-/// Default VRAM cap for Full profile (~9.0 GiB).
-pub const FULL_DEFAULT_CAP_MIB: u64 = 9216;
+/// Default VRAM cap for Light profile (~4.25 GiB).
+pub const LIGHT_DEFAULT_CAP_MIB: u64 = 4352;
+/// Default VRAM cap for Full profile (~8.0 GiB).
+pub const FULL_DEFAULT_CAP_MIB: u64 = 8192;
+/// Allow for transient allocations and sampling differences outside the KV cache.
+const TRANSIENT_MIB: u64 = 256;
 /// Minimum spendable VRAM (after 1 GiB reserve) for auto-selecting GPU for Light (3.75 GiB).
 pub const LIGHT_MIN_SPENDABLE_MIB: u64 = 3840;
 /// Minimum spendable VRAM (after 1 GiB reserve) for auto-selecting GPU for Full (7.0 GiB).
@@ -47,6 +49,15 @@ impl ProfileKind {
         match self {
             Self::Light => Some(LIGHT_DEFAULT_CAP_MIB),
             Self::Full => Some(FULL_DEFAULT_CAP_MIB),
+            Self::Custom => None,
+        }
+    }
+
+    /// Total device budget, including existing desktop work on larger cards.
+    pub fn session_target_mib(&self) -> Option<u64> {
+        match self {
+            Self::Light => Some(8 * 1024),
+            Self::Full => Some(12 * 1024),
             Self::Custom => None,
         }
     }
@@ -198,7 +209,7 @@ pub struct GpuMemoryPlan {
 
 /// Computes automatic GPU memory utilization honoring:
 /// - >= 1 GiB (1024 MiB) free reserved for desktop
-/// - Default cap ~5.5 GiB for Light, ~9.0 GiB for Full
+/// - Default cap ~4.25 GiB for Light, ~8.0 GiB for Full
 /// - User's explicit utilization cap (`user_limit_util`)
 /// - Actionable warning when spendable VRAM is low
 pub fn compute_gpu_memory_plan(
@@ -210,25 +221,27 @@ pub fn compute_gpu_memory_plan(
     let clamped_user_util = user_limit_util.clamp(0.10, 0.98);
 
     let Some(vram) = vram else {
+        let unknown = !explicit_gpu_memory && profile.session_target_mib().is_some();
         return GpuMemoryPlan {
             effective_utilization: clamped_user_util,
             spendable_mib: None,
             target_budget_mib: None,
-            insufficient_for_auto: false,
-            warning: None,
+            insufficient_for_auto: unknown,
+            warning: unknown.then(|| "NVIDIA memory counters are unavailable. Cannot estimate the whole desktop budget.".into()),
         };
     };
 
     let spendable_mib = vram.spendable_mib();
     let user_cap_mib = ((vram.total_mib as f64) * (clamped_user_util as f64)).floor() as u64;
     let min_needed = profile.min_spendable_mib();
-    let insufficient_for_auto = min_needed.map(|m| spendable_mib < m).unwrap_or(false);
+    let already_used_mib = vram.total_mib.saturating_sub(vram.free_mib);
 
     let mut warning: Option<String> = None;
 
     let budget_mib = if explicit_gpu_memory {
-        if spendable_mib > 0 && user_cap_mib > spendable_mib {
-            let clamped_ratio = ((spendable_mib as f64) / (vram.total_mib as f64)).clamp(0.10, 0.98);
+        if user_cap_mib > spendable_mib {
+            let clamped_ratio =
+                ((spendable_mib as f64) / (vram.total_mib as f64)).clamp(0.10, 0.98);
             warning = Some(format!(
                 "requested --gpu-memory {clamped_user_util:.2} ({user_cap_mib} MiB) leaves less than 1 GiB desktop headroom \
                  (free={} MiB, spendable={spendable_mib} MiB); clamping utilization to {clamped_ratio:.2}",
@@ -250,20 +263,30 @@ pub fn compute_gpu_memory_plan(
         }
     } else {
         let profile_cap_mib = profile.default_cap_mib().unwrap_or(user_cap_mib);
-        let target = spendable_mib.min(profile_cap_mib).min(user_cap_mib);
+        let remaining_session = profile
+            .session_target_mib()
+            .map(|limit| {
+                limit
+                    .saturating_sub(already_used_mib)
+                    .saturating_sub(TRANSIENT_MIB)
+            })
+            .unwrap_or(spendable_mib);
+        let target = spendable_mib
+            .min(profile_cap_mib)
+            .min(user_cap_mib)
+            .min(remaining_session);
         if let Some(min_req) = min_needed {
-            if spendable_mib < min_req {
+            if target < min_req {
                 warning = Some(format!(
-                    "low GPU VRAM for '{}' profile: spendable={} MiB after 1 GiB desktop reserve (recommended >= {min_req} MiB); \
-                     provide a sibling .gguf for CPU fallback or close GPU workloads",
-                    profile.as_str(),
-                    spendable_mib
+                    "GPU budget for '{}' is {target} MiB after limits ({already_used_mib} MiB currently used, {min_req} MiB recommended). Close GPU workloads or use the CPU model.",
+                    profile.as_str()
                 ));
             }
         }
         target
     };
 
+    let insufficient_for_auto = min_needed.is_some_and(|minimum| budget_mib < minimum);
     let effective_utilization =
         ((budget_mib as f64) / (vram.total_mib as f64)).clamp(0.10, 0.98) as f32;
 
@@ -408,15 +431,18 @@ pub fn select_provider(
                 // If spendable GPU VRAM is below threshold and CPU GGUF is available, auto-pick CPU GGUF.
                 if plan.insufficient_for_auto && allow_gguf_fallback && caps.has_llama_server {
                     if let Some(gguf) = payloads.gguf.as_ref() {
-                        let spendable = plan.spendable_mib.unwrap_or(0);
+                        let spendable = plan.target_budget_mib;
                         let min_req = profile.min_spendable_mib().unwrap_or(0);
+                        let reason = spendable.map_or_else(
+                            || "NVIDIA memory counters are unavailable.".to_owned(),
+                            |limit| format!("NVIDIA budget is too small ({limit} MiB < {min_req} MiB recommended for '{}').", profile.as_str()),
+                        );
                         return Ok(SelectedLaunch {
                             provider: ProviderKind::LlamaServer,
                             inspection: gguf.clone(),
                             gpu_plan: Some(plan),
                             warnings: vec![format!(
-                                "insufficient spendable NVIDIA VRAM ({spendable} MiB < {min_req} MiB required for '{}'); automatically selected CPU GGUF via llama-server",
-                                profile.as_str()
+                                "{reason} Automatically selected CPU GGUF via llama-server."
                             )],
                         });
                     }
@@ -570,7 +596,11 @@ pub fn build_launch_spec(
         "all_proxy".into(),
     ];
 
-    let model_path = selected.inspection.canonical_path.to_string_lossy().to_string();
+    let model_path = selected
+        .inspection
+        .canonical_path
+        .to_string_lossy()
+        .to_string();
     let port_str = paths.port.to_string();
     let ctx_str = effective_ctx.to_string();
 
@@ -598,7 +628,7 @@ pub fn build_launch_spec(
                 "--max-model-len".into(),
                 ctx_str,
                 "--gpu-memory-utilization".into(),
-                format!("{gpu_mem:.2}"),
+                format!("{gpu_mem:.6}"),
             ];
             if let Some(q) = selected.inspection.quantization.as_deref() {
                 if q.starts_with("bitsandbytes") {

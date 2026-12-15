@@ -336,6 +336,8 @@ pub struct RuntimeState {
     pub desired_custom_name: Option<String>,
     pub desired_cpu_only: bool,
     pub desired_provider: Option<ProviderKind>,
+    pub requested_provider: Option<ProviderPreference>,
+    pub requested_gpu_memory_utilization: Option<f32>,
     pub desired_model_path: Option<PathBuf>,
     pub desired_context_length: Option<u32>,
     pub desired_gpu_memory_utilization: Option<f32>,

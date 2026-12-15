@@ -26,6 +26,10 @@ Options:
 - `--no-verify`: Skip checksum verification for this launch.
 - `--dry-run`: Validate everything and print the exact launch command and offline environment variables without starting the service.
 
+Automatic NVIDIA selection counts existing GPU use toward an 8 GiB Light or 12 GiB Full session target. The planner subtracts another 256 MiB for transient allocations, keeps 1 GiB free on the physical device and caps the model allocation at 4.25 GiB or 8 GiB respectively. It also honors a lower configured fraction. Explicit `--gpu-memory` overrides the profile target. Model estimates cannot constrain other programs or guarantee a peak.
+
+When the device counters are unavailable or the budget falls below 3.75 GiB for Light or 7 GiB for Full, automatic selection prefers the matching GGUF if available and enabled. It checks again when the service launches, after the previous model exits. Use `nautical-model status` to see the running provider.
+
 Examples:
 ```bash
 nautical-model start light

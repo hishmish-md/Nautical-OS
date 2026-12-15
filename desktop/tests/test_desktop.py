@@ -635,7 +635,11 @@ class TestNauticalDesktop(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             rt_root = root / "runtime"
-            rt_root.mkdir()
+            rt_root.mkdir(mode=0o700)
+            if os.name == "posix":
+                rt_root.chmod(0o755)
+                self.assertIsNone(sched_mod.runtime_schedule_dir(runtime_root=rt_root, create=True))
+                rt_root.chmod(0o700)
             cfg = root / "config"
             (cfg / "nautical").mkdir(parents=True)
             (cfg / "nautical" / "desktop-settings.toml").write_text(
