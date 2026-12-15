@@ -43,6 +43,8 @@ Screenshots show working development builds in QEMU. Open **Nautical Handbook** 
 nautical diagnose --quick
 nautical diagnose --security
 nautical guide pacman-files
+nautical docs discover -- "copy files"
+nautical memory map
 nautical ask -- "How much RAM is available right now?"
 nautical ask -- "Which package owns /usr/bin/pacman?"
 nautical ask -- "Why did cups.service fail?"

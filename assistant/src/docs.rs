@@ -1,5 +1,7 @@
 //! Manual ingestion never invokes the indexed program. Network access is an explicit
 //! CLI command, not part of the model's operation vocabulary.
+pub mod discover;
+
 use crate::{
     config::{Policy, digest, limit, read_limited, sanitize},
     host::Host,
@@ -42,8 +44,10 @@ static SCRIPT: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?is)<(?:head|script|style|nav|svg)\b[^>]*>.*?</(?:head|script|style|nav|svg)>")
         .unwrap()
 });
-static FONT: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\\[fF](?:\[[^\]]+\]|\([A-Za-z0-9]{2}|[A-Za-z0-9])").unwrap());
+static FONT: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"\\(?:[fF](?:\[[^\]]+\]|\([A-Za-z0-9]{2}|[A-Za-z0-9])|X'tty: link[^'\n]*')")
+        .unwrap()
+});
 
 fn html(s: &str) -> String {
     let a = SCRIPT.replace_all(s, " ");
@@ -414,6 +418,44 @@ fn named_tool(store: &Store, query: &str, terms: &[String]) -> Result<Option<Str
     })
 }
 
+/// Many command families ship one man page per subcommand. Only combine
+/// consecutive words, never options, punctuation or quoted shell fragments.
+/// The caller still requires a real local page or an indexed source.
+fn subcommand_pages(query: &str, tool: &str) -> Vec<String> {
+    let mut pages = Vec::new();
+    let mut words = query.split_ascii_whitespace();
+    while let Some(first) = words.next() {
+        let first = first.trim_start_matches(['\'', '"', '\x60', '(']);
+        if first.strip_prefix("/usr/bin/").unwrap_or(first) != tool {
+            continue;
+        }
+        let mut name = tool.to_owned();
+        for part in words.by_ref().take(3) {
+            let piece = part.trim_end_matches(['\'', '"', '\x60', ')', '.', ',', '?', '!']);
+            if piece.is_empty()
+                || piece.starts_with('-')
+                || !piece
+                    .bytes()
+                    .all(|c| c.is_ascii_lowercase() || c == b'-' || c.is_ascii_digit())
+            {
+                break;
+            }
+            name.push('-');
+            name.push_str(piece);
+            if !protocol::tool_name(&name) {
+                break;
+            }
+            pages.push(name.clone());
+            if piece != part {
+                break;
+            }
+        }
+        break;
+    }
+    pages.reverse();
+    pages
+}
+
 fn select_tool(
     store: &Store,
     query: &str,
@@ -461,16 +503,26 @@ fn select_tool(
         .iter()
         .any(|prefix| lower.contains(&format!("{prefix}{word}")))
             || lower.contains(&format!("{word} -"));
-        if !indexed && ((!explicit && !asks_about_usage) || !has_manual(word)) {
+        let subject = teaching && terms.first() == Some(word);
+        let probe = explicit || asks_about_usage;
+        if probe {
+            for name in subcommand_pages(&lower, word) {
+                let cached = store.indexed_tool(&name)?;
+                if cached || has_manual(&name) {
+                    candidates.push(((explicit, true, subject, cached), name));
+                    break;
+                }
+            }
+        }
+        if !indexed && (!probe || !has_manual(word)) {
             continue;
         }
         // In a definition the first meaningful word is often the executable.
         // A cached page for an incidental word must not hide a new named tool.
-        let subject = teaching && terms.first() == Some(word);
-        candidates.push(((explicit, subject, indexed), word));
+        candidates.push(((explicit, false, subject, indexed), word.to_owned()));
     }
     candidates.sort_by_key(|(key, _)| std::cmp::Reverse(*key));
-    Ok(candidates.first().map(|(_, word)| (*word).clone()))
+    Ok(candidates.into_iter().next().map(|(_, word)| word))
 }
 
 fn version_search(
@@ -495,6 +547,7 @@ fn version_search(
 }
 
 fn focus(rows: &mut [Doc], terms: &[String]) {
+    let switches: Vec<_> = terms.iter().filter(|s| s.starts_with("--")).collect();
     rows.sort_by_cached_key(|row| {
         let haystack = format!("{} {}", row.title, row.excerpt).to_ascii_lowercase();
         let score: usize = terms
@@ -502,7 +555,12 @@ fn focus(rows: &mut [Doc], terms: &[String]) {
             .filter_map(|t| relevance::term_match(&haystack, t))
             .map(|(score, _)| score)
             .sum();
-        std::cmp::Reverse(score)
+        let option_score = if let [flag] = switches.as_slice() {
+            relevance::option_score(&row.title, &row.excerpt.to_ascii_lowercase(), flag)
+        } else {
+            0
+        };
+        std::cmp::Reverse((option_score, score))
     });
     for row in rows {
         row.excerpt = relevance::excerpt(&row.excerpt, terms, 300);
@@ -526,7 +584,15 @@ pub fn model_context(
         if terms.is_empty() {
             terms.push(tool.clone())
         }
-        let mut rows = version_search(store, &tool, installed.as_deref(), &terms.join(" "))?;
+        let switches = relevance::long_options(query);
+        // A query with several common words can otherwise crowd out a literal
+        // option before the FTS result limit. Match its original spelling.
+        let needle = if switches.len() == 1 {
+            switches[0].to_owned()
+        } else {
+            terms.join(" ")
+        };
+        let mut rows = version_search(store, &tool, installed.as_deref(), &needle)?;
         // Introductory sections often use different vocabulary from the
         // question. Never substitute them for an explicitly requested option.
         if rows.is_empty()
@@ -535,7 +601,6 @@ pub fn model_context(
         {
             rows = version_search(store, &tool, installed.as_deref(), &tool)?;
         }
-        let switches = relevance::long_options(query);
         if !switches.is_empty() {
             rows.retain(|row| {
                 let body = format!("{} {}", row.title, row.excerpt);
@@ -732,6 +797,52 @@ mod tests {
             "--check"
         );
     }
+    #[test]
+    fn manual_option_text_excludes_groff_device_links() {
+        let page = man(
+            r"\X'tty: link https://example.invalid/path'\fB\-h, \-\-human\-readable\fP\X'tty: link'",
+        );
+        assert_eq!(page.trim(), "-h, --human-readable");
+    }
+
+    #[test]
+    fn command_families_use_the_most_specific_existing_manual() -> Result<()> {
+        let db = Store::temp();
+        let pages = [
+            "git",
+            "git-branch",
+            "branch",
+            "docker",
+            "docker-container",
+            "docker-container-ls",
+            "cargo",
+            "cargo-build",
+            "ls",
+        ];
+        for (q, expected) in [
+            ("What does --merged mean in git branch?", "git-branch"),
+            (
+                "What does the --format flag of docker container ls do?",
+                "docker-container-ls",
+            ),
+            ("How do I use --offline with `cargo build`?", "cargo-build"),
+            ("What does --help mean in git?", "git"),
+            ("How do I use git --branch?", "git"),
+            ("How do I use git, branch names and aliases?", "git"),
+            (
+                "How do I find a branch in /usr/bin/git branch?",
+                "git-branch",
+            ),
+            ("What is docker container prune?", "docker-container"),
+        ] {
+            let selected = select_tool(&db, q, &relevance::terms(q), |name| pages.contains(&name))?;
+            assert_eq!(selected.as_deref(), Some(expected), "{q}");
+        }
+        assert!(subcommand_pages("git --flag branch", "git").is_empty());
+        assert!(subcommand_pages("git; branch", "git").is_empty());
+        Ok(())
+    }
+
     #[test]
     fn first_use_can_select_an_unindexed_manual_over_an_incidental_cached_page() -> Result<()> {
         let db = Store::temp();

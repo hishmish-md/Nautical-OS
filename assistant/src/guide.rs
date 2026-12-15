@@ -34,6 +34,8 @@ fn catalog() -> Result<Vec<Topic>> {
         include_str!("../guides/system.toml"),
         include_str!("../guides/development.toml"),
         include_str!("../guides/nautical.toml"),
+        include_str!("../guides/workstation.toml"),
+        include_str!("../guides/shell.toml"),
     ] {
         for topic in toml::from_str::<Catalog>(part)?.topic {
             ensure!(

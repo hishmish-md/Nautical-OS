@@ -1,0 +1,159 @@
+[[topic]]
+id = "desktop-login"
+title = "Choose a desktop at login"
+source = "Nautical Handbook · Desktop · SDDM login"
+groups = [["nautical", "sddm", "hyprland", "openbox"], ["login", "sign in", "session", "sessions", "sddm"], ["choose", "switch", "select", "fallback", "openbox", "wayland", "x11"]]
+avoid = ["shortcuts", "hotkeys", "password", "credentials", "automatic login", "lock screen", "grub", "firmware", "service", "logs", "theme"]
+example = "How do I choose between Hyprland and Openbox at the Nautical login screen?"
+body = '''
+At the SDDM login screen, F1 cycles through sessions. Hyprland is the usual Wayland desktop on hardware. Nautical Fallback uses Openbox on X11 and can help when a virtual machine has limited graphics support or Wayland fails to start. F2 changes the selected user.'''
+
+[[topic]]
+id = "desktop-readability"
+title = "Make the assistant easier to read"
+source = "Nautical Assistant · Settings · Appearance and Nautical Control Center · Appearance"
+groups = [["nautical", "assistant", "control center"], ["opaque", "transparency", "transparent", "reduce motion", "reduced motion", "animations", "readability", "easier to read", "blur"]]
+avoid = ["shortcuts", "voice", "master prompt", "wallpaper", "font size", "screen resolution", "image", "photos", "screenshots", "model"]
+example = "How can I make the Nautical chat window easier to read?"
+body = '''
+In the assistant, Ctrl + comma opens Settings. In Appearance, Opaque background gives the window a solid surface. Reduce motion controls the assistant’s transitions. For desktop-wide effects, Super + comma opens Control Center. Its Appearance page keeps your preferred blur strength even when transparency is off.'''
+
+[[topic]]
+id = "desktop-audio"
+title = "Find the mixer and check sound output"
+source = "Nautical Handbook · Desktop · Devices and Waybar"
+groups = [["nautical", "control center", "waybar"], ["sound", "audio", "volume mixer", "volume control", "volume controls", "speakers", "headphones"], ["mixer", "controls", "control", "find", "see", "output", "volume", "check", "settings"]]
+avoid = ["microphone", "voice", "dictate", "recording", "bluetooth", "restart", "drivers", "network"]
+example = "How do I find the audio mixer in Nautical?"
+body = '''
+Control Center → Devices → Audio opens the mixer. In Hyprland you can also right-click the audio control on Waybar. Check Output Devices for the speakers or headphones, then look in Playback while the app is producing sound. An app can send audio to a different output.'''
+
+[[topic]]
+id = "model-vram-budget"
+title = "Check how much graphics memory a model can use"
+source = "Nautical Handbook · Assistant · Choose a model and check memory"
+groups = [["nautical", "model", "models"], ["vram", "video memory", "gpu memory", "graphics memory"], ["budget", "headroom", "target", "fit", "enough", "count", "counts", "includes", "include", "estimate", "check"]]
+avoid = ["light and full", "light or full", "light vs full", "full and light", "training", "benchmark", "driver", "temperature", "processes", "overclock", "error"]
+example = "What does Nautical include in the model VRAM budget?"
+body = '''
+The 8 GiB Light and 12 GiB Full targets include the desktop and other apps. Automatic planning allows 256 MiB for temporary work and reserves 1 GiB on the GPU. Tools → Check hardware shows available memory. Models → Check launch shows whether Nautical plans to use the GPU or a matching CPU model.'''
+
+[[topic]]
+id = "model-readiness"
+title = "Tell when a model is ready for questions"
+source = "Nautical Handbook · Assistant · Models and launch options"
+groups = [["nautical", "assistant"], ["model", "models", "inference"], ["ready", "readiness", "starting", "startup", "healthy", "health", "check launch", "launch check", "loading"]]
+avoid = ["vram", "graphics memory", "video memory", "gpu memory", "idle", "timeout", "unload", "diagnostics", "health check", "system health", "voice", "import", "register", "upgrade", "login", "light and full", "light or full", "training"]
+example = "How can I tell when a Nautical model is ready to answer?"
+body = '''
+In Models, Check launch reviews the selected settings without starting inference. The Starting stage can take a few minutes while Nautical verifies and loads files. Use Refresh to check again. Running means the model has passed its readiness check. If startup fails, look under Server details for a diagnostic.'''
+
+[[topic]]
+id = "model-idle"
+title = "Understand automatic model unloading"
+source = "Nautical Handbook · Assistant · Local models · nautical-model(1)"
+groups = [["nautical", "assistant", "local model"], ["model", "models", "inference"], ["idle", "inactivity", "unload", "unloading", "idle timeout", "stops automatically"]]
+avoid = ["screen", "lock", "sleep", "suspend", "timer unit", "disable", "enable", "set timeout", "change", "light and full", "light or full", "training"]
+example = "How does idle unloading work for a Nautical model?"
+body = '''
+The default idle timeout is 30 minutes. Nautical can stop the model service to free memory after that much inactivity. It skips unloading while requests are active or activity readings are unavailable. Model files stay on disk. Local manuals and diagnostics still work.'''
+
+[[topic]]
+id = "assistant-preview"
+title = "Understand a change preview and approval"
+source = "Nautical Handbook · Assistant · Approvals"
+groups = [["nautical", "assistant"], ["preview", "previews", "proposal", "proposals", "proposed change"], ["apply", "applied", "approve", "approval", "approvals", "confirm", "confirmation", "execute", "executable", "advisory"]]
+avoid = ["installer", "media", "iso", "folder", "inventory", "scan", "release", "bypass", "skip", "automatic approval"]
+example = "What is the difference between a Nautical assistant preview and approval?"
+body = '''
+A preview shows the target and expected impact. Advisory previews cannot execute. An executable proposal requires separate confirmation in the same project and expires after five minutes. Saying “yes” in chat leaves it pending. Changed conditions can invalidate it. Nautical checks the outcome separately after an approved action.'''
+
+[[topic]]
+id = "installation-media"
+title = "Choose Desktop, Complete or Preview media"
+source = "Nautical Handbook · Installation · Model selection"
+groups = [["nautical"], ["media", "iso", "isos", "image", "images", "installer", "installation", "desktop and complete", "desktop or complete", "desktop vs complete", "complete and desktop"], ["desktop", "complete", "preview", "choose", "selection", "installable", "no model"]]
+avoid = ["checksum", "signature", "download", "flash", "erase", "partition", "upgrade", "light and full", "light or full", "light vs full", "wallpaper", "background", "docker", "container", "theme", "audio", "blur", "photo", "edit", "screenshot"]
+example = "How do the Desktop and Complete installation images differ in Nautical?"
+body = '''
+Desktop offers the No model installation with a 35 GiB drive minimum. Complete also offers Light or Full, each requiring at least 80 GiB. Selecting a model makes its files available and leaves the server stopped. Preview media is for trying the desktop and cannot install Nautical.'''
+
+[[topic]]
+id = "root-snapshot-coverage"
+title = "Check what a root snapshot covers"
+source = "Nautical Handbook · Recovery · Root snapshots"
+groups = [["nautical", "btrfs", "snapper"], ["root snapshot", "root snapshots", "snapshot of root"], ["include", "includes", "cover", "covers", "contain", "contains", "exclude", "excludes", "leave out", "home", "boot", "models"]]
+avoid = ["backup", "backups", "back up", "delete", "create", "restore", "rollback", "boot into", "clone", "other distro"]
+example = "What does a Nautical root snapshot leave out?"
+body = '''
+Nautical’s root snapshot includes the local pacman database. Home, cache, logs, Docker data and model storage use separate subvolumes. The boot and EFI partitions also sit outside the snapshot. A root snapshot alone cannot recover files from those locations.'''
+
+[[topic]]
+id = "boot-kernels"
+title = "Distinguish Linux LTS from text recovery"
+source = "Nautical Handbook · Troubleshooting · GRUB menu"
+groups = [["nautical", "grub"], ["lts", "text recovery", "recovery entry", "mainline"], ["kernel", "kernels", "boot", "grub", "console", "entry", "entries", "menu", "recovery"]]
+avoid = ["uefi", "efi", "snapshot", "clone", "backup", "remove", "edit", "reinstall", "default kernel"]
+example = "What is the difference between Linux LTS and text recovery in Nautical GRUB?"
+body = '''
+Linux LTS uses the long-term support kernel with the usual graphical login. It offers a second kernel when an update affects graphics or suspend. Nautical Linux LTS - Text recovery uses the LTS kernel with basic graphics and a console login. That entry is useful when the desktop cannot start.'''
+
+[[topic]]
+id = "boot-uefi"
+title = "Find the Nautical drive in UEFI"
+source = "Nautical Handbook · Troubleshooting · Find the dedicated drive in UEFI"
+groups = [["nautical"], ["uefi", "firmware", "efi"], ["menu", "loader", "fallback", "boot", "entry", "disk", "drive"]]
+avoid = ["secure boot", "keys", "password", "edit", "delete", "install grub", "repair", "snapshot", "mount", "windows entry"]
+example = "How can I find the Nautical drive in the firmware boot menu?"
+body = '''
+The installer places a fallback EFI loader on the dedicated Nautical drive without adding a permanent firmware entry. The one-time UEFI menu may show just the drive name. On firmware with Boot from file, the expected path on that drive is EFI/BOOT/BOOTX64.EFI.'''
+
+[[topic]]
+id = "service-scope"
+title = "Distinguish user services from system services"
+source = "systemctl(1) · Nautical model runtime"
+groups = [["systemctl", "systemd", "nautical", "system service", "system services"], ["user service", "user services", "user unit", "user units", "user manager", "user scope", "user and system services", "user and system units"]]
+avoid = ["process", "processes", "failed", "logs", "journal", "timer", "timers", "list", "restart", "enable", "disable", "edit", "dependencies", "permissions", "authorization", "sudo", "socket", "docker", "start", "stop", "create", "status"]
+example = "How do systemd user services differ from system services?"
+body = '''
+System services belong to the machine-wide manager. User services belong to a particular account. Nautical’s model service runs under the user manager. In systemctl, the --user option selects that manager. A query in the system scope can report a missing service even when the user service is active.'''
+
+[[topic]]
+id = "unit-ordering"
+title = "Read systemd startup dependencies"
+source = "systemd.unit(5) · Unit dependencies"
+groups = [["systemd", "systemctl"], ["after", "before", "ordering", "startup order", "dependencies", "dependency", "wants"], ["wants", "requires", "ordering", "dependencies", "dependency", "startup order"]]
+avoid = ["failed", "logs", "journal", "errors", "list", "show", "graph", "inspect", "view", "check", "find", "see", "print", "display", "cycle", "timer", "timers", "restart", "change", "edit", "package", "packages", "status", "user", "process"]
+example = "How do Wants and After differ in systemd?"
+body = '''
+Wants asks systemd to start a second unit and allows the first to run if that request fails. After orders two scheduled units without starting either. When a service has both Requires and After for another unit, a failure to start that dependency prevents the service from starting.'''
+
+[[topic]]
+id = "package-cache"
+title = "Distinguish the package cache from a repository"
+source = "pacman(8) · pacman.conf(5)"
+groups = [["pacman", "arch", "nautical", "package cache"], ["cache", "cached packages", "package archives", "archive cache"], ["repository", "repositories", "repo", "repos", "mirror", "mirrors", "sync database"]]
+avoid = ["local and sync", "local database", "installed database", "clear", "clean", "remove", "delete", "location", "move", "docker", "apt", "dnf", "debian", "fedora", "npm"]
+example = "What is the difference between the pacman package cache and a repository?"
+body = '''
+A repository offers packages and an index describing them. Pacman keeps a local copy of repository metadata for searching. Its package cache holds downloaded archives, often including older versions. An archive in the cache tells you what was downloaded. The local package database tells you what is installed.'''
+
+[[topic]]
+id = "arch-partial-upgrades"
+title = "Understand partial upgrades on Arch"
+source = "Nautical Handbook · Packages and containers · Full Arch upgrades"
+groups = [["arch", "pacman", "nautical"], ["partial upgrade", "partial upgrades", "partial update", "partial updates", "upgrading one package", "upgrading a single package"]]
+avoid = ["command", "force", "run", "repair", "downgrade", "bypass", "ignore dependencies"]
+example = "What is a partial upgrade on Arch?"
+body = '''
+Arch packages are built to work together. Refreshing repository indexes and upgrading only part of the system can pair a new application with an incompatible library. Arch supports a complete synchronized upgrade. Nautical’s offline release updater handles Nautical components separately and leaves the Arch sync indexes alone.'''
+
+[[topic]]
+id = "aur-review"
+title = "Review the trust behind an AUR recipe"
+source = "Nautical Handbook · Packages and containers · Review an optional AUR recipe"
+groups = [["aur", "arch user repository"], ["pkgbuild", "recipe", "recipes", "build instructions", "trust", "trusted", "trustworthy", "review", "safety", "safe"]]
+avoid = ["command", "download", "edit", "compile", "run", "publish", "upload", "bypass", "automate"]
+example = "How can I review an AUR recipe before trusting it?"
+body = '''
+An AUR PKGBUILD is executable shell code contributed by the community. Check the sources, checksums, dependencies, patches and install scripts separately. A comparison in Workbench covers the PKGBUILD only. Even an unchanged recipe can reference external material that needs review. Prefer an official repository package when one meets your needs.'''

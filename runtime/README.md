@@ -63,6 +63,8 @@ cargo build --release --locked
 
 ## Quick Usage
 
+Run these examples individually. After each start, check `nautical-model status` and allow the model to load. Wait for `health: ready` before testing chat. An early `offline` result can mean the server is still loading. See the [CLI guide](docs/CLI.md) for retry guidance.
+
 ```bash
 nautical-model list
 nautical-model status
@@ -71,6 +73,7 @@ nautical-model start light --cpu
 nautical-model start full
 nautical-model import /path/to/local-model --name my-model --set-default
 nautical-model start custom
+nautical-model status
 nautical-model check --json
 nautical-model stop
 nautical-model forget my-model

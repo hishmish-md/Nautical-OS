@@ -2,7 +2,7 @@
 
 **Keep the Windows and Arch disks physically disconnected throughout installation and hardware testing.** Use the new SSD alone. If you cannot isolate the existing drives, stay with the [disposable VM](try.md). A disk filter reduces mistakes but cannot guarantee that another connected operating system, firmware or desktop will leave a disk untouched.
 
-This guide covers the private development source at `b30de67`. The reference hardware is a Ryzen 5 9600X, 32 GiB RAM and an RTX 5060 Ti with 16 GiB VRAM. Physical compatibility is unverified.
+This guide covers the private Nautical 0.1.0 preview. The reference hardware is a Ryzen 5 9600X, 32 GiB RAM and an RTX 5060 Ti with 16 GiB VRAM. Physical compatibility is unverified. You can [compare saved hardware reports](../qa/qualification/README.md) from several boot sessions without connecting the test system to a network.
 
 ## Before opening the installer
 

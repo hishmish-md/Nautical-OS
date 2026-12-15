@@ -51,7 +51,6 @@ impl Guard<'_> {
         if for_op(Docs).enabled(self.prefs, self.policy)
             && for_op(ReadDoc).enabled(self.prefs, self.policy)
         {
-            let terms = relevance::terms(query);
             for id in sources.iter().take(2) {
                 if let Ok(doc) = self.store.doc(id) {
                     excerpts.push(format!(
@@ -60,7 +59,7 @@ impl Guard<'_> {
                         doc.version,
                         sanitize(&doc.title),
                         id,
-                        relevance::excerpt(&sanitize(&doc.excerpt), &terms, 475)
+                        relevance::definition(&sanitize(&doc.excerpt), query, 475)
                     ));
                 }
             }
@@ -153,7 +152,7 @@ impl Guard<'_> {
                 &[" and ", " differ", " compare", " versus ", " why "],
             )
         {
-            return Ok(self.manual_fallback(query, &sources, &[], &[], false));
+            return Ok(self.manual_fallback(query, &sources[..1], &[], &[], false));
         }
         for rule in [TEACH, RETRY] {
             // A correction has no prior model output, tool arguments or dispatch path.

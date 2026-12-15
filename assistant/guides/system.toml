@@ -73,7 +73,7 @@ id = "systemd-units"
 title = "What systemd manages as a unit"
 source = "systemd.unit(5)"
 groups = [["systemd"], ["unit", "units", "service", "services"], ["what is", "what are", "define", "concept", "explain", "mean"]]
-avoid = ["process", "processes", "pid", "timer", "timers", "status", "failed", "logs", "active", "running", "list", "journal", "boot"]
+avoid = ["process", "processes", "pid", "timer", "timers", "status", "failed", "logs", "active", "running", "list", "journal", "boot", "user", "dependencies", "dependency", "wants", "requires", "ordering"]
 example = "What is a systemd unit?"
 body = '''
 A unit is a named resource that systemd manages. The suffix describes its type. A `.service` unit describes how to run a program, a `.mount` unit represents a mounted filesystem and a `.timer` unit schedules another unit. Dependencies connect units and ordering rules control when they start.'''

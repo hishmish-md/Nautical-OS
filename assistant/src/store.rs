@@ -419,13 +419,29 @@ impl Store {
             .collect::<Vec<_>>();
         ensure!(!fragments.is_empty(), "Enter some text to look up");
         let expr = fragments.join(" OR ");
+        // A literal option in a named manual can have many more than six
+        // mentions. Rank bounded candidates before enforcing the display cap.
+        let option = tool.is_some() && crate::relevance::long_options(query) == [query];
         let mut stmt=self.db.prepare("SELECT d.doc_id,s.tool,s.version,s.source,s.license,d.heading,d.body,s.digest,s.imported_at
             FROM documents d JOIN sources s ON d.source_id=s.id WHERE documents MATCH ?1
             AND (?2 IS NULL OR s.tool=?2) AND (?3 IS NULL OR s.version=?3)
-            ORDER BY instr(lower(d.body),lower(?4))>0 DESC,bm25(documents,0.0,0.0,3.0,1.0),s.imported_at DESC LIMIT 6")?;
-        let docs = stmt
-            .query_map(params![expr, tool, version, query], doc_row)?
-            .collect::<rusqlite::Result<_>>()?;
+            ORDER BY instr(lower(d.body),lower(?4))>0 DESC,bm25(documents,0.0,0.0,3.0,1.0),s.imported_at DESC LIMIT ?5")?;
+        let mut docs = stmt
+            .query_map(
+                params![expr, tool, version, query, if option { 48 } else { 6 }],
+                doc_row,
+            )?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        if option {
+            docs.retain(|d| {
+                crate::relevance::option_position(&d.excerpt, query).is_some()
+                    || crate::relevance::option_position(&d.title, query).is_some()
+            });
+            docs.sort_by_cached_key(|d| {
+                std::cmp::Reverse(crate::relevance::option_score(&d.title, &d.excerpt, query))
+            });
+            docs.truncate(6);
+        }
         Ok(docs)
     }
     pub fn doc(&self, id: &str) -> Result<Doc> {

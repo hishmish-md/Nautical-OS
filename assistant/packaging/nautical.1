@@ -80,6 +80,11 @@ Add and edit support
 and
 .BR "\-\-ttl\-days DAYS" .
 Use
+.B memory map
+Compare recognized toolchains and deployment markers in up to 64 active,
+unedited project inventories. Requires memory and lookup permission. Project
+files and manual notes are excluded. The model cannot request comparisons.
+.TP
 .B memory snapshot
 to record a short machine inventory for seven days. Inspect or correct it using
 .BR "\-\-machine" .
@@ -112,6 +117,11 @@ The model cannot invoke scans.
 List the offline quick reference or show a named topic such as
 .BR pacman-files .
 This command does not initialize local state or request inference.
+.TP
+.B docs discover [\-\-limit COUNT] [\-\-offset N] [\-\- SEARCH]
+Browse names and short descriptions of installed English manuals without
+indexing them or invoking any programs. Omit search terms to list names.
+The first page for each tool wins in section order 1, 8, 5 and 7.
 .TP
 .B docs search [\-\-tool NAME] [\-\-version VERSION] \-\- QUERY
 Search indexed documents and a matching installed manual.

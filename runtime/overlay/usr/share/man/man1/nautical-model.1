@@ -65,6 +65,12 @@ systemd unit state, NVIDIA VRAM metrics, and idle unload timing.
 .BI "start " "<light|full|custom> [OPTIONS]"
 Validate payloads and checksums, select a compatible provider, persist state, and start or hot-switch
 .BR nautical-model.service .
+The provider can still be loading when this command returns.
+Run
+.B nautical-model status
+and wait for
+.B health: ready
+before checking compatibility.
 .TP
 .B stop
 Reliably stop
@@ -109,6 +115,14 @@ as one of
 preference), or
 .B candidate
 (indicating sample checks passed only, not a full benchmark or safety guarantee).
+If the model list or first chat request encounters a connection failure, a timeout or HTTP 503, the check returns
+.B offline
+with one failed readiness result.
+The server may be stopped, loading or busy.
+Retry manually when the server is ready and idle.
+An incorrect model alias still returns
+.BR incompatible .
+A successful exit means the report was generated.
 .TP
 .BI "config " "[show | set KEY VALUE | reset]"
 Inspect or update per-user resource budgets and runtime preferences.

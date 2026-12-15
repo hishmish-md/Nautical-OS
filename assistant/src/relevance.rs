@@ -69,6 +69,21 @@ pub fn instructional(lower: &str) -> bool {
         "what's ",
         "what are ",
         "what does ",
+        "what information does ",
+        "what information is ",
+        "what counts toward ",
+        "what makes ",
+        "explain the difference ",
+        "explain the relationship ",
+        "what data does ",
+        "what kind of information ",
+        "what goes into ",
+        "what can i do with ",
+        "what can i use ",
+        "how are ",
+        "how is ",
+        "what purpose does ",
+        "which files does ",
         "how does ",
         "how do ",
         "define ",
@@ -119,6 +134,107 @@ pub fn long_options(query: &str) -> Vec<&str> {
                 .is_some_and(|rest| rest.starts_with(|ch: char| ch.is_ascii_alphabetic()))
         })
         .collect()
+}
+
+/// Prefer a flag's definition to a usage example, cross-reference or synopsis.
+/// A flag may appear more than once in a block, including in the prose of
+/// the preceding option. Preserve exact spelling even for mixed-case options.
+pub fn option_position(text: &str, flag: &str) -> Option<(i32, usize)> {
+    let part = |ch: char| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_');
+    let mut best = None;
+    for (pos, _) in text.match_indices(flag) {
+        let before = &text[..pos];
+        let after = &text[pos + flag.len()..];
+        if before.ends_with(part) || after.starts_with(part) {
+            continue;
+        }
+        let mut score = 0;
+        let previous = before.trim_end();
+        if previous.is_empty() || previous.ends_with(['.', ':', ';']) {
+            score += 5;
+        }
+        if previous.ends_with(',')
+            && previous
+                .split_whitespace()
+                .next_back()
+                .is_some_and(|s| s.starts_with('-'))
+        {
+            score += 6;
+        }
+        if before.ends_with(['[', '{', '|']) || after.starts_with([']', '}']) {
+            score -= 6;
+        }
+        if after.starts_with('=') || after.starts_with("[=") {
+            score += 2;
+        }
+        if after
+            .trim_start()
+            .starts_with(|c: char| c.is_ascii_uppercase())
+        {
+            score += 3;
+        }
+        if after.trim().len() < 15 {
+            score -= 4;
+        }
+        if best.is_none_or(|(value, _)| score > value) {
+            best = Some((score, pos));
+        }
+    }
+    best
+}
+
+pub fn option_score(title: &str, body: &str, option: &str) -> i32 {
+    let title = title.to_ascii_lowercase();
+    let block = if title.ends_with("options")
+        || title == "operations"
+        || title == "flags"
+        || title == "operation mode"
+    {
+        12
+    } else if title.starts_with("synopsis")
+        || title.starts_with("usage")
+        || title.contains("example")
+        || title.ends_with("usage")
+    {
+        -12
+    } else {
+        0
+    };
+    let rank = option_position(body, option).map_or(0, |(score, _)| score);
+    block + rank
+}
+
+/// For a direct option definition, avoid starting the answer with an
+/// unrelated option from the same paragraph. Keep the short alias when one
+/// immediately precedes it. Otherwise use a complete nearby sentence.
+pub fn definition(body: &str, query: &str, max: usize) -> String {
+    let flags = long_options(query);
+    if let [flag] = flags.as_slice()
+        && let Some((rank, at)) = option_position(body, flag)
+        && rank >= 2
+    {
+        let mut start = at;
+        let prefix = body[..at].trim_end();
+        if let Some(alias) = prefix.split_whitespace().next_back()
+            && alias.ends_with(',')
+            && alias.starts_with('-')
+            && alias.len() <= 32
+        {
+            start = prefix.len() - alias.len();
+        } else if let Some(last) = prefix.split_whitespace().next_back()
+            && ["the", "use", "with", "option"]
+                .iter()
+                .any(|s| last.eq_ignore_ascii_case(s))
+        {
+            start = prefix.len() - last.len();
+        }
+        let lead = if start > 0 { "… " } else { "" };
+        return format!(
+            "{lead}{}",
+            crate::window::clip(&body[start..], max.saturating_sub(lead.len()))
+        );
+    }
+    excerpt(body, &terms(query), max)
 }
 
 pub fn terms(query: &str) -> Vec<String> {
@@ -273,10 +389,19 @@ pub fn excerpt(body: &str, terms: &[String], max: usize) -> String {
         return body.to_owned();
     }
     let lower = body.to_ascii_lowercase();
-    let location = terms
+    let option = terms
         .iter()
-        .filter_map(|s| term_match(&lower, s).map(|(rank, pos)| ((rank, s.len()), pos)))
-        .max_by_key(|(score, _)| *score)
+        .filter(|term| term.starts_with("--"))
+        .filter_map(|term| option_position(&lower, term))
+        .max_by_key(|(score, _)| *score);
+    let location = option
+        .or_else(|| {
+            terms
+                .iter()
+                .filter_map(|s| term_match(&lower, s).map(|(rank, pos)| ((rank, s.len()), pos)))
+                .max_by_key(|(score, _)| *score)
+                .map(|(_, p)| (0, p))
+        })
         .map(|(_, p)| p)
         .unwrap_or(0);
     let mut offset = location.saturating_sub(max / 4);
@@ -310,6 +435,8 @@ mod tests {
         for q in [
             "what is the status of the server?",
             "what is my running kernel?",
+            "what information is available on my system?",
+            "how is my memory usage?",
             "what are the current memory readings?",
             "what is in this log?",
             "how do i read it and run the fix?",
@@ -318,12 +445,41 @@ mod tests {
         }
         for q in [
             "what is a daemon?",
+            "what information does the local pacman database store?",
+            "what data does the local pacman database contain?",
+            "how are a service and a process different?",
             "how can i list installed units?",
             "what is the difference between two mount types?",
             "please teach me about storage.",
         ] {
             assert!(instructional(q), "{q}");
         }
+    }
+
+    #[test]
+    fn prefer_definitions_to_their_cross_references() {
+        let synopsis = "tool [--count] [--follow] paths...";
+        let body = "Related to --count if supplied. -c, --count Show the number of entries.";
+        let (score, pos) = option_position(body, "--count").unwrap();
+        assert!(score > 0);
+        assert!(body[pos..].starts_with("--count Show"));
+        assert_eq!(
+            definition(body, "What does --count do?", 100),
+            "… -c, --count Show the number of entries."
+        );
+        assert!(
+            definition(
+                "Previous option. --format=VALUE Format the selected items.",
+                "What does --format do?",
+                100
+            )
+            .starts_with("… --format")
+        );
+        assert!(option_position("--Count --count-all ---count", "--count").is_none());
+        assert!(
+            option_score("Options", body, "--count")
+                > option_score("Synopsis", synopsis, "--count")
+        );
     }
 
     #[test]

@@ -257,6 +257,8 @@ pub enum Choice {
     Clear,
     Export,
     Overview,
+    /// Compare toolchains and deployment markers in saved project inventories.
+    Map,
     Snapshot,
     /// Preview project markers in a chosen directory. Add --save to remember them.
     Scan,
@@ -299,8 +301,26 @@ pub struct Memory {
     pub text: Vec<String>,
 }
 
+#[derive(Args)]
+pub struct Discover {
+    /// Read search terms from standard input. An empty query lists titles.
+    #[arg(long, conflicts_with = "text")]
+    pub stdin: bool,
+    /// Skip this many matching tools (0–12000).
+    #[arg(long, default_value_t = 0, value_parser = clap::value_parser!(u16).range(0..=12000))]
+    pub offset: u16,
+    /// Return up to this many tools (1–30).
+    #[arg(long, default_value_t = 12, value_parser = clap::value_parser!(u8).range(1..=30))]
+    pub limit: u8,
+    /// Match all terms against manual names and short descriptions.
+    #[arg(value_name = "SEARCH")]
+    pub text: Vec<String>,
+}
+
 #[derive(Subcommand)]
 pub enum Docs {
+    /// Browse installed manuals without indexing them or invoking any tool.
+    Discover(Discover),
     /// Search indexed documents, refreshing a matching local manual on demand.
     Search {
         #[arg(long)]
@@ -381,6 +401,9 @@ mod tests {
             "diagnose --docker --project harbor --service web --compare",
             "diagnose --quick --explain",
             "diagnose --last --explain",
+            "docs discover",
+            "docs discover --offset 12000 --limit 30 --stdin",
+            "--json docs discover --limit 1 -- git branch",
             "docs search --tool docker -- inspect",
             "docs import -- file.md",
             "docs fetch --tool pacman --version 7 -- https://man.archlinux.org/man/pacman.8",
@@ -398,6 +421,10 @@ mod tests {
             "diagnose --compare --save",
             "diagnose --compare --last",
             "diagnose --compare --explain",
+            "docs discover --stdin -- git",
+            "docs discover --limit 0",
+            "docs discover --limit 31",
+            "docs discover --offset 12001",
             "memory clear --global --project work",
             "ask --project .. -- q",
             "ask --stdin --request-stdin",

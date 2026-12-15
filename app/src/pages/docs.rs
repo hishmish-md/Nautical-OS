@@ -1,3 +1,4 @@
+mod discover;
 mod guide;
 
 use super::{date, value};
@@ -146,6 +147,7 @@ pub(super) fn build(ui: &Rc<Ui>) -> gtk::ScrolledWindow {
     tools.append(&row_tools);
     let result = info("");
     tools.append(&result);
+    tools.append(&discover::panel(&command, &result));
     let controls = row_tools.downgrade();
     ui.click(&index, move |u| {
         let tool = command.text().trim().to_string();

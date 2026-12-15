@@ -1,0 +1,100 @@
+[[topic]]
+id = "shell-pipeline"
+title = "Pass output between commands with a pipeline"
+source = "bash(1) · Pipelines"
+groups = [["pipeline", "pipelines", "pipe", "pipes"], ["shell", "bash", "linux", "commands", "terminal"]]
+avoid = ["broken", "error", "ci", "gitlab", "build", "named", "fifo", "status", "pipefail", "stdout and stderr", "exit", "network", "redirect", "script that"]
+example = "How does a pipeline connect two shell commands?"
+body = '''
+In a pipeline, the shell connects one program's standard output to the next program's standard input. A vertical bar separates the commands. Standard error stays separate by default. Here printf emits two lines and wc counts the two newline characters. Try the left side alone to see what the second program receives.
+
+```sh
+printf '%s\n' blue white | wc -l
+```'''
+
+[[topic]]
+id = "shell-terminal"
+title = "Tell the terminal and the shell apart"
+source = "bash(1) and kitty(1)"
+groups = [["shell", "bash"], ["terminal", "terminal emulator", "kitty"], ["difference", "different", "relationship", "compare", "versus", "vs", "interact"]]
+avoid = ["default", "replace", "change", "install", "terminal server", "ssh", "script"]
+example = "What is the difference between a shell and a terminal?"
+body = '''
+The terminal emulator provides the window, keyboard input, colors and scrollback. Kitty is the default terminal in Nautical's Hyprland session. Inside that window, a shell such as Bash reads your commands, expands patterns and starts programs. You can open several terminal windows with independent shell sessions and working directories.'''
+
+[[topic]]
+id = "shell-streams"
+title = "Understand standard input, output and errors"
+source = "stdin(3) and bash(1)"
+groups = [["stderr", "standard error"], ["stdout", "standard output"], ["shell", "terminal", "linux", "command", "commands", "stdin", "difference"]]
+avoid = ["merge", "redirect", "capture", "suppress", "file descriptor leak", "script that"]
+example = "What is the difference between stdout and stderr in Linux?"
+body = '''
+A command usually reads standard input, writes its primary result to standard output and sends diagnostics to standard error. They use file descriptors 0, 1 and 2 respectively. In a terminal you may see output and diagnostics together. A normal pipeline forwards standard output, leaving diagnostics visible separately.'''
+
+[[topic]]
+id = "shell-quoting"
+title = "Choose single or double quotes in Bash"
+source = "bash(1) · Quoting"
+groups = [["bash", "shell"], ["single quotes", "single quotation marks"], ["double quotes", "double quotation marks"]]
+avoid = ["json", "awk", "ssh", "sql", "escape", "nested", "regex"]
+example = "How are single quotes different from double quotes in Bash?"
+body = '''
+Single quotes preserve the text between them literally. Double quotes preserve spaces in a word while still letting Bash expand variables. The first line of output in this example contains a dollar sign. The second contains your Bash version. Quoting a variable expansion helps keep a name with spaces together as one argument.
+
+```sh
+printf '%s\n' '$BASH_VERSION' "$BASH_VERSION"
+```'''
+
+[[topic]]
+id = "shell-paths"
+title = "Read absolute and relative paths"
+source = "path_resolution(7)"
+groups = [["absolute path", "absolute paths"], ["relative path", "relative paths"], ["linux", "shell", "bash", "difference", "different", "work"]]
+avoid = ["convert", "resolve links", "symlink", "python", "rust", "javascript", "docker", "web"]
+example = "What is the difference between an absolute path and a relative path?"
+body = '''
+A path starting with a slash begins at the filesystem root. A relative path starts from the working directory of the process resolving it. A single dot means that directory. Two dots refer to its parent. In a shell, pwd displays the current working directory. Moving to another directory changes how relative names are resolved.'''
+
+[[topic]]
+id = "shell-exit"
+title = "Check a command’s exit status"
+source = "bash(1) · Exit status"
+groups = [["shell", "bash"], ["exit status", "exit code", "return code"], ["command", "previous", "last", "check", "read", "see", "display"]]
+avoid = ["pipeline", "pipe", "function", "script file", "systemd", "docker", "trap", "background", "signal"]
+example = "How do I see the previous command's exit code in Bash?"
+body = '''
+In Bash, the special parameter $? holds the exit status of the most recent foreground pipeline. Read it immediately because the next command replaces it. A zero value normally means success. Check the program's manual to interpret other values. Here true succeeds and the next line prints zero.
+
+```sh
+true
+printf '%s\n' "$?"
+```'''
+
+[[topic]]
+id = "shell-lookup"
+title = "Find the command Bash will run"
+source = "bash(1) · Shell built-in commands"
+groups = [["bash", "shell"], ["command", "program", "executable"], ["which", "where", "resolve", "look up", "path", "locate"], ["run", "find", "select", "use", "alias", "search"]]
+avoid = ["python", "docker", "package", "install", "remove", "delete", "startup", "change", "add to", "windows", "find command", "directory tree"]
+example = "How do I find which executable Bash will run for a command?"
+body = '''
+Check command resolution in the same Bash session you intend to use. The type builtin can distinguish aliases, functions, builtins and executable files. Its -a option lists all matching definitions. Another user or shell can have a different search path. This example asks about Git and the built-in cd command without invoking either.
+
+```sh
+type -a git cd
+```'''
+
+[[topic]]
+id = "shell-permissions"
+title = "Read the three permission groups on a file"
+source = "ls(1) and inode(7)"
+groups = [["permissions", "permission bits", "rwx"], ["file", "files", "ls"], ["read", "mean", "interpret", "show", "understand"]]
+avoid = ["set", "grant", "change", "fix", "recursive", "chmod", "chown", "acl", "directory", "directories", "sudo", "container", "denied"]
+example = "How do I read file permissions in a long ls listing?"
+body = '''
+The first character of a long listing identifies the file type. The next three groups describe the owner, group and others. For ordinary files, r allows reading, w allows writing and x allows execution. A dash marks an absent permission. Additional access controls can affect the result. Inspect a known public system file with this read-only command.
+
+```sh
+ls -l /usr/bin/pacman
+```'''

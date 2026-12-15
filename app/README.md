@@ -39,6 +39,12 @@ Expand **Documentation → Quick reference** for short, built-in Linux topics. T
 
 The first expansion reads `nautical --json guide` once. Filtering and browsing stay in memory. Examples are selectable text. No command runs from an example, no model is started, and no guide search is sent over the network or added to history. If the guide is unavailable, check for a compatible Nautical assistant package.
 
+## Installed manuals
+
+Expand **Documentation → Installed tools → Find installed manuals**. Enter a name or a purpose such as **compress**, or leave the field blank to browse. Choose **Find** to list matches from the local manual directories. **Previous** and **Next** request eight entries per page. A partial scan can miss matches. **Indexed** indicates an existing reference for that tool.
+
+Choose **Use** to fill the tool field. Review the name and choose **Index manual** separately if you want to add it to the local search index. Discovery sends search terms to the local assistant through standard input. It never executes the listed tools, calls a model or writes to the index. **Cancel** stops the current scan. Closing the finder or leaving Documentation also cancels a pending scan.
+
 ## Reading and copying answers
 
 A failed or offline question keeps the assistant’s message visible. Choose **Models**, **Manuals** or **Diagnostics** to investigate locally. When a manual is unavailable, **Open Documentation** takes you to the index and import controls. Opening these pages never resends your question.

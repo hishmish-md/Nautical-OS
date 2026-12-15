@@ -53,6 +53,36 @@ pub struct CheckReport {
     pub results: Vec<CheckItemResult>,
 }
 
+// Some providers advertise the alias before the first inference worker is
+// ready. Only availability failures are inconclusive. A malformed response,
+// redirect, wrong alias or failed content check remains a compatibility failure.
+fn unavailable(error: &HttpRequestError) -> bool {
+    matches!(
+        error,
+        HttpRequestError::ConnectFailed
+            | HttpRequestError::Timeout
+            | HttpRequestError::HttpStatus(503)
+    )
+}
+
+fn not_ready(start: Instant, offline: bool) -> CheckReport {
+    let elapsed_ms = elapsed_ms(start);
+    CheckReport {
+        schema: CHECK_SCHEMA_VERSION,
+        ready: false,
+        chat: false,
+        structured: false,
+        tools: false,
+        elapsed_ms,
+        recommendation: if offline { "offline" } else { "incompatible" },
+        results: vec![CheckItemResult {
+            id: "endpoint_ready",
+            pass: false,
+            elapsed_ms,
+        }],
+    }
+}
+
 /// Runs bounded, read-only synthetic onboarding checks against an already running
 /// loopback OpenAI-compatible server serving the `nautical` model alias.
 /// Never starts/stops services, never executes tools, never echoes raw model output.
@@ -66,7 +96,7 @@ pub fn run_check(paths: &RuntimePaths, limits: CheckLimits) -> CheckReport {
         .min(limits.per_request_timeout)
         .min(READY_TIMEOUT);
 
-    let (ready, offline) = match loopback_http_request(
+    match loopback_http_request(
         paths.port,
         "GET",
         "/v1/models",
@@ -74,28 +104,15 @@ pub fn run_check(paths: &RuntimePaths, limits: CheckLimits) -> CheckReport {
         ready_timeout,
         limits.max_body_bytes,
     ) {
-        Ok(bytes) => (parse_models_has_alias(&bytes, SERVED_MODEL_ALIAS), false),
-        Err(HttpRequestError::ConnectFailed) => (false, true),
-        Err(_) => (false, false),
-    };
+        Ok(bytes) if parse_models_has_alias(&bytes, SERVED_MODEL_ALIAS) => {}
+        Ok(_) => return not_ready(total_start, false),
+        Err(error) => return not_ready(total_start, unavailable(&error)),
+    }
     results.push(CheckItemResult {
         id: "endpoint_ready",
-        pass: ready,
+        pass: true,
         elapsed_ms: elapsed_ms(ready_start),
     });
-
-    if !ready {
-        return CheckReport {
-            schema: CHECK_SCHEMA_VERSION,
-            ready: false,
-            chat: false,
-            structured: false,
-            tools: false,
-            elapsed_ms: elapsed_ms(total_start),
-            recommendation: if offline { "offline" } else { "incompatible" },
-            results,
-        };
-    }
 
     // 2. Short explicit chat response probe (raw content).
     let chat_start = Instant::now();
@@ -111,6 +128,9 @@ pub fn run_check(paths: &RuntimePaths, limits: CheckLimits) -> CheckReport {
     });
     let chat_ok = match send_chat_completion(paths.port, &chat_payload, total_start, limits) {
         Ok(content) => grade_chat_basic(&content),
+        // Preserve the schema 1 non-ready shape and stop without queueing
+        // further synthetic requests on a busy or still-loading server.
+        Err(error) if unavailable(&error) => return not_ready(total_start, true),
         Err(_) => false,
     };
     results.push(CheckItemResult {
@@ -385,7 +405,7 @@ pub fn write_human_report<W: Write>(out: &mut W, report: &CheckReport, port: u16
     }
     let guidance = match report.recommendation {
         "offline" => {
-            "No local model server is reachable on loopback. Start one with 'nautical-model start <light|full|custom>' or inspect 'nautical-model status'."
+            "The local server may be loading, busy or stopped. Run 'nautical-model status'. If it is starting, wait for 'health: ready'. Retry 'nautical-model check' when the server is ready and idle."
         }
         "incompatible" => {
             "The loopback server did not pass basic Nautical alias or chat checks. Confirm it serves alias 'nautical' on OpenAI /v1/chat/completions."

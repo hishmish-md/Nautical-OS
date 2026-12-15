@@ -162,6 +162,12 @@ Linux `openat2` must be available. Select one readable project. Home roots and a
 
 The limits are 512 entries at the root, 128 per child, 2048 total and 32 directories across two levels below the root. `data.inventory.truncated` warns of a reached limit, an unknown entry type or an inaccessible selected child. A complete traversal of these selected locations can still miss unfamiliar layouts, deeper projects and non-ASCII markers. Long label groups are abbreviated in the saved text. The structured preview retains all detected labels.
 
+### Compare project inventories
+
+Use **Memory → Overview → Compare saved inventories** or `nautical memory map` to see which projects share toolchains and deployment markers. For example, scan two chosen project directories and check which contain Cargo or Docker Compose markers. An overlap cannot establish a dependency, an installed version or a running service.
+
+Comparison is an explicit owner operation. It requires memory and permission for `memory.lookup`. Up to 64 unedited, unexpired inventories are compared by project ID. Only recognized labels appear. Partial coverage is marked. Deleting or editing an inventory removes it from the next comparison. The comparison reads stored summaries, never reopens project folders, and creates no extra index. There is no model operation for comparing projects. To tell the assistant about a relationship across projects, save a shared note yourself.
+
 ### Local storage
 
 Data lives in `~/.local/share/nautical/assistant/`. The private directory has mode 0700 and the SQLite database has mode 0600. XDG configuration and data overrides are respected. Storage is local and is not independently encrypted. Use disk encryption and normal account controls. Basic redaction rejects common credential and key patterns, but cannot identify every secret. Avoid entering sensitive values or indexing private logs.
@@ -201,7 +207,12 @@ In assistant mode, a short educational question with one clear match can receive
 
 ## Teach it a tool
 
+Find a manual by name or purpose before indexing it. Search for multiple terms or browse with no query. The finder checks installed English section 1, 8, 5 and 7 page names and short NAME summaries. It reads a bounded prefix, skips unavailable descriptions and shows one page per tool. The indexed hint means that a source with this tool name exists. Check its version independently. This scan creates no index. Use the command name returned by discovery to select a manual. For example, `git branch` often has a dedicated `git-branch` page.
+
 ```sh
+nautical docs discover -- compress
+nautical docs discover --limit 5 -- git branch
+nautical docs discover --offset 12
 nautical docs index tar
 nautical docs search --tool tar -- extract
 nautical docs validate -- ./manual.md

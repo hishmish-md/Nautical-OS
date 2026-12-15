@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; object-src 'none'; form-action 'none'; connect-src 'none'; img-src data:; style-src 'sha256-$css_hash'; script-src 'sha256-$js_hash'">
+  <meta name="referrer" content="no-referrer">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>$title · Nautical</title>
+  <style>$css</style>
+</head>
+<body>
+  <button id="skip" class="skip interactive" type="button">Skip to current slide</button>
+  <header class="mast">
+    <div class="shell identity">
+      <div class="lockup">
+        <svg class="mark" viewBox="0 0 40 40" role="img" aria-label="Nautical">
+          <defs>
+            <linearGradient id="horizon" x1="0%" y1="95%" x2="90%" y2="0%">
+              <stop offset="0" stop-color="#1c3b71"/>
+              <stop offset=".65" stop-color="#446ea8"/>
+              <stop offset="1" stop-color="#75a5d9"/>
+            </linearGradient>
+          </defs>
+          <rect width="40" height="40" rx="12" fill="url(#horizon)"/>
+          <g fill="none" stroke="white" stroke-linecap="round">
+            <path d="M11 23a9 9 0 0118 0M6.5 23h27" stroke-width="2.1"/>
+            <path d="M13 27.6h14" stroke-width="1.6"/>
+            <path d="M17 31.4h6" stroke-width="1.3"/>
+          </g>
+          <circle cx="20" cy="8.9" r="1.45" fill="white"/>
+        </svg>
+        <h1>$title</h1>
+      </div>
+      <div class="utilities interactive">
+        <button id="shortcuts" type="button" aria-label="Keyboard shortcuts" aria-haspopup="dialog" title="Keyboard shortcuts (?)">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="M6 9h.2m3.8 0h.2m3.8 0h.2m3.8 0h.2M6 12h.2m3.8 0h.2m3.8 0h.2m3.8 0h.2M9 15h6"/></svg>
+          <span>Shortcuts</span>
+        </button>
+        <button id="scheme" type="button" aria-label="Twilight theme" aria-pressed="false">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M19.9 14.9A8.9 8.9 0 019.1 4.1a8.7 8.7 0 1010.8 10.8Z"/><path d="M17 3v5m-2.5-2.5h5"/></svg>
+          <span>Twilight</span>
+        </button>
+      </div>
+    </div>
+  </header>
+  <main class="shell">
+    <div class="overview">
+      <p class="intro">$intro</p>
+      <nav class="controls interactive" aria-label="Tour navigation">
+        <label class="chapters">
+          <span class="sr">Go to chapter</span>
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 6h.5M4 12h.5M4 18h.5M9 6h11M9 12h11M9 18h11"/></svg>
+          <select id="chapters">$chapters</select>
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></svg>
+        </label>
+        <button type="button" id="previous" class="round" aria-label="Previous slide" title="Previous slide (Left arrow)">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M19 12H5m6 6-6-6 6-6"/></svg>
+        </button>
+        <button type="button" id="next" class="primary" aria-label="Next slide" title="Next slide (Right arrow)">
+          <span>Next</span>
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
+        </button>
+      </nav>
+    </div>
+    <p id="announcement" class="sr" role="status" aria-atomic="true"></p>
+    <section class="stage" aria-label="Tour slides">
+<!-- SLIDES -->
+    </section>
+    <nav class="browse interactive" aria-label="Browse slides">
+      <div class="rail-heading"><h2>All slides</h2><span class="rule"></span><span id="chapter-count"></span></div>
+      <ol id="thumbnails"></ol>
+    </nav>
+  </main>
+
+  <dialog class="viewer" id="viewer" aria-labelledby="viewer-title">
+    <div class="viewer-bar">
+      <h2 id="viewer-title">Full image</h2>
+      <div class="viewer-tools">
+        <button id="zoom" type="button" aria-pressed="false" title="Toggle original size (Z)">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.75"/><path d="m16 16 5 5M7.5 10.5h6M10.5 7.5v6"/></svg>
+          <span>Actual size</span>
+        </button>
+        <button class="close" aria-label="Close image" title="Close (Esc)" type="button" autofocus>
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></svg>
+        </button>
+      </div>
+    </div>
+    <div id="canvas" tabindex="0" role="region" aria-label="Screenshot"></div>
+  </dialog>
+  <dialog id="keys" aria-labelledby="keys-title">
+    <div class="viewer-bar">
+      <h2 id="keys-title">Keyboard shortcuts</h2>
+      <button class="close" aria-label="Close keyboard shortcuts" type="button" autofocus>
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></svg>
+      </button>
+    </div>
+    <dl class="keys">
+      <div><dt>Previous or next slide</dt><dd><kbd>←</kbd> <kbd>→</kbd></dd></div>
+      <div><dt>First or last slide</dt><dd><kbd>Home</kbd> <kbd>End</kbd></dd></div>
+      <div><dt>Open full image</dt><dd><kbd>F</kbd></dd></div>
+      <div><dt>Toggle actual size in full view</dt><dd><kbd>Z</kbd></dd></div>
+      <div><dt>Keyboard shortcuts</dt><dd><kbd>?</kbd></dd></div>
+      <div><dt>Close a dialog</dt><dd><kbd>Esc</kbd></dd></div>
+    </dl>
+    <p>At actual size, use the arrow keys to pan the image. Use Tab to move between controls.</p>
+  </dialog>
+  <script>$js</script>
+</body>
+</html>

@@ -17,6 +17,11 @@ mod linux;
 mod markers;
 
 type Labels = BTreeSet<&'static str>;
+pub(crate) mod map;
+
+const SUMMARY_TITLE: &str =
+    "Project markers only. Versions, contents and running state are unverified.";
+const PARTIAL: &str = "Partial inventory. Some entries could not be checked.";
 #[derive(Default, Debug, Serialize)]
 struct Inventory {
     toolchains: Labels,
@@ -49,12 +54,9 @@ impl Inventory {
     }
 
     fn summary(&self) -> String {
-        let mut lines = vec![
-            "Project markers only. Versions, contents and running state are unverified."
-                .to_string(),
-        ];
+        let mut lines = vec![SUMMARY_TITLE.to_string()];
         if self.truncated {
-            lines.push("Partial inventory. Some entries could not be checked.".into());
+            lines.push(PARTIAL.into());
         }
         if self.empty() {
             lines.push("No recognized markers in the inspected directories.".into());

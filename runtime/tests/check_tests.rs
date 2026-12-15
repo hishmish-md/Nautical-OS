@@ -138,6 +138,103 @@ fn check_offline_returns_bounded_json_and_creates_no_state() {
     let _ = fs::remove_dir_all(&root);
 }
 
+// Model the two startup windows: the model list can be unavailable, or
+// the alias may already exist while the inference worker is still loading.
+fn startup_response(first_chat: bool, status: u16, json: bool) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let (root, paths) = isolated_paths("startup", listener.local_addr().unwrap().port());
+    let handle = thread::spawn(move || {
+        if first_chat {
+            let (mut list, _) = listener.accept().unwrap();
+            assert!(read_http_request(&mut list).starts_with("GET /v1/models "));
+            list.write_all(format_chunked(r#"{"data":[{"id":"nautical"}]}"#).as_bytes())
+                .unwrap();
+        }
+        let (mut stream, _) = listener.accept().unwrap();
+        let request = read_http_request(&mut stream);
+        if first_chat {
+            assert!(request.starts_with("POST /v1/chat/completions "));
+            assert!(request.contains("Reply with the single word READY."));
+        } else {
+            assert!(request.starts_with("GET /v1/models "));
+        }
+        let body = r#"{"error":"PRIVATE_SERVER_BODY"}"#;
+        let response = format!(
+            "HTTP/1.1 {status} PRIVATE_SERVER_REASON\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
+        stream.write_all(response.as_bytes()).unwrap();
+    });
+    let args = if json {
+        vec!["check", "--json"]
+    } else {
+        vec!["check"]
+    };
+    let mut out = Vec::new();
+    dispatch(parse_args(args).unwrap(), &paths, &mut out).expect("check emits a report");
+    handle.join().unwrap();
+    assert!(!paths.state_path.exists());
+    assert!(!paths.user_config_path.exists());
+    let _ = fs::remove_dir_all(&root);
+    let text = String::from_utf8(out).unwrap();
+    assert!(!text.contains("PRIVATE_SERVER"));
+    text
+}
+
+#[test]
+fn loading_at_model_list_or_first_chat_stays_offline_with_no_extra_results() {
+    for first_chat in [false, true] {
+        let text = startup_response(first_chat, 503, true);
+        let report: Value = serde_json::from_str(&text).unwrap();
+        assert!(report["elapsed_ms"].is_u64());
+        assert_eq!(
+            report,
+            json!({
+                "schema":1, "ready":false, "chat":false, "structured":false, "tools":false,
+                "elapsed_ms":report["elapsed_ms"], "recommendation":"offline",
+                "results":[{"id":"endpoint_ready", "pass":false, "elapsed_ms":report["elapsed_ms"]}]
+            })
+        );
+        let human = startup_response(first_chat, 503, false);
+        assert!(human.contains("recommendation: offline"));
+        assert!(human.contains("loading, busy or stopped"));
+        assert!(human.contains("nautical-model status"));
+        assert!(!human.contains("Confirm it serves alias"));
+    }
+}
+
+#[test]
+fn unavailable_is_not_a_catch_all_for_http_errors() {
+    for status in [401, 404, 500] {
+        let text = startup_response(false, status, true);
+        let report: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(report["recommendation"], "incompatible");
+        assert_eq!(report["ready"], false);
+    }
+}
+
+#[test]
+fn silent_loopback_listener_times_out_without_an_alias_verdict() {
+    // Leave the connection queued without sending headers. The client must
+    // finish on its own deadline, without polling or requiring runtime state.
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let (root, paths) = isolated_paths("startup-timeout", listener.local_addr().unwrap().port());
+    let report = run_check(
+        &paths,
+        CheckLimits {
+            per_request_timeout: Duration::from_millis(100),
+            ..CheckLimits::default()
+        },
+    );
+    drop(listener);
+    assert_eq!(report.recommendation, "offline");
+    assert!(!report.ready && !report.chat && !report.structured && !report.tools);
+    assert_eq!(report.results.len(), 1);
+    assert_eq!(report.results[0].id, "endpoint_ready");
+    assert!(!report.results[0].pass);
+    let _ = fs::remove_dir_all(&root);
+}
+
 #[test]
 fn check_candidate_works_without_state_exercises_framing_and_never_echoes_model_output() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();

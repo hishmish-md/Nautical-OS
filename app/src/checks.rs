@@ -132,8 +132,8 @@ impl Model {
         }
         let (headline, summary) = match expected {
             Offline => (
-                "Server offline",
-                "Start a local model when ready. Wait for Running before trying again.",
+                "Model not ready",
+                "The server may still be loading or busy. Start the model if it is stopped, wait for Running and try the check again.",
             ),
             Incompatible if !self.ready => (
                 "Incompatible local endpoint",
@@ -505,7 +505,7 @@ mod tests {
     #[test]
     fn model_guidance_only_describes_the_sample() {
         for (name, flags, headline) in [
-            ("offline", [false; 4], "Server offline"),
+            ("offline", [false; 4], "Model not ready"),
             ("incompatible", [false; 4], "Incompatible local endpoint"),
             (
                 "incompatible",

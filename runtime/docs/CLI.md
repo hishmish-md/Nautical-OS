@@ -16,6 +16,8 @@ Displays current serving state (`running`, `starting`, `stopped (no-ai)`, `faile
 
 Validates the target payload, verifies checksums, selects a compatible provider, persists state, and starts (or cleanly switches) `nautical-model.service`.
 
+The provider can still be loading when this command returns. Run `nautical-model status` and wait for `health: ready` before checking compatibility. During loading, `state: starting` can appear with `health: unreachable` or `health: unhealthy (http 503)`. If the service reports `state: failed`, inspect its diagnostic before trying again.
+
 Options:
 - `--cpu`: Force CPU-only serving (`llama-server` for GGUF or `vllm-cpu` for CPU-compatible HF).
 - `--provider <auto|vllm-gpu|vllm-cpu|llama-server>`: Explicitly request a provider.
@@ -64,14 +66,18 @@ Removes a user-imported custom model alias from `~/.config/nautical/model.toml` 
 
 Runs a strictly bounded, read-only set of synthetic onboarding checks against an **already running** loopback OpenAI-compatible server on `127.0.0.1:<port>` serving the `nautical` alias (works even when no `RuntimeState` is active, supporting plug-in third-party local servers).
 - Never starts or stops services, never executes tools, never writes config/state, never sends credentials or system details, never uses proxy env vars, and never follows HTTP redirects.
-- Bounded timeouts: `45s` per request, `105s` total wall-clock cap, `256 KiB` response body cap.
-- Runs 4 fixed synthetic checks:
-  1. `endpoint_ready`: `GET /v1/models` advertises alias `nautical`.
+- The model list has a 5-second deadline. Other requests have 45 seconds each, with a 105-second overall limit and a 256 KiB response cap.
+- The four synthetic checks run in order.
+  1. `endpoint_ready` requires `GET /v1/models` to advertise alias `nautical`. If the first inference is unavailable, the endpoint remains unready.
   2. `chat_basic`: short explicit plain-text chat probe (`READY`).
   3. `decision_package_query`: Nautical JSON decision selecting `packages.query` for `curl` with exact schema and allowed arguments.
   4. `decision_missing_details`: Nautical JSON decision requiring `clarify` or `decline` (with `operation: null` and empty `arguments`) when the service name is omitted.
 - With `--json`, emits a fixed bounded JSON object (`schema: 1`, `ready`, `chat`, `structured`, `tools`, `elapsed_ms`, `recommendation`, `results`) without echoing arbitrary model text, prompts, or paths.
 - `recommendation` is one of `offline`, `incompatible`, `chat_only` (suggesting Nautical's `chat_only` preference), or `candidate` (meaning only that the quick synthetic sample checks passed, not a full benchmark or safety guarantee).
+
+**When to retry.** A connection failure, timeout or HTTP 503 while listing models or sending the first chat probe returns `offline` with `ready: false` and one failed `endpoint_ready` result. The server may be stopped, busy or loading. Check `nautical-model status` and run the check again once the server is ready and idle. The check never retries automatically.
+
+A wrong alias or malformed model list still returns `incompatible`. A completed check exits successfully even when the recommendation reports a problem. Use the JSON fields to interpret the result.
 
 ### `nautical-model config [show | set <key> <value> | reset]`
 

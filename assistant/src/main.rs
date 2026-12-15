@@ -143,6 +143,12 @@ fn run(cli: Cli) -> Result<Reply> {
         return project::scan(cmd, &paths);
     }
     let policy = Policy::load()?;
+    if let Cmd::Docs {
+        action: Docs::Discover(opts),
+    } = command
+    {
+        return actions::discover(opts, &paths, &policy);
+    }
     // These fixed checks use only policy-controlled collectors. Skip assistant
     // preferences and model configuration when inspecting their metadata.
     let prefs = match &command {

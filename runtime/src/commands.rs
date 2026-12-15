@@ -616,6 +616,10 @@ fn cmd_start<W: Write>(opts: StartOptions, paths: &RuntimePaths, out: &mut W) ->
         let _ = writeln!(out, "gpu_memory_utilization: {gpu_util:.2}");
     }
     let _ = writeln!(out, "checksums: {checksum_note}");
+    let _ = writeln!(
+        out,
+        "guidance: Loading can take time. Run 'nautical-model status' and wait for the server to be ready before 'nautical-model check'."
+    );
     for w in &spec.warnings {
         let _ = writeln!(out, "warning: {w}");
     }

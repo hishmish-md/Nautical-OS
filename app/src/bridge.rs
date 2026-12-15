@@ -128,6 +128,9 @@ pub enum Memory<'a> {
     Export,
 }
 
+pub const MANUAL_PAGE: usize = 8;
+pub const MANUAL_LIMIT: usize = 12_000;
+
 // Inputs can include private prompts, notes or folder paths. Do not log jobs.
 pub struct Job {
     program: &'static str,
@@ -309,6 +312,30 @@ impl Job {
         job.timeout = Duration::from_secs(10);
         job
     }
+    pub fn docs_discover(query: &str, offset: usize) -> Result<Self, &'static str> {
+        if query.len() > 256
+            || query.chars().any(char::is_control)
+            || query.split_whitespace().count() > 16
+        {
+            return Err("Use one line with up to 16 words and 256 bytes.");
+        }
+        if offset > MANUAL_LIMIT || !offset.is_multiple_of(MANUAL_PAGE) {
+            return Err("Choose Find to start a new list.");
+        }
+        let mut job = Self::service(&[
+            "docs",
+            "discover",
+            "--stdin",
+            "--limit",
+            &MANUAL_PAGE.to_string(),
+            "--offset",
+            &offset.to_string(),
+        ]);
+        // Even an empty query is an explicit stdin request to browse by name.
+        job.input = Some(query.as_bytes().to_vec());
+        job.timeout = Duration::from_secs(45);
+        Ok(job)
+    }
     pub fn docs_search(query: &str) -> Self {
         let mut j = Self::service(&["docs", "search", "--stdin"]);
         j.input = Some(query.as_bytes().to_vec());
@@ -393,6 +420,9 @@ impl Job {
     }
     pub fn overview() -> Self {
         Self::service(&["memory", "overview"])
+    }
+    pub fn project_map() -> Self {
+        Self::service(&["memory", "map"])
     }
     pub fn expire(mut self, days: u32) -> Self {
         if days > 0 {
@@ -721,6 +751,32 @@ mod tests {
         assert!(job.input.is_none() && job.parse_json);
         assert_eq!(job.timeout, Duration::from_secs(10));
     }
+    #[test]
+    fn manual_finder_keeps_queries_off_the_command_line() {
+        let job = Job::docs_discover("--private search", 16).unwrap();
+        assert_eq!(job.program, "nautical");
+        assert_eq!(
+            job.args,
+            [
+                "--json", "docs", "discover", "--stdin", "--limit", "8", "--offset", "16"
+            ]
+        );
+        assert_eq!(job.input.unwrap(), b"--private search");
+        let browse = Job::docs_discover("", 0).unwrap();
+        assert_eq!(browse.input, Some(Vec::new()));
+        assert_eq!(browse.timeout, Duration::from_secs(45));
+        for bad in [
+            "x".repeat(257),
+            "a ".repeat(17),
+            "a\nb".into(),
+            "a\0b".into(),
+        ] {
+            assert!(Job::docs_discover(&bad, 0).is_err());
+        }
+        assert!(Job::docs_discover("ok", 9).is_err());
+        assert!(Job::docs_discover("ok", MANUAL_LIMIT + MANUAL_PAGE).is_err());
+    }
+
     #[test]
     fn scoped_notes() {
         let job = Job::memory(&Scope::Machine, Memory::List);

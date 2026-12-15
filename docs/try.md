@@ -62,7 +62,7 @@ Run `nautical-model list` before selecting a profile. The selection during insta
 nautical-model start light --cpu
 nautical-model status
 nautical-model check
-nautical ask -- "Explain the relationship between a shell and a terminal in two sentences."
+nautical ask -- "What is a Linux process group? Give a short example."
 nautical-model stop
 ```
 

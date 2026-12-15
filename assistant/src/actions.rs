@@ -225,6 +225,17 @@ pub fn memory(
             let data = store.overview()?;
             Ok((serde_json::to_string_pretty(&data)?, data))
         }
+        Map => {
+            ensure!(
+                cmd.project.is_none() && !cmd.global && !cmd.machine,
+                "Use memory map without a project, global or machine filter"
+            );
+            ensure!(
+                prefs.memory && policy.permits("memory.lookup"),
+                "Project comparison requires memory and memory lookup permission"
+            );
+            crate::project::map::compare(store)
+        }
         Add | Edit => {
             let text = input(&cmd.text, cmd.stdin)?;
             let id = if let Some(id) = cmd.id {
@@ -248,9 +259,29 @@ pub fn memory(
     }
 }
 
+/// Enter before Store::open. Discovery must not create, migrate or prune data.
+pub fn discover(opts: crate::cli::Discover, paths: &Paths, policy: &Policy) -> Result<Reply> {
+    ensure!(
+        policy.permits("documentation.search") && policy.permits("documentation.read"),
+        "Local manual discovery requires documentation search and reading"
+    );
+    let query = if opts.stdin {
+        input(&opts.text, true)?
+    } else {
+        opts.text.join(" ")
+    };
+    docs::discover::browse(
+        &paths.data,
+        &query,
+        usize::from(opts.offset),
+        usize::from(opts.limit),
+    )
+}
+
 pub fn document(cmd: Docs, host: &dyn Host, store: &Store, policy: &Policy) -> Result<Reply> {
     use Docs::*;
     match cmd {
+        Discover(_) => unreachable!("Discovery bypasses the writable data store"),
         Search {
             tool,
             version,

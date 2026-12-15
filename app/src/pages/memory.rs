@@ -8,6 +8,18 @@ use crate::{
 use gtk::{Align, glib, prelude::*};
 use std::rc::Rc;
 
+mod map;
+
+fn open_project(ui: &Rc<Ui>, button: &gtk::Button, project: String) {
+    ui.click(button, move |u| {
+        if u.project() == project {
+            u.rebuild(Page::Memory);
+        } else {
+            u.set_project(&project);
+        }
+    });
+}
+
 pub(super) fn build(ui: &Rc<Ui>) -> gtk::ScrolledWindow {
     let (scroll, body) = page(
         "Memory",
@@ -41,6 +53,7 @@ pub(super) fn build(ui: &Rc<Ui>) -> gtk::ScrolledWindow {
     summary.append(&load);
     summary.append(&status);
     overview.append(&summary);
+    overview.append(&map::build(ui));
     let projects = column(9);
     overview.append(&projects);
     tabs.add_titled(&overview, Some("overview"), "Overview");
@@ -87,13 +100,7 @@ pub(super) fn build(ui: &Rc<Ui>) -> gtk::ScrolledWindow {
                             && state::is_project(&project)
                         {
                             line.append(&icon("go-next-symbolic"));
-                            u.click(&b, move |u| {
-                                if u.project() == project {
-                                    u.rebuild(Page::Memory);
-                                } else {
-                                    u.set_project(&project);
-                                }
-                            });
+                            open_project(&u, &b, project);
                         } else {
                             b.set_sensitive(false);
                         }

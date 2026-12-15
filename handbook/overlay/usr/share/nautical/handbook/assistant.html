@@ -164,13 +164,18 @@ nautical ask --project workshop -- "What do you remember about this project?"</c
         <li>Wake listening starts off. Enable its control in <strong>Settings → Privacy</strong>, then click the wake control in chat. Say “Hey Nautical” and a short request. Listening stops after one request, cancellation, leaving chat or 29 minutes.</li>
       </ul>
 
+      <p>In <strong>Memory → Overview</strong>, compare saved inventories to see which projects share language or deployment markers. Save a reviewed scan in each project first. The comparison uses up to 64 unedited inventories that have yet to expire. A shared toolchain alone cannot establish a dependency. The comparison stays outside the model and leaves private notes in their own scopes.</p>
+      <pre><code>nautical memory map</code></pre>
       <h2 id="docs-and-changes">I have a new tool</h2>
       <p>Open <strong>Documentation → Quick reference</strong> for built-in notes on packages, services, development, Docker and Nautical. Search for a term such as “inode” or “staging”. No model or network connection is required. Use the terminal to list topics or read one by its ID.</p>
       <pre><code>nautical guide
 nautical guide pacman-files
 nautical guide docker-running</code></pre>
       <p>For an exact option, ask a question such as “What does the --extract flag of tar do?” With local documentation enabled, Nautical can quote the matching section directly. If it cannot verify the spelling, check the tool name and installed version.</p>
-      <p>Start with its installed manual. This example indexes <code>tar</code> and searches its documentation without running the program.</p>
+      <p>To identify a manual, search the installed manuals by name or purpose. Try “compress” or “git branch”. This reads short descriptions without creating an index. The indexed hint refers to the tool name. Check the source and version before relying on a match.</p>
+      <pre><code>nautical docs discover -- compress
+nautical docs discover --limit 5 -- git branch</code></pre>
+      <p>Choose a tool and index its manual. This example indexes <code>tar</code> and searches its documentation without running the program.</p>
       <pre><code>nautical docs index tar
 nautical docs search --tool tar -- extract</code></pre>
       <p>If the manual is missing, obtain a trusted local copy. Replace the sample filename, tool name, version and license with the real details. Validation checks the document format. Confirm its origin independently before importing.</p>
