@@ -65,50 +65,49 @@
       <h2 id="snapshots-vs-backups">Snapshots vs. Backups</h2>
       <figure class="figure">
         <img src="assets/illustrations/snapshots-vs-backups.svg" alt="Comparison diagram showing Btrfs Snapper snapshots on the same drive for fast rollback versus external rsync backups on separate media for hardware failure protection.">
-        <figcaption>Figure 4: Root Btrfs snapshots cover <code>/@</code> (including <code>/var/lib/pacman/local</code>); isolated subvolumes and separate boot filesystems need independent backups.</figcaption>
+        <figcaption>A root snapshot captures the package database. Other subvolumes, boot files and personal data need separate backups.</figcaption>
       </figure>
 
-      <p>Nautical uses six Btrfs subvolumes: <code>/@</code> (root + package database), <code>/@home</code>, <code>/@cache</code>, <code>/@log</code>, <code>/@docker</code>, and <code>/@models</code>. Separate <code>/boot</code> (<code>ext4</code>) and <code>/boot/efi</code> (<code>vfat</code>, <code>umask=0077</code>) filesystems are <strong>never</strong> covered by Btrfs snapshots.</p>
+      <p>The Btrfs root <code>/@</code> includes <code>/var/lib/pacman/local</code>. Snapshots of this root exclude <code>/@home</code>, <code>/@cache</code>, <code>/@log</code>, <code>/@docker</code> and <code>/@models</code>. The separate <code>/boot</code> and <code>/boot/efi</code> partitions are also outside those snapshots. Keep an independent copy on another drive.</p>
 
       <h2 id="maintenance-status">Read-Only Status &amp; System Maintenance</h2>
-      <p>Launch <code>nautical-recovery</code> for the GTK4 interface (fits <code>1024x700</code>, accessible) or use the console helper. Both startup and the <strong>System Maintenance</strong> page are strictly read-only—they never run <code>pacman</code>, <code>sudo</code>, or <code>pkexec</code>, never edit <code>/boot</code> or GRUB, never remove <code>db.lck</code>, and never report pending updates without a fresh sync:</p>
+      <p>Open <strong>Nautical Recovery → System Maintenance</strong> or use these commands. Status and maintenance inspect the current state without changing packages, removing locks or editing boot files. Review any unavailable readings before deciding what to do next.</p>
       <pre><code>nautical-recovery status
 nautical-recovery maintenance
 nautical-recovery maintenance --json
 nautical-recovery checklist</code></pre>
 
       <h2 id="managing-snapshots">Managing Snapper Root Snapshots</h2>
-      <p>Named root snapshots require explicit Polkit (<code>pkexec</code>) consent:</p>
+      <p>List your root snapshots. Creating a named snapshot asks for administrator authorization. To compare two snapshots, replace <code>10</code> and <code>11</code> with numbers in your own list.</p>
       <pre><code>nautical-recovery snapshots list
 nautical-recovery snapshots create --name "before-full-update"
 nautical-recovery snapshots diff 10 11</code></pre>
 
-      <h2 id="external-backups">Safe Non-Destructive External Backups &amp; Restore</h2>
-      <p><code>nautical-recovery backup</code> runs as a dry-run preview by default, writes into a new timestamped subfolder with <code>--ignore-existing</code>, and never passes <code>--delete</code>. Restores copy selected regular files <strong>and preserve empty directories</strong> (including empty top-level folders) strictly to <strong>new</strong> paths, strip special mode bits, refuse symlinks and critical system roots, and never overwrite existing files:</p>
-      <pre><code># Preview backup (read-only)
-nautical-recovery backup --source ~/Documents --dest /run/media/$USER/BACKUP
+      <h2 id="external-backups">Back up and restore personal files</h2>
+      <p>Connect the intended backup drive. Verify its mount and available space before using it. Replace the example destination with the actual mounted folder. This first command previews an rsync backup without copying files.</p>
+      <pre><code>nautical-recovery backup --source ~/Documents --dest "/run/media/$USER/BACKUP"</code></pre>
+      <p>Read the preview. If both paths are correct, repeat the command with <code>--execute</code> at the end. A new time-stamped folder receives the backup. Keep the reported path.</p>
+      <p>For a practice restore, replace <code>/path/to/backup-folder</code> with that folder and choose a file you can recognize from the list. Use a new empty destination path that does not yet exist.</p>
+      <pre><code>nautical-recovery restore list --backup "/path/to/backup-folder"
+nautical-recovery restore preview --backup "/path/to/backup-folder" --select Documents/notes.md --dest ~/Restored-New</code></pre>
+      <p>After review, change <code>restore preview</code> to <code>restore apply</code> in the second command. Check that the restored file opens and matches the original. Restore preserves regular files and empty directories, rejects symlinks and refuses to overwrite existing files.</p>
 
-# Execute after reviewing preview
-nautical-recovery backup --source ~/Documents --dest /run/media/$USER/BACKUP --execute
+      <h2 id="offline-root-audit">Inspect an offline installation</h2>
+      <p>If both kernels fail, boot verified installation media. From a trusted rescue console, use an already mounted read-only Nautical root with its boot and EFI partitions mounted beneath it. Substitute the actual root path.</p>
+      <pre><code>nautical-recovery-check --root /mnt/nautical</code></pre>
+      <p>This report checks system identity, the mount table, installed kernel images and modules, GRUB, EFI loaders, encryption configuration and snapshot metadata. It performs no repairs. Missing mounts can look like missing files. A successful audit cannot prove that firmware will boot the system.</p>
 
-# Browse, preview, and restore to a NEW directory
-nautical-recovery restore list --backup /run/media/$USER/BACKUP/&lt;dir&gt;
-nautical-recovery restore preview --backup /run/media/$USER/BACKUP/&lt;dir&gt; --select Documents/notes.md --dest ~/Restored-New
-nautical-recovery restore apply   --backup /run/media/$USER/BACKUP/&lt;dir&gt; --select Documents/notes.md --dest ~/Restored-New</code></pre>
-
-      <h2 id="offline-root-audit">Offline Read-Only Root Audit (<code>nautical-recovery-check</code>)</h2>
-      <p>From a trusted live environment against an already mounted read-only Nautical root (with <code>/boot</code> and <code>/boot/efi</code> visible under that path, no symlinks):</p>
-      <pre><code>nautical-recovery-check --root /mnt/nautical
-nautical-recovery-check --root /mnt/nautical --json</code></pre>
-      <p>It never mounts disks, asks for passphrases, runs target binaries, reads home directories or private keys, or repairs files. It verifies system identity, <code>fstab</code>, SHA-256 kernel/module trees, GRUB entries, UEFI vendor vs. fallback loader bytes, LUKS2 consistency, Snapper presence, and absence of live-only files.</p>
-
-      <h2 id="one-boot-rescue">Live Media One-Boot Recovery Clone (<code>nautical-rescue</code>)</h2>
-      <p>The live installation media also includes <code>nautical-rescue</code> (available only under the live boot option <strong>Nautical offline rescue (local root console)</strong>). It prepares <strong>one temporary boot</strong> of an older local read-only Snapper snapshot in a new writable Btrfs sibling (such as <code>/@nautical-rescue-1</code>), leaving your original root as the normal default boot.</p>
-      <ul>
-        <li><strong>Two-step workflow:</strong> <code>nautical-rescue plan</code> performs read-only compatibility checks first; <code>nautical-rescue clone</code> re-verifies and requires typing the exact <code>CLONE</code> phrase displayed at the console.</li>
-        <li><strong>Strict safety boundaries:</strong> Requires the exact single-device Nautical 6-subvolume layout, matching kernel/initramfs module trees across the snapshot, and at least 8 GiB free. Inside the temporary clone, <code>/home</code> is mounted read-only with program execution disabled, networking/SSH/Docker/Bluetooth/display services are masked, and GRUB/EFI are never modified persistently. A normal reboot returns to your original system.</li>
-        <li><strong>Follow the included live manual:</strong> Because offline mounting and LUKS2 unlocking are disk-sensitive, this handbook does not duplicate raw mount or GRUB-edit steps. Follow <code>/usr/share/doc/nautical-rescue/README.md</code> directly on the live media.</li>
-      </ul>
+      <h2 id="one-boot-rescue">Try a snapshot for one boot</h2>
+      <p>For the project's disposable QA virtual machine, attach only its installed 128 GiB virtio scratch disk and the verified rescue ISO. Disconnect the network and any second-disk fixture. Choose <strong>Nautical offline rescue (local root console)</strong> on the ISO. Before unlocking or mounting anything, run</p>
+      <pre><code>nautical-rescue guide | less</code></pre>
+      <p>Press Space to page forward and <kbd>Q</kbd> to exit. The guide prints manual steps for a matching plain or encrypted test layout. It never unlocks or mounts a disk. Layout alone cannot prove identity. A second disk, active volume or incomplete evidence can stop the guide. Never apply VM device names to physical disks or pipe the instructions into a shell.</p>
+      <ol>
+        <li>Read <code>/usr/share/doc/nautical-rescue/README.md</code> on the live image. Check the guest and backup independently. Follow the read-only mount and audit steps first.</li>
+        <li>Choose a known good numbered local root snapshot and run the guide's <code>nautical-rescue plan</code>. It checks both kernel and module sets, the original layout, account state and at least 8 GiB free. Stop on any mismatch.</li>
+        <li>For diagnosis, finish with the cleanup steps. For recovery, the optional writable stage needs a cleanly shut down, backed-up installation. <code>nautical-rescue clone</code> rechecks the evidence and requires the displayed confirmation. Never boot an incomplete clone.</li>
+        <li>After cleanup and removal of the ISO, follow the printed one-time GRUB instructions for <strong>Nautical Linux LTS - Text recovery</strong>. Expect a writable clone and read-only home. Leave upgrades and maintenance alone. Reboot normally to return to the original root.</li>
+      </ol>
+      <p>The clone remains on the same disk. Boot, EFI, model and Docker volumes stay unmounted in the clone. Standard network services are masked. Keep an independent backup.</p>
 
       <nav class="pager" aria-label="Chapter navigation">
         <a href="packages-containers.html"><small>← Previous</small>Packages, Upgrades, AUR &amp; Docker</a>

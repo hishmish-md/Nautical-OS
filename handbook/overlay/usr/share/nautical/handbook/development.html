@@ -77,7 +77,7 @@ nautical-host --text   # One-time plain-text summary</code></pre>
       </ul>
 
       <h2 id="workbench-overview">Environment Checks with <code>nautical-workbench</code></h2>
-      <p><code>nautical-workbench</code> is a zero-dependency offline CLI. Neither <code>status</code>, <code>catalog</code>, nor <code>create</code> uses the network or requires root:</p>
+      <p>Run these Workbench commands as your regular user. They inspect installed tools and show available templates without downloading anything.</p>
       <pre><code>nautical-workbench status
 nautical-workbench catalog --profile development
 nautical-workbench catalog --profile hosting
@@ -102,33 +102,25 @@ cargo test --offline
 cargo run --offline</code></pre>
 
       <h2 id="tutorial-compose">Minimal Tutorials: Loopback Demo, Containers &amp; Rootless Docker</h2>
-      <p>Available templates: <code>rust</code>, <code>python</code>, <code>web</code>, <code>compose</code>, and <code>host-demo</code>. For a 100% offline loopback service (<code>127.0.0.1:8088</code>) with <code>start</code>/<code>status</code>/<code>test</code>/<code>stop</code>, use <code>host-demo</code> (see <a href="recipes.html#recipe-loopback-demo">Recipe 1</a>):</p>
+      <p>For a first local service, create the <code>host-demo</code> template. It listens on <code>127.0.0.1:8088</code>. See <a href="recipes.html#recipe-loopback-demo">the full demo</a> for status checks and shutdown.</p>
       <pre><code>nautical-workbench create --template host-demo ~/Projects/my-demo
 cd ~/Projects/my-demo
 ./hostctl.sh start &amp;&amp; ./hostctl.sh test &amp;&amp; ./hostctl.sh stop</code></pre>
-      <p>For containers, scaffold <code>compose</code> and optionally use <code>nautical-workbench docker</code> to manage <strong>user-session rootless Docker</strong> (<code>systemctl --user docker.service</code> on <code>/run/user/&lt;uid&gt;/docker.sock</code>, disabled by default; never touches the system daemon, <code>docker</code> group, or firewall):</p>
+      <p>To study the Compose template without starting containers, create a new project and read its configuration. Check image sources and port mappings before launch. Pulling images may require a network connection.</p>
       <pre><code>nautical-workbench create --template compose ~/Projects/hello-compose
 cd ~/Projects/hello-compose
-cat compose.yaml
-
-# Opt-in user-session rootless Docker lifecycle
-nautical-workbench docker preflight
-nautical-workbench docker start
-nautical-workbench docker verify
-nautical-workbench docker stop
-
-# Or rootless Podman Compose (after optional: sudo pacman -S podman podman-compose)
-# podman compose -f compose.yaml up --build</code></pre>
+cat compose.yaml</code></pre>
+      <p>Use the <a href="packages-containers.html#containers-docker">rootless Docker instructions</a> to start and verify a per-user service. The system daemon and its privileged group are unnecessary for that path.</p>
 
       <h2 id="editors-tools">Editors &amp; Offline Tool Learning</h2>
-      <p>Preinstalled terminal editors: <code>micro</code> (familiar <kbd>Ctrl</kbd>+<kbd>S</kbd>/<kbd>Q</kbd> keys), <code>neovim</code> (run <code>nvim +Tutor</code>), and <code>nano</code>. Refer to included manuals via <code>man &lt;tool&gt;</code> or index them offline with <code>nautical docs index &lt;tool&gt;</code>.</p>
+      <p>Try <code>nano</code> or <code>micro</code> for a quick edit. Use <code>man tar</code> to read an installed manual. For an unfamiliar tool, follow <a href="assistant.html#docs-and-changes">the offline documentation workflow</a> to index its manual, import a trusted reference and check available controls.</p>
 
       <h2 id="self-hosting">Loopback-First Self-Hosting &amp; Safety</h2>
       <ul>
         <li><strong>Bind to loopback (<code>127.0.0.1</code>):</strong> Publish local container ports as <code>127.0.0.1:8080:8080</code> so development services are not exposed on Wi-Fi or LAN.</li>
         <li><strong>Defensive socket check:</strong> <code>lsof -i -P -n | grep LISTEN</code></li>
         <li><strong>Harden containers:</strong> Drop capabilities (<code>cap_drop: [ALL]</code>), set <code>no-new-privileges:true</code>, use <code>read_only: true</code> where possible, run as a non-root <code>USER</code>, and never mount <code>/var/run/docker.sock</code>.</li>
-        <li><strong>Firewall before LAN exposure:</strong> Enable default-deny incoming rules with <code>ufw</code> before opening any port (see <a href="packages-containers.html#firewall">Chapter 4</a>).</li>
+        <li>Before making a service available on a network, <a href="packages-containers.html#firewall">check firewall rules and published ports</a>. Save work and confirm power settings before leaving a service unattended.</li>
       </ul>
 
       <nav class="pager" aria-label="Chapter navigation">

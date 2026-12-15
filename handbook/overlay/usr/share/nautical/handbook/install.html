@@ -58,17 +58,16 @@
     <main id="main-content" class="content" tabindex="-1">
       <section class="hero">
         <p class="hero-kicker">Chapter 1 · Installation</p>
-        <h1>Safe UEFI Installation &amp; Full-Disk Encryption</h1>
-        <p>Nautical OS installs offline onto a dedicated, completely empty internal drive on 64-bit UEFI hardware. Existing operating system drives and firmware boot order stay untouched.</p>
+        <h1>Safe UEFI installation and optional encryption</h1>
+        <p>Start in a disposable x86-64 UEFI virtual machine. Setup erases one whole empty disk. Physical hardware compatibility and coexistence with existing operating systems still need separate testing.</p>
       </section>
 
       <h2 id="prerequisites">Dedicated Empty UEFI Drive &amp; Size Limits</h2>
-      <p>Before booting your USB drive, verify the ISO detached signature and SHA-256 checksum against a trusted project fingerprint. Leave the installation medium connected throughout setup. The installer enforces strict hardware and disk guards:</p>
+      <p>Confirm the builder fingerprint through a trusted source. Check the detached ISO signature and SHA-256 digest before booting. Leave the installation medium connected until setup finishes.</p>
       <ul>
-        <li><strong>64-bit UEFI firmware required:</strong> Legacy BIOS / CSM boot is excluded. Detected Secure Boot is refused, and firmware settings are always left unchanged.</li>
-        <li><strong>Dedicated empty internal drive only:</strong> The target must be a whole, dedicated internal SSD/NVMe/SATA/SAS/SCSI/VirtIO disk with <strong>no partitions, no partition table, no filesystem signatures, no mounts or holders, and zeroed first/last MiB</strong>.</li>
-        <li><strong>Excluded targets:</strong> Shared drives, partition resizing, removable/USB target disks, manual partitioning, and LVM are excluded.</li>
-        <li><strong>Minimum drive sizes:</strong></li>
+        <li>Boot in <strong>64-bit UEFI</strong> mode with Secure Boot off. This image cannot install with detected Secure Boot. Stop if that conflicts with the requirements of your existing system.</li>
+        <li>Use a separate empty virtual disk or dedicated internal SSD. Setup rejects partitions, signatures, active mounts, nonzero data at either end and devices already in use. It cannot rule out data elsewhere on a disk.</li>
+        <li>Shared disks, resizing, manual layouts, USB installation targets and LVM are outside this release's supported layout.</li>
       </ul>
 
       <div class="table-wrap">
@@ -84,17 +83,17 @@
             <tr>
               <td><strong>No model</strong></td>
               <td>35 GiB</td>
-              <td>Full desktop and tools; supports importing GGUF models or adding signed ISO payloads later via <code>nautical-media</code>.</td>
+              <td>Full desktop and tools. Import a local GGUF or add a signed profile later with <code>nautical-media</code>.</td>
             </tr>
             <tr>
               <td><strong>Light</strong></td>
               <td>80 GiB</td>
-              <td>Desktop, Light weights, optional CPU GGUF sibling, and local vLLM runtime.</td>
+              <td>Desktop and tuned Light 3B. The profile includes 4-bit NF4 weights for NVIDIA vLLM, a Q8_0 GGUF for CPU use and the local runtime.</td>
             </tr>
             <tr>
               <td><strong>Full</strong></td>
               <td>80 GiB</td>
-              <td>Desktop, Full weights, optional CPU GGUF sibling, and local vLLM runtime (discloses upstream Qwen 7B Instruct if <code>fine_tuned: false</code>).</td>
+              <td>Desktop and tuned Full 7B. The profile includes 4-bit NF4 weights for NVIDIA vLLM, a companion CPU GGUF and the local runtime.</td>
             </tr>
           </tbody>
         </table>
@@ -112,13 +111,13 @@ lsblk -o NAME,SIZE,TYPE,TRAN,FSTYPE,PTTYPE,MODEL,MOUNTPOINTS</code></pre>
 
       <div class="callout warn">
         <div class="callout-title">Important safety reminder</div>
-        <p>Start with a disposable x86-64 UEFI virtual machine and an empty virtual disk if you are testing Nautical for the first time. Before installing on physical hardware, keep a verified backup and ensure you have your BitLocker recovery key if another drive runs Windows. Never run raw disk-erasing shell commands on the wrong device.</p>
+        <p>Before a hardware trial, check your backups and keep any BitLocker recovery key accessible offline. With the machine powered down, disconnect the existing Windows, Arch and backup drives. Leave them disconnected during testing. If you cannot isolate the intended disk, use a VM.</p>
       </div>
 
       <h2 id="disk-layout">Partition Layout Created by the Installer</h2>
       <figure class="figure">
         <img src="assets/illustrations/uefi-disk-layout.svg" alt="Diagram showing a dedicated GPT drive with a 512 MiB FAT32 /boot/efi partition, a 2 GiB unencrypted ext4 /boot partition, and the remaining Btrfs root partition with optional LUKS2 encryption, alongside untouched existing OS drives.">
-        <figcaption>Figure 1: Automatic GPT layout created on a dedicated empty drive. Other drives remain unmodified.</figcaption>
+        <figcaption>The installer creates this layout on the dedicated empty drive. Keep other drives disconnected.</figcaption>
       </figure>
 
       <div class="table-wrap">
@@ -159,30 +158,30 @@ lsblk -o NAME,SIZE,TYPE,TRAN,FSTYPE,PTTYPE,MODEL,MOUNTPOINTS</code></pre>
       </div>
 
       <h2 id="launching-installer">Launching the Installer</h2>
-      <p>From the Nautical live desktop, click <strong>Install Nautical</strong> in Welcome or Waybar, or run:</p>
+      <p>Choose <strong>Nautical live and install</strong> on the USB, or its basic graphics entry if needed. In the Openbox live session, select <strong>Install Nautical</strong> in Welcome. You can also use a terminal.</p>
       <pre><code>nautical-install</code></pre>
       <ul>
-        <li>Launch <code>nautical-install</code> with no arguments. It reads verified payloads from <code>/run/archiso/bootmnt/nautical/</code> (<code>x86_64/target.sfs</code>, <code>models/{light,full}</code>, and <code>runtime/runtime.sfs</code>).</li>
-        <li><strong>ISO editions:</strong> Preview has no install payload; Desktop supports No model; Complete can offer No model, Light, or Full depending on disk size and available files.</li>
+        <li>Run <code>nautical-install</code> without arguments. Preview media cannot install. Desktop offers No model. Complete can also offer Light and Full when there is enough space.</li>
+        <li>Set your region and keyboard. Check the disk model and capacity in the summary. <strong>Erase disk</strong> replaces the entire selected drive. Cancel if anything looks unfamiliar. Nautical checks the selected signed payload before partitioning. An interruption after partitioning can leave an incomplete installation.</li>
         <li><strong>Account rules:</strong> Your initial user account can run <code>sudo</code> with its own password. Root login and automatic login are disabled, and temporary live users and the installer are excluded from the installed system.</li>
         <li><strong>Model startup:</strong> Your choice is recorded in <code>/etc/nautical/model-profile</code>. No model server starts during installation or login.</li>
       </ul>
 
-      <h2 id="firmware-dualboot">Firmware &amp; Dedicated-Drive Dual-Boot Support</h2>
-      <p>Nautical supports dual-booting safely by keeping operating systems on <strong>separate physical drives</strong>:</p>
+      <h2 id="firmware-dualboot">Boot the dedicated drive independently</h2>
+      <p>After setup, power off, remove the USB, then select the new disk from the firmware's one-time boot menu. Keep existing system disks disconnected for this test.</p>
       <ul>
-        <li><strong>Existing UEFI boot order preserved:</strong> GRUB installs with <code>--no-nvram</code> and places the removable/fallback UEFI loader at <code>EFI/BOOT/BOOTX64.EFI</code>. OS probing and <code>BootNext</code> manipulation are disabled.</li>
-        <li><strong>How to switch operating systems:</strong> After installation finishes, remove the USB media and open your computer's <strong>firmware boot menu</strong> (often <kbd>F8</kbd>, <kbd>F11</kbd>, <kbd>F12</kbd>, or <kbd>Esc</kbd> during power-on) to select the dedicated Nautical drive. Your existing Windows, macOS, or Linux drive remains the default unless you change boot order yourself in UEFI setup.</li>
+        <li>GRUB uses <code>--no-nvram</code>. The installer disables OS probing and BootNext changes, so a permanent Nautical menu entry may be absent.</li>
+        <li>The new EFI partition includes <code>EFI/BOOT/BOOTX64.EFI</code> and <code>EFI/Nautical/grubx64.efi</code>. If available, use the firmware's <strong>Boot from file</strong> option on this drive. Firmware behavior varies.</li>
         <li><strong>GRUB boot entries:</strong> Nautical uses a flat GRUB menu (no submenu) offering <strong>current Linux</strong> first, <strong>Linux LTS</strong> second, and <strong>Nautical Linux LTS - Text recovery</strong> third (basic graphics and regular console login).</li>
       </ul>
 
       <h2 id="encryption">Optional LUKS2 Encryption &amp; Unencrypted Boot</h2>
-      <p>During disk selection, you can optionally enable <strong>LUKS2 full-disk encryption</strong> on Partition 3 (off by default):</p>
+      <p>Optional LUKS2 encryption covers the Btrfs partition. Check your keyboard layout before setting the passphrase. Keep a separate secure record and verify unlock on both kernels.</p>
       <ul>
         <li><strong>What LUKS2 protects:</strong> Your Btrfs root, home directory, personal files, local assistant SQLite database, containers, and model data are encrypted at rest when powered off.</li>
         <li><strong>What stays unencrypted:</strong> <code>/boot/efi</code> (512 MiB FAT32) and <code>/boot</code> (2 GiB ext4) stay unencrypted so GRUB and the kernel can boot and prompt for your passphrase via <code>sd-encrypt</code> in the initramfs. No unlock key is copied into plaintext boot files.</li>
         <li><strong>Passphrase required at every boot:</strong> Headless machines or remote servers without out-of-band console access will pause at the boot passphrase prompt until unlocked locally.</li>
-        <li><strong>No recovery key escrow:</strong> Nautical is offline-first—there is no cloud recovery key. If you forget your passphrase, encrypted data cannot be recovered. Keep independent external backups (see <a href="recovery.html">Chapter 5</a>).</li>
+        <li>Nautical keeps no cloud recovery key. Loss of the passphrase can mean loss of access. Keep <a href="recovery.html#external-backups">independent backups</a>.</li>
       </ul>
 
       <nav class="pager" aria-label="Chapter navigation">

@@ -26,7 +26,7 @@
   <text x="324" y="120" font-family="Inter, sans-serif" font-size="11.5" fill="#0F172A">Private to your machine</text>
   <rect x="324" y="134" width="202" height="54" rx="7" fill="#FFFFFF" stroke="#0D9488"/>
   <text x="334" y="154" font-family="monospace" font-size="11" fill="#115E59">127.0.0.1:8080:8080</text>
-  <text x="334" y="174" font-family="Inter, sans-serif" font-size="10.5" fill="#334155">Not exposed on Wi-Fi / LAN</text>
+  <text x="334" y="174" font-family="Inter, sans-serif" font-size="10.5" fill="#334155">Check published ports</text>
   <text x="324" y="210" font-family="Inter, sans-serif" font-size="11" font-weight="600" fill="#0F172A">Defensive Socket Check:</text>
   <text x="324" y="228" font-family="monospace" font-size="10.5" fill="#334155">lsof -i -P -n | grep LISTEN</text>
 
@@ -41,7 +41,7 @@
   <text x="604" y="142" font-family="Inter, sans-serif" font-size="11" fill="#334155">• Non-root container USER</text>
   <text x="604" y="162" font-family="Inter, sans-serif" font-size="11" fill="#334155">• cap_drop: [ALL], read_only</text>
   <text x="604" y="182" font-family="Inter, sans-serif" font-size="11" fill="#334155">• Or rootless Podman</text>
-  <text x="604" y="202" font-family="Inter, sans-serif" font-size="11" fill="#334155">• UFW deny incoming</text>
+  <text x="604" y="202" font-family="Inter, sans-serif" font-size="11" fill="#334155">• Check firewall rules</text>
   <text x="604" y="232" font-family="Inter, sans-serif" font-size="10.5" font-weight="600" fill="#92400E">Never mount docker.sock</text>
 
   <text x="410" y="272" text-anchor="middle" font-family="Inter, sans-serif" font-size="11" fill="#475569">Inspect local toolchain readiness any time with nautical-workbench status</text>

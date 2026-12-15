@@ -58,131 +58,126 @@
     <main id="main-content" class="content" tabindex="-1">
       <section class="hero">
         <p class="hero-kicker">Chapter 6 · Local AI, Models &amp; Privacy</p>
-        <h1>Offline Assistant, Local Models &amp; Privacy</h1>
-        <p>Use the <code>nautical</code> CLI and <code>nautical-ui</code> GTK4 app with or without a local model, add signed ISO payloads later with <code>nautical-media</code>, customize your master prompt, and control memory and microphone privacy.</p>
+        <h1>Offline assistant, local models and privacy</h1>
+        <p>Start with a measured answer, choose whether to run a model and decide what the assistant can remember.</p>
       </section>
 
       <figure class="figure">
         <img src="assets/illustrations/offline-assistant-architecture.svg" alt="Architecture diagram of Nautical's offline assistant: human input and one-shot local voice, policy and private 0600 SQLite store with confirmation guard, and local model runtime on 127.0.0.1:8787.">
-        <figcaption>Figure 5: All inference stays on <code>127.0.0.1:8787</code> (alias <code>nautical</code>). The assistant never downloads weights or executes arbitrary shell commands from model text.</figcaption>
+        <figcaption>The default local server listens on <code>127.0.0.1:8787</code>. A reply cannot execute arbitrary shell commands.</figcaption>
       </figure>
 
-      <h2 id="assistant-basics">Using <code>nautical</code> CLI &amp; <code>nautical-ui</code></h2>
-      <p>You can inspect system health, search manuals, and manage project notes completely without a model. Short queries for RAM, swap, CPU, GPU, or free space return measured values directly:</p>
-      <pre><code># Terminal CLI (works even with no model running)
-nautical status
+      <h2 id="first-steps-assistant">First steps with the four assistant layers</h2>
+      <p>Open <strong>Nautical Assistant</strong> with <kbd>Super</kbd> + <kbd>A</kbd>. Ask “How much RAM is available right now?” This works even with the model stopped. The answer comes from a measurement.</p>
+      <ol>
+        <li><strong>Live observations.</strong> Approved checks read current conditions such as free space. Repeat them after changing the system.</li>
+        <li><strong>Documentation.</strong> Search installed manuals or a local document you chose. Open the cited section to check a command and its version.</li>
+        <li><strong>Memory.</strong> Add a reviewed note about your project, such as its build command. Treat saved details as historical context.</li>
+        <li><strong>Local model.</strong> When running, the model can explain the evidence and suggest an allowed operation. Nautical checks the request against your permissions. You control each approval.</li>
+      </ol>
+      <p>Next, <a href="#prompts-preferences">write your master prompt</a> or <a href="#project-memory">preview a project</a>. No model is required for either setup task.</p>
+
+      <h2 id="assistant-basics">Use the app or terminal</h2>
+      <p>Open a terminal with <kbd>Super</kbd> + <kbd>Enter</kbd>. Try these commands individually.</p>
+      <pre><code>nautical status
 nautical diagnose --quick
 nautical ask -- "How much RAM is available right now?"
-nautical inspect storage.usage '{"mount_id":"root"}'
-nautical chat --project workshop
 nautical operations</code></pre>
-      <p>Launch the GTK4 desktop assistant directly or via hotkeys:</p>
-      <pre><code>nautical-ui                 # Main workspace (SUPER + A)
-nautical-ui --sidebar       # Compact sidebar (SUPER + S)
-nautical-ui --float         # Floating panel (SUPER + Shift + Space)
-nautical-ui --voice         # Floating panel + 8s local recording (SUPER + Shift + V)
-nautical-ui --diagnostics   # Diagnostics &amp; optional user timer (SUPER + Shift + D)
-nautical-ui --tools         # Companion apps &amp; copy-only Workbench examples
-nautical-ui --models        # Local model server, importer &amp; Complete media guide
-nautical-ui --docs          # Manuals, local imports &amp; optional online fetch
-nautical-ui --memory        # Project &amp; shared notes
-nautical-ui --settings      # Prompt, style, privacy &amp; permissions (SUPER + Shift + ,)
-nautical-ui --welcome       # Setup guide</code></pre>
+      <p>In chat, press <kbd>Ctrl</kbd> + <kbd>L</kbd> to focus the message, <kbd>Enter</kbd> to send or <kbd>Shift</kbd> + <kbd>Enter</kbd> for a new line. <strong>Copy answer</strong> takes the whole plain-text reply. <strong>Copy code</strong> takes one block without the surrounding fences. Neither runs the text. Review every line before pasting it into a terminal, especially if clipboard history is on.</p>
+      <pre><code>nautical-ui --welcome
+nautical-ui --tools
+nautical-ui --diagnostics
+nautical-ui --models
+nautical-ui --docs
+nautical-ui --memory
+nautical-ui --settings</code></pre>
+      <p>Use <kbd>Super</kbd> + <kbd>S</kbd> for the sidebar or <kbd>Super</kbd> + <kbd>Shift</kbd> + <kbd>Space</kbd> for floating chat. Try <code>nautical chat --project workshop</code> for an interactive terminal conversation.</p>
 
-      <h2 id="profiles-headroom">Profiles: Install, Switch, Unload &amp; CPU/GPU Requirements</h2>
-      <p>System models live under <code>/var/lib/nautical/models/</code> and isolated runtimes under <code>/opt/nautical/runtime/</code>. Starting a model is always explicit—<strong>No-AI mode is the default</strong> at login, and starting a different profile cleanly switches <code>nautical-model.service</code>. Idle serving automatically unloads after <strong>30 minutes</strong> via <code>nautical-model-idle.timer</code> (configurable with <code>nautical-model config set idle_unload_minutes &lt;N&gt;</code>; <code>0</code> disables auto-unload).</p>
-      <ul>
-        <li><strong>NVIDIA GPU (CUDA vLLM):</strong> Uses <code>/opt/nautical/runtime/gpu/bin/vllm</code> on NVIDIA GPUs only (never loads AMD into CUDA). <code>nautical-model</code> queries <code>nvidia-smi</code> for total/free VRAM, reserves at least <strong>1 GiB</strong> for the desktop, caps defaults at ~<strong>5.5 GiB</strong> (<code>light</code>) and ~<strong>9.0 GiB</strong> (<code>full</code>) bounded by <code>gpu_memory_utilization</code> (default <code>0.85</code>), defaults to <code>max_num_seqs_gpu = 1</code> and <code>--enforce-eager</code>, and automatically falls back to CPU GGUF when spendable VRAM is below <strong>3.75 GiB</strong> (<code>light</code>) or <strong>7.0 GiB</strong> (<code>full</code>).</li>
-        <li><strong>CPU GGUF (<code>llama-server</code>):</strong> Systems without an NVIDIA GPU (or with limited VRAM) run optional sibling <code>light.gguf</code> / <code>full.gguf</code> files or any trusted local <code>.gguf</code> file via <code>/usr/bin/llama-server</code> on CPU (<code>max_num_seqs_cpu = 1</code>). Hugging Face model folders require the optional vLLM runtime from the Complete ISO.</li>
-        <li><strong>Stock Qwen 7B Full profile note:</strong> If the installed Full manifest declares <code>fine_tuned: false</code> (upstream Qwen 7B Instruct), enable <strong>Settings → Assistant → Chat only</strong> (or <code>chat_only = true</code> in <code>preferences.toml</code>) for plain general conversation.</li>
-      </ul>
-
-      <pre><code># List profiles, imported models, and detected providers
-nautical-model list
-nautical-model status
-
-# Start Light or Full (auto-selects GPU or CPU GGUF), or force CPU
-nautical-model start light
-nautical-model start light --cpu
-nautical-model start full --gpu-memory 0.80 --context 8192
-
-# Validate without starting a service
-nautical-model start light --cpu --dry-run
-
-# Import a local trusted .gguf file or HF folder (reference only; no copy)
-nautical-model import /path/to/model.gguf --name my-model --set-default
-nautical-model start custom --cpu
-
-# Run 4 bounded synthetic onboarding checks against an already-running server
-# Reports recommendation: candidate, chat_only, incompatible, or offline
-nautical-model check --json
-
-# Stop serving cleanly (auto-unloads after 30m idle) or forget a custom alias
-nautical-model stop
-nautical-model forget my-model    # Removes alias only; never deletes disk files</code></pre>
-
-      <h2 id="nautical-media">Adding or Removing Signed Payloads via <code>nautical-media</code></h2>
-      <p>From the verified original <strong>Complete ISO</strong> mounted read-only as <code>iso9660</code> (example mount root: <code>/mnt/complete</code>; also shown as copy-only examples in <code>nautical-ui --models</code> → <strong>Complete media guide</strong>):</p>
-      <pre><code># 1. Inspect signed manifests and sizes (no root required)
-nautical-media list --media /mnt/complete
-
-# 2. Add CUDA vLLM runtime and/or Light or Full profile (prompts: ADD &lt;role&gt;)
-sudo nautical-media add runtime --media /mnt/complete
-sudo nautical-media add light --media /mnt/complete
-sudo nautical-media add full --media /mnt/complete
-
-# 3. Remove a bundled Light or Full profile (run nautical-model stop first; prompts: REMOVE &lt;role&gt;)
-nautical-model stop
-sudo nautical-media remove light --media /mnt/complete</code></pre>
-      <div class="callout ok">
-        <div class="callout-title">How <code>nautical-media</code> protects your system</div>
-        <p>It requires an existing read-only <code>iso9660</code> mount, verifies detached binary GPG signatures against <code>/usr/share/pacman/keyrings/nautical.gpg</code>, checks SHA-256 digests and free space (leaving at least 1 GiB free), never overwrites existing files, leaves the GPU runtime and per-user preferences untouched on removal, updates <code>/etc/nautical/model-profile</code> atomically, and starts no services automatically.</p>
+      <h2 id="profiles-headroom">Choose a model and check memory</h2>
+      <p><strong>No model</strong> leaves the model server stopped. Diagnostics, manual search, project notes and measured questions still work. Installing weights does not start a server at login.</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Complete profile</th><th>Total VRAM target</th><th>CPU alternative</th></tr></thead>
+          <tbody>
+            <tr><td>Light · tuned Qwen2.5 3B</td><td>8 GB</td><td>Q8_0 GGUF</td></tr>
+            <tr><td>Full · tuned Qwen2.5 7B</td><td>12 GB</td><td>Full GGUF</td></tr>
+          </tbody>
+        </table>
       </div>
+      <p>Both use bitsandbytes (BNB) 4-bit NF4 weights with vLLM on supported NVIDIA hardware. Each target includes the graphical desktop. Actual memory use varies with context length, the driver and other apps. Run <strong>Tools → Check hardware</strong> and confirm available memory on your own machine.</p>
+      <p>Automatic selection budgets 1 GiB for the desktop. With too little free VRAM or no suitable NVIDIA device, it can choose the matching CPU GGUF through <code>llama-server</code> when available. CPU inference uses system RAM. Use <strong>Models → Check launch</strong> to review the provider before starting.</p>
+      <pre><code>nautical-model list
+nautical-model start light --dry-run
+nautical-model start light
+nautical-model status</code></pre>
+      <p>Replace <code>light</code> with <code>full</code> for an installed Full profile. To request CPU serving, use <code>nautical-model start light --cpu</code>. Wait for a healthy status before trying <a href="recipes.html#recipe-add-remove-model">the onboarding check</a>. Release resources with <code>nautical-model stop</code>. The default idle timeout is 30 minutes.</p>
+      <p>To try a compatible GGUF from a trusted source, substitute its real path. Import records a local reference and checksum. Keep the file in place.</p>
+      <pre><code>nautical-model import /path/to/model.gguf --name my-model --set-default
+nautical-model start custom --cpu</code></pre>
+      <p>After stopping it, <code>nautical-model forget my-model</code> removes that reference and leaves the weights on disk.</p>
 
-      <h2 id="prompts-preferences">Master Prompt &amp; User Preferences</h2>
-      <p>Initialize and inspect your personal assistant instructions under <code>~/.config/nautical/assistant/</code>:</p>
+      <h2 id="nautical-media">Add or remove a signed model</h2>
+      <p>Use the verified original <strong>Complete</strong> ISO mounted read-only as ISO9660. Replace <code>/mnt/complete</code> with the mount root. The app's <strong>Models → Complete media guide</strong> offers commands to copy and review.</p>
+      <pre><code>nautical-media list --media /mnt/complete</code></pre>
+      <p>Choose one missing profile. For example, the first command installs Light and its companion GGUF. Run the second only if you also need the shared NVIDIA runtime.</p>
+      <pre><code>sudo nautical-media add light --media /mnt/complete
+sudo nautical-media add runtime --media /mnt/complete</code></pre>
+      <p>Use <code>full</code> in place of <code>light</code> for the larger model. Read each size and path, then enter the displayed phrase. The utility verifies signatures, digests and free space. Start the chosen model yourself.</p>
+      <p>To remove an unchanged bundled Light installation, stop serving first and use the same release media. Review the exact files before typing <code>REMOVE light</code>.</p>
+      <pre><code>nautical-model stop
+sudo nautical-media remove light --media /mnt/complete</code></pre>
+      <p>Removal keeps the runtime, other profiles and personal settings. If Light was the installer's choice, the system selection becomes <code>none</code>. Select another available model yourself. For project software updates, follow <a href="packages-containers.html#offline-updates">signed package updates</a>.</p>
+
+      <h2 id="prompts-preferences">Edit your master prompt</h2>
+      <p>Open <strong>Settings → Assistant</strong>, edit the master prompt and choose <strong>Save settings</strong>. A useful first instruction is “Give me one step at a time. Explain what each command changes. Tell me when you need a fresh measurement.” Test it in a new chat with your local model.</p>
+      <p>To work in the terminal, create missing configuration files and find your personal <code>master.md</code>. Edit the path printed by the second command with your preferred editor.</p>
       <pre><code>nautical prompt init
 nautical prompt path
 nautical prompt show</code></pre>
-      <ul>
-        <li><strong><code>master.md</code>:</strong> Assistant name, writing preferences, and workflow guidance. The <strong>first 1,100 characters</strong> are included—keep key instructions near the top.</li>
-        <li><strong><code>personalities/</code>:</strong> Choose or customize <code>professional.md</code>, <code>conversational.md</code>, <code>educational.md</code>, <code>concise.md</code>, or <code>custom.md</code> (first <strong>320 characters</strong> included).</li>
-        <li><strong><code>preferences.toml</code>:</strong> Supports <code>chat_only = true</code> (plain conversation, no model-selected operations), <code>memory = false</code>, <code>retrieval = false</code>, <code>max_tools</code> (1–8), and <code>timeout_seconds</code>. Override endpoint/model with <code>NAUTICAL_ENDPOINT</code> and <code>NAUTICAL_MODEL</code> (loopback HTTP only; redirects and proxies disabled).</li>
-      </ul>
+      <p>Put important instructions first. The model receives up to 1,100 characters of your master prompt and 320 of the selected personality. Your instructions guide answers. Permissions and confirmation requirements still apply.</p>
+      <p>Use <strong>Chat only</strong> for conversation without model-selected operations. In <code>~/.config/nautical/assistant/preferences.toml</code>, <code>memory = false</code> and <code>retrieval = false</code> omit the respective sources from model context.</p>
 
-      <h2 id="privacy-memory-voice">Privacy of Memory, Chat History &amp; Voice</h2>
-      <h3>Private Local Memory</h3>
-      <p>Memories are stored locally in <code>~/.local/share/nautical/assistant/</code> (directory mode <code>0700</code>, SQLite database mode <code>0600</code>). Storage is <strong>not independently encrypted</strong>—rely on LUKS2 full-disk encryption and standard account controls. Basic redaction blocks common credential and key patterns, but cannot catch every secret—never enter passwords, tokens, or private keys in prompts or notes.</p>
-      <pre><code>nautical memory add --global -- "Prefer concise answers."
-nautical memory add --project workshop --ttl-days 30 -- "Build uses Rust."
+      <h2 id="project-memory">Walk through a project with supervised memory</h2>
+      <ol>
+        <li>Choose or create a project named <code>workshop</code>. Open <strong>Memory → This project → Choose folder</strong>. Select one project directory that you own.</li>
+        <li>Choose <strong>Preview this folder</strong>. Review detected names such as manifests, test directories and lockfiles. This bounded scan skips file contents and symbolic links. A test directory alone says nothing about passing tests.</li>
+        <li>Choose <strong>Discard preview</strong> or <strong>Save for 7 days</strong>. If the directory or markers change, review a fresh preview. Refreshing replaces the last unedited inventory and preserves your manual notes.</li>
+        <li>Ask “What do you remember about this project?” Correct or remove inaccurate entries. Use a different project name for each independent inventory.</li>
+      </ol>
+      <p>For the terminal version, open the project directory and run just the first line. Continue only if the preview is correct and memory is enabled.</p>
+      <pre><code>nautical memory scan --project workshop --path .
+nautical memory scan --project workshop --path . --save --ttl-days 7
 nautical memory list --project workshop
-nautical memory snapshot --ttl-days 7     # Optional OS/RAM/GPU/package inventory
-nautical memory overview</code></pre>
-      <ul>
-        <li><strong>Scoped isolation:</strong> Project notes stay inside their project; only <code>--global</code> notes are shared across projects. Note that <code>nautical memory clear</code> permanently deletes every note in the selected scope without an extra prompt—double-check the scope first.</li>
-        <li><strong>Chat history off by default:</strong> In <code>nautical-ui</code>, saved per-project chat history (<code>~/.local/state/nautical/ui/chat-*.json</code>) is <strong>off initially</strong>. When enabled, it stores up to 40 exchanges and includes at most 5 recent exchanges (capped at 8 KiB) in the next prompt. Clear saved messages any time in <strong>Settings → Privacy</strong>.</li>
-      </ul>
+nautical ask --project workshop -- "What do you remember about this project?"</code></pre>
+      <p>Add a confirmed fact with <code>nautical memory add --project workshop --ttl-days 30 -- "Run cargo test before release."</code> Use <code>nautical memory overview</code> to list project counts. Only save a <code>--global</code> note if every project should see it. An optional <code>nautical memory snapshot --ttl-days 7</code> records selected OS, RAM, GPU and package details once.</p>
+
+      <h2 id="privacy-memory-voice">Memory, saved chat and voice</h2>
+      <p>Private notes live under <code>~/.local/share/nautical/assistant/</code>. This local database has no separate encryption. Keep passwords, tokens, keys and other secrets out of prompts and notes. Turning off memory leaves stored notes in place. Review the selected scope before deleting anything. <code>memory clear</code> deletes every note in that scope without a second prompt.</p>
+      <p>Saved chat is separate and starts off. If enabled, each project keeps up to 40 exchanges. Up to five recent exchanges within 8 KiB may enter the next request. Use <strong>Settings → Privacy</strong> to clear history. A terminal session joins enabled desktop history only when requested, for example <code>nautical chat --project workshop --shared-history</code>.</p>
 
       <h3>Offline Voice &amp; Microphone Consent</h3>
-      <p>Voice uses <code>arecord</code> piped directly in memory to <code>whisper-cli</code> with <code>/usr/share/nautical/voice/ggml-base.en.bin</code> (or <code>NAUTICAL_WHISPER_MODEL</code>). <strong>No audio files are ever written to disk.</strong></p>
+      <p>Voice sends audio from <code>arecord</code> through an in-memory pipe to <code>whisper-cli</code> with <code>/usr/share/nautical/voice/ggml-base.en.bin</code> (or <code>NAUTICAL_WHISPER_MODEL</code>). <strong>The voice helper creates no audio files.</strong></p>
       <ul>
-        <li><strong>Manual capture:</strong> Hold <kbd>Ctrl</kbd>+<kbd>Space</kbd> (up to 30 seconds) and release, or click the microphone button for an 8-second capture. Press <kbd>Esc</kbd> to discard.</li>
-        <li><strong>Draft-only guarantee:</strong> Transcription always creates an editable draft—it never auto-sends a prompt or approves an action. The speaker button reads up to 2,500 characters via <code>espeak-ng</code>.</li>
-        <li><strong>Optional wake phrase:</strong> Wake listening ("Hey Nautical") is <strong>off initially</strong>. Enable it in <strong>Settings → Privacy</strong> and click the wake control in chat; it stops automatically after one request, cancellation, leaving chat, or 29 minutes. Mute your mic globally any time with <code>wpctl set-mute @DEFAULT_AUDIO_SOURCE@ 1</code>.</li>
+        <li>Hold <kbd>Ctrl</kbd> + <kbd>Space</kbd> for up to 30 seconds and release to transcribe. Click the microphone for eight seconds, or click it again to finish early. Press <kbd>Esc</kbd> to discard.</li>
+        <li>Review the editable draft and send it yourself. Voice cannot approve a change. The speaker button reads up to 2,500 characters using <code>espeak-ng</code>.</li>
+        <li>Wake listening starts off. Enable its control in <strong>Settings → Privacy</strong>, then click the wake control in chat. Say “Hey Nautical” and a short request. Listening stops after one request, cancellation, leaving chat or 29 minutes.</li>
       </ul>
 
-      <h2 id="docs-and-changes">Offline Manuals &amp; Reviewed Maintenance</h2>
-      <p>Index local manuals without executing the indexed program (2 MiB expanded limit per file; online <code>docs fetch</code> is an explicit operator command limited to approved official HTTPS hosts):</p>
+      <h2 id="docs-and-changes">I have a new tool</h2>
+      <p>Start with its installed manual. This example indexes <code>tar</code> and searches its documentation without running the program.</p>
       <pre><code>nautical docs index tar
-nautical docs search --tool tar -- extract
+nautical docs search --tool tar -- extract</code></pre>
+      <p>If the manual is missing, obtain a trusted local copy. Replace the sample filename, tool name, version and license with the real details. Validation checks the document format. Confirm its origin independently before importing.</p>
+      <pre><code>nautical docs validate -- ./manual.md
 nautical docs import --tool mytool --version 2.4 --license "Local reference" -- ./manual.md
+nautical docs search --tool mytool --version 2.4 -- configuration
 nautical docs sources</code></pre>
-      <p>Maintenance changes always require an explicit preview and a separate human confirmation code (valid 5 minutes, single-use; service restarts are limited by root-owned policy to allowlisted active units <code>bluetooth.service</code> and <code>cups.service</code>):</p>
-      <pre><code>nautical plan update
-nautical plan restart bluetooth.service
-nautical approve --confirm -- &lt;CODE&gt;
-nautical cancel -- &lt;CODE&gt;
-nautical audit --project default</code></pre>
+      <p>Open a returned section with <code>nautical docs read DOCUMENT_ID</code>, using its actual ID. Imports can be plain text, Markdown, HTML or roff up to 2 MiB expanded. Online fetch is a separate explicit action for approved documentation hosts.</p>
+      <p>Imported documentation helps answer questions. It grants no execution rights. Run <code>nautical operations</code> to see approved controls. Review commands for other tools yourself.</p>
+
+      <h2 id="review-changes">Review a proposed change</h2>
+      <p>For an Arch system upgrade, <code>nautical plan update</code> requests a preview only. Read the target and impact. Keep terminal package maintenance separate from <a href="packages-containers.html#offline-updates">offline Nautical updates</a>.</p>
+      <p>With an executable preview, use its actual one-time code in <code>nautical cancel -- CODE</code> to discard it or <code>nautical approve --confirm -- CODE</code> to proceed in the same project. Codes expire after five minutes. A chat reply cannot approve the action. Review pacman's final package list in the interactive terminal and decline unexpected changes.</p>
 
       <nav class="pager" aria-label="Chapter navigation">
         <a href="recovery.html"><small>← Previous</small>Snapshots, Maintenance &amp; Recovery</a>

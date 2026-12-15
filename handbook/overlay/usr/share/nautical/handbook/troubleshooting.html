@@ -62,38 +62,30 @@
         <p>Run read-only diagnostics, use GRUB's Linux LTS and LTS text recovery entries, resolve UEFI boot-order questions, and switch cleanly to the Openbox X11 session in virtual machines.</p>
       </section>
 
-      <h2 id="diagnostics">Built-In Read-Only Diagnostics</h2>
-      <p>Collect observed evidence before changing any setting. None of these commands modify your system or require a running AI model:</p>
-      <pre><code># Structured system health checks (quick, full, or targeted)
-nautical diagnose --quick
+      <h2 id="diagnostics">Run a diagnosis on demand</h2>
+      <p>Open <strong>Diagnostics</strong> with <kbd>Super</kbd> + <kbd>Shift</kbd> + <kbd>D</kbd>, or choose one command below. Checks run with your current permissions. A missing reading may mean the device or permission is unavailable.</p>
+      <pre><code>nautical diagnose --quick
 nautical diagnose --full
 nautical diagnose --gpu
 nautical diagnose --storage
 nautical diagnose --docker
 nautical diagnose --desktop
-nautical diagnose --boot
+nautical diagnose --boot</code></pre>
+      <p>These checks work without a model. For a desktop session summary, use <code>nautical-fallback-diagnostics --print</code>. For maintenance readiness, use <code>nautical-recovery maintenance</code>.</p>
 
-# Save one private report and optionally explain it with a running local model
-nautical diagnose --quick --save
-nautical diagnose --last --explain
-
-# Desktop session, /dev/dri GPU nodes, portals, and PipeWire summary
-nautical-fallback-diagnostics --print
-
-# Hardware &amp; session readiness evidence (public metadata only; see Recipe 5)
-nautical-hardware-check
-nautical-hardware-check --json
-nautical-hardware-check --no-gpu-query
-
-# Host overview, storage, Btrfs, ESP, Snapper, and maintenance readiness
-nautical-host --text
-nautical-recovery status
-nautical-recovery maintenance
-
-# Previous-boot kernel and service errors
-systemctl --failed
-journalctl -b -1 -p err --no-pager | tail -n 50</code></pre>
-      <p>An opt-in daily user timer can save a private quick report with no background model or automatic repair: <code>systemctl --user enable --now nautical-diagnostics.timer</code> (disable with <code>disable --now</code>).</p>
+      <h2 id="compare-diagnoses">Compare a saved report with a fresh check</h2>
+      <ol>
+        <li>In <strong>Diagnostics</strong>, select a live mode, choose <strong>Save report locally</strong> and press <strong>Run check</strong>. The terminal equivalent for a quick baseline is <code>nautical diagnose --quick --save</code>. This replaces the one private report.</li>
+        <li>After a change, choose the same mode and <strong>Compare with saved report</strong>, or run <code>nautical diagnose --quick --compare</code>. It gathers a fresh report once and leaves the saved one intact. The app ignores the save and explanation boxes during comparison. <strong>Copy comparison</strong> copies only the displayed summary.</li>
+        <li>Read new and cleared warnings, state changes and skipped checks. A cleared flag may reflect a temporary reading. Recheck the original symptom before concluding it is fixed.</li>
+      </ol>
+      <p>Use the same mode and exactly the same Compose project and service filters both times. This example targets a local rootless Docker service. Substitute the actual Compose labels.</p>
+      <pre><code>nautical diagnose --docker --project harbor --service web --save
+nautical diagnose --docker --project harbor --service web --compare</code></pre>
+      <p>Use <code>--compare</code> separately from <code>--last</code>, <code>--save</code> and <code>--explain</code>. It never runs a model or makes repairs. To explain the saved report with a running local model, use <code>nautical diagnose --last --explain</code>.</p>
+      <p>The optional daily quick report uses the same saved file. If the baseline is missing, mismatched or replaced by the timer, save a new baseline. Choose only the command you need.</p>
+      <p>Enable with <code>systemctl --user enable --now nautical-diagnostics.timer</code>.</p>
+      <p>Disable with <code>systemctl --user disable --now nautical-diagnostics.timer</code>.</p>
 
       <h2 id="lts-kernel">Flat GRUB Menu: Linux LTS &amp; Text Recovery Entry</h2>
       <p>Nautical uses a flat GRUB menu (<code>GRUB_DISABLE_SUBMENU=true</code>) with three direct top-level entries:</p>
@@ -104,13 +96,9 @@ journalctl -b -1 -p err --no-pager | tail -n 50</code></pre>
       </ol>
       <p>If the graphical session freezes while booted, press <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>F3</kbd> to switch to a text console (TTY3), sign in, and diagnose safely. Press <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>F2</kbd> (or <kbd>F1</kbd>) to return. For live-media snapshot recovery, see <a href="recovery.html#one-boot-rescue">One-Boot Recovery Clone</a> and <code>/usr/share/doc/nautical-rescue/README.md</code>.</p>
 
-      <h2 id="uefi-boot-workaround">UEFI Boot Workaround (Preserved Boot Order)</h2>
-      <p>Because Nautical installs GRUB with <code>--no-nvram</code> to avoid overwriting your existing OS boot entries, your computer will usually keep booting your previous OS until you choose the Nautical drive:</p>
-      <ul>
-        <li><strong>One-time boot menu:</strong> Tap your motherboard's firmware boot-menu key during power-on (commonly <kbd>F8</kbd>, <kbd>F11</kbd>, <kbd>F12</kbd>, or <kbd>Esc</kbd>) and select the dedicated Nautical drive.</li>
-        <li><strong>Fallback UEFI path:</strong> Nautical places a verified fallback loader at <code>EFI/BOOT/BOOTX64.EFI</code> on Partition 1 (<code>/boot/efi</code>), so UEFI firmware can boot the drive directly without a custom NVRAM entry.</li>
-        <li><strong>If the drive refuses to boot:</strong> Confirm <strong>64-bit UEFI</strong> (not Legacy/CSM) is active and <strong>Secure Boot</strong> is disabled in firmware settings. From a live USB, you can audit the mounted root read-only with <code>nautical-recovery-check --root /mnt/nautical</code>.</li>
-      </ul>
+      <h2 id="uefi-boot-workaround">Find the dedicated drive in UEFI</h2>
+      <p>Nautical uses <code>grub-install --no-nvram</code> and creates an EFI fallback file. A permanent firmware menu entry may be absent. Remove the installation USB after shutdown, keep original system drives disconnected and use the one-time disk menu.</p>
+      <p>If available, choose <strong>Boot from file</strong> on the Nautical SSD and select <code>EFI/BOOT/BOOTX64.EFI</code>. Firmware behavior varies. Review <a href="install.html#firmware-dualboot">the UEFI checks</a> before attempting recovery. Avoid changing another system's EFI partition or boot entries.</p>
 
       <h2 id="vm-x11-fallback">VM X11 Session, Openbox &amp; Live Fallback</h2>
       <div class="table-wrap">
@@ -126,7 +114,7 @@ journalctl -b -1 -p err --no-pager | tail -n 50</code></pre>
             <tr>
               <td><strong>Live USB Desktop</strong></td>
               <td>Lightweight X11 / Openbox + Nautical Welcome</td>
-              <td>Reliable live environment across diverse hardware and VMs for System Check, <code>xterm</code>, Thunar, NetworkManager, and <code>nautical-install</code>.</td>
+              <td>Start the installer and inspect the live environment. Try basic graphics if the normal entry gives a blank display.</td>
             </tr>
             <tr>
               <td><strong>Installed Hyprland</strong> (default)</td>
@@ -143,14 +131,10 @@ journalctl -b -1 -p err --no-pager | tail -n 50</code></pre>
       </div>
       <p>Inside an X11 or VM session where Kitty cannot initialize hardware OpenGL, run <code>nautical-fallback-terminal</code>—it tries software-rendered Kitty (<code>LIBGL_ALWAYS_SOFTWARE=1 kitty</code>) and falls back cleanly to <code>xterm</code>.</p>
 
-      <h2 id="nvidia">NVIDIA Graphics &amp; Local Model VRAM</h2>
-      <p>Nautical installs <code>nvidia-open</code>, <code>nvidia-open-lts</code>, <code>nvidia-utils</code>, <code>libva-nvidia-driver</code>, and <code>nvidia-settings</code>, and configures Hyprland with <code>cursor { no_hardware_cursors = 2 }</code>:</p>
-      <ul>
-        <li><strong>Verify GPU &amp; DRM:</strong> Run <code>nvidia-smi</code> and <code>ls -la /dev/dri</code>.</li>
-        <li><strong>Architecture scope:</strong> <code>nvidia-open</code> targets Turing (GTX 16xx / RTX 20xx) and newer GPUs; older pre-Turing NVIDIA cards are not supported by the open kernel module.</li>
-        <li><strong>Automatic VRAM headroom:</strong> When starting local models, <code>nautical-model</code> measures free VRAM via <code>nvidia-smi</code>, keeps at least 1 GiB free for the desktop, and falls back to CPU GGUF (<code>llama-server</code>) if spendable VRAM is below 3.75 GiB (<code>light</code>) or 7.0 GiB (<code>full</code>).</li>
-        <li><strong>Display issues after an update:</strong> Boot <strong>Linux LTS</strong> or the <strong>Linux LTS text recovery</strong> entry from GRUB, or choose <strong>Nautical Openbox (X11)</strong> via <kbd>F1</kbd> at SDDM while reviewing logs.</li>
-      </ul>
+      <h2 id="nvidia">Check NVIDIA graphics and model memory</h2>
+      <p>The target includes <code>nvidia-open</code>, <code>nvidia-open-lts</code> and <code>nvidia-utils</code>. Run <code>nautical-hardware-check</code> as your normal desktop user under each installed kernel. Compare the running kernel, driver binding, module versions and available VRAM. A live desktop or a successful driver query alone cannot confirm acceleration.</p>
+      <p>Light targets 8 GB and Full targets 12 GB total VRAM, including the desktop. Confirm the active provider with <code>nautical-model status</code>. Close competing workloads or try <code>nautical-model start light --cpu</code> with Light installed. See <a href="assistant.html#profiles-headroom">model choices and CPU fallback</a>.</p>
+      <p>If a graphical login fails, try Openbox, then LTS or text recovery. For a new machine, test one monitor first. Check audio, screen sharing and lock behavior before testing an attended suspend with work saved. Native NVIDIA, CUDA, multi-monitor and sleep behavior require physical testing.</p>
 
       <h2 id="audio-network-portals">Audio, Networking &amp; Screen Sharing</h2>
       <pre><code># PipeWire / WirePlumber audio status &amp; unmute

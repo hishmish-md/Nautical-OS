@@ -65,28 +65,28 @@
         <p>End-to-end offline workflows combining Control Center, Nautical Host, Workbench, Nautical UI Tools, Recovery, local models, and hardware readiness checks.</p>
       </section>
 
-      <h2 id="quick-start-journey">Quick-Start Multi-Component Journey</h2>
-      <p>Follow this five-stage path to verify a fresh installation completely offline:</p>
+      <h2 id="quick-start-journey">Get started offline</h2>
+      <p>Try these short checks after your first login. The desktop works with the model stopped.</p>
       <ol>
         <li><strong>Desktop &amp; companion hub:</strong> Press <kbd>SUPER</kbd>+<kbd>,</kbd> for <strong>Nautical Control Center</strong> (<code>nautical-settings</code>) to adjust Light/Twilight or motion settings, or open <code>nautical-ui --tools</code> to launch Host, Settings, Handbook, and Recovery from one window (opening Tools runs no background commands).</li>
         <li><strong>Read-only host baseline:</strong> Open <strong>Nautical Host</strong> (or run <code>nautical-host --text</code>) and <code>nautical-recovery maintenance</code> to confirm CPU, memory, failed units, Btrfs subvolumes, and Snapper state before making changes.</li>
         <li><strong>Offline developer sandbox:</strong> Run <a href="#recipe-loopback-demo">Recipe 1</a> to scaffold and verify the <code>host-demo</code> loopback service without internet access.</li>
-        <li><strong>Optional local AI check:</strong> Keep No-AI mode active (<a href="#recipe-diagnose-offline">Recipe 2</a>), or start a bundled/custom model and run <code>nautical-model check --json</code> (<a href="#recipe-add-remove-model">Recipe 3</a>).</li>
+        <li><strong>Optional local AI check:</strong> Leave the model stopped (<a href="#recipe-diagnose-offline">Recipe 2</a>), or start a bundled/custom model and run <code>nautical-model check --json</code> (<a href="#recipe-add-remove-model">Recipe 3</a>).</li>
         <li><strong>Backup &amp; hardware evidence:</strong> Preview an external backup (<a href="#recipe-undo-safely">Recipe 4</a>) and run <code>nautical-hardware-check</code> (<a href="#recipe-hardware-check">Recipe 5</a>).</li>
       </ol>
 
       <h2 id="recipe-loopback-demo">Recipe 1: Build &amp; Run the Loopback Demo Offline</h2>
-      <p>Scaffold and verify a local web service bound strictly to <code>127.0.0.1:8088</code> with zero network access and zero elevated privileges:</p>
+      <p>Create the local demonstration in a new directory. It listens on <code>127.0.0.1:8088</code> and needs no internet access or administrator privileges. Stop if any setup command fails.</p>
       <pre><code># 1. Scaffold the offline hosting demo into a new directory
 nautical-workbench create --template host-demo ~/Projects/my-demo
 cd ~/Projects/my-demo
 
-# 2. Start, inspect, test, and stop the local loopback server
+# Start, inspect, test and stop the local server
 ./hostctl.sh start
 ./hostctl.sh status
 ./hostctl.sh test
 ./hostctl.sh stop</code></pre>
-      <p><strong>Optional — user-session rootless Docker:</strong> If you want to test container workflows without touching the system Docker daemon or joining the root-equivalent <code>docker</code> group, <code>nautical-workbench</code> manages only your user session's <code>docker.service</code> (<code>/run/user/&lt;uid&gt;/docker.sock</code>, disabled by default):</p>
+      <p>The demo above needs no containers. For a separate <a href="packages-containers.html#containers-docker">rootless Docker</a> test, check whether the user service is already running. Start it only after a successful preflight. Stop it only if you started it and no other workloads depend on it.</p>
       <pre><code>nautical-workbench docker status
 nautical-workbench docker preflight
 nautical-workbench docker start
@@ -94,7 +94,7 @@ nautical-workbench docker verify
 nautical-workbench docker stop</code></pre>
 
       <h2 id="recipe-diagnose-offline">Recipe 2: Diagnose Your System with Model Off</h2>
-      <p>Nautical's diagnostic stack requires no running AI model and makes no network requests. Confirm No-AI mode, then gather bounded read-only evidence:</p>
+      <p>Check model status. If a model is running, finish any work before using <code>nautical-model stop</code>. None of the following checks needs a running model.</p>
       <pre><code># Confirm no local model is consuming RAM or VRAM
 nautical-model status
 
@@ -109,57 +109,40 @@ nautical diagnose --boot
 # Read-only Btrfs, Snapper, kernel, and maintenance inspection
 nautical-recovery status
 nautical-recovery maintenance</code></pre>
-      <p>For targeted facts without a model, query local manuals or measured metrics directly: <code>nautical ask -- "How much RAM is available right now?"</code> or <code>nautical docs search --tool pacman -- integrity</code>.</p>
+      <p>Ask for a direct measurement with <code>nautical ask -- "How much RAM is available right now?"</code>. To check a later change, run <code>nautical diagnose --quick --save</code> once, then <code>nautical diagnose --quick --compare</code> later. Review the <a href="troubleshooting.html#compare-diagnoses">saved report rules</a> before replacing a baseline.</p>
 
       <h2 id="recipe-add-remove-model">Recipe 3: Add, Check, or Remove a Model After Installation</h2>
-      <p>After a Desktop or No-model installation, you can add bundled payloads from the verified original <strong>Complete ISO</strong> mounted read-only (for example at <code>/mnt/complete</code>; also shown as copy-only examples in <code>nautical-ui --models</code> → <strong>Complete media guide</strong>):</p>
-      <pre><code># 1. Verify signed manifests and sizes on the mounted read-only Complete ISO
-nautical-media list --media /mnt/complete
-
-# 2. Add GPU vLLM runtime and/or Light or Full profile (interactive ADD confirmation)
-sudo nautical-media add runtime --media /mnt/complete
-sudo nautical-media add light --media /mnt/complete
-
-# 3. Validate without starting, then start the profile
-nautical-model start light --dry-run
-nautical-model start light</code></pre>
+      <p>Mount the verified original Complete ISO read-only. Substitute your actual mount root for <code>/mnt/complete</code>. For Light, inspect the signed listing first. Continue only if you want to add this profile.</p>
+      <pre><code>nautical-media list --media "/mnt/complete"
+sudo nautical-media add light --media "/mnt/complete"</code></pre>
+      <p>Both tuned profiles include a companion CPU GGUF. The <a href="assistant.html#nautical-media">shared NVIDIA runtime</a> is a separate add-on if missing. Preview a CPU launch before starting it.</p>
+      <pre><code>nautical-model start light --cpu --dry-run
+nautical-model start light --cpu
+nautical-model status</code></pre>
 
       <h3>Synthetic Onboarding Check (<code>candidate</code> vs. <code>chat_only</code>)</h3>
       <p>Once a model is running on loopback port <code>8787</code> (bundled or custom), run the read-only synthetic onboarding check. It never starts/stops services, executes tools, or sends private data:</p>
       <pre><code>nautical-model check --json</code></pre>
       <ul>
-        <li><strong><code>candidate</code>:</strong> All 4 synthetic probes (endpoint readiness, plain chat, package-query decision, and clarify/decline on missing details) succeeded. This is a quick sanity check, not a full benchmark or safety guarantee.</li>
-        <li><strong><code>chat_only</code>:</strong> Plain chat responded, but structured tool decisions did not match Nautical's schema—enable <strong>Settings → Assistant → Chat only</strong> (<code>chat_only = true</code>).</li>
-        <li><strong><code>offline</code> / <code>incompatible</code>:</strong> No server answered on loopback or the endpoint did not advertise alias <code>nautical</code>.</li>
+        <li><code>candidate</code> means the four synthetic checks passed. Review every real operation separately.</li>
+        <li><code>chat_only</code> means plain chat worked but the structured choices were unsuitable. Enable <strong>Settings → Assistant → Chat only</strong>.</li>
+        <li>For <code>offline</code> or <code>incompatible</code>, check the running provider, endpoint and model alias.</li>
       </ul>
 
-      <h3>Removing a Bundled Profile or Forgetting a Custom Reference</h3>
-      <pre><code># Always stop local serving first
-nautical-model stop
-
-# Remove a bundled Light or Full profile using the same signed Complete ISO (prompts REMOVE)
-sudo nautical-media remove light --media /mnt/complete
-
-# Or unregister a custom imported alias without deleting files on disk
-nautical-model forget my-model</code></pre>
+      <h3>Remove a profile or forget a reference</h3>
+      <p>Stop serving with <code>nautical-model stop</code>. To delete only the unchanged bundled Light profile and its GGUF, use <code>sudo nautical-media remove light --media "/mnt/complete"</code> with the original Complete image. Verify the paths and typed confirmation. The shared runtime stays installed.</p>
+      <p>For an imported custom alias, <code>nautical-model forget my-model</code> drops its reference only. Keep the original file wherever you store your models.</p>
 
       <h2 id="recipe-undo-safely">Recipe 4: Undo Changes Safely</h2>
       <ol>
-        <li><strong>Before a major upgrade or config edit:</strong> Create a named root snapshot (requires Polkit auth) and preview an external backup of personal folders:
-          <pre><code>nautical-recovery snapshots create --name "before-change"
-nautical-recovery backup --source ~/Documents --source ~/Projects --dest /run/media/$USER/BACKUP
-nautical-recovery backup --source ~/Documents --source ~/Projects --dest /run/media/$USER/BACKUP --execute</code></pre>
-        </li>
-        <li><strong>Compare what changed:</strong> <code>nautical-recovery snapshots diff &lt;older&gt; &lt;newer&gt;</code>.</li>
-        <li><strong>Restore files and empty directories to a NEW path:</strong> <code>nautical-recovery restore</code> preserves both regular files and empty directories (including empty top-level folders), strips special mode bits, blocks symlinks, and never overwrites existing files:
-          <pre><code>nautical-recovery restore preview --backup /run/media/$USER/BACKUP/&lt;dir&gt; --select Projects/my-app --dest ~/Restored-New
-nautical-recovery restore apply   --backup /run/media/$USER/BACKUP/&lt;dir&gt; --select Projects/my-app --dest ~/Restored-New</code></pre>
-        </li>
-        <li><strong>If the system will not boot graphically:</strong> Pick <strong>Linux LTS</strong> or <strong>Nautical Linux LTS - Text recovery</strong> from the flat GRUB menu. For live-media read-only audits, run <code>nautical-recovery-check --root /mnt/nautical</code>; for a one-boot snapshot clone, follow <code>/usr/share/doc/nautical-rescue/README.md</code> on the live media.</li>
+        <li>Before a change, create a named root snapshot with <code>nautical-recovery snapshots create --name "before-change"</code>. This may prompt for administrator authorization.</li>
+        <li>Follow the <a href="recovery.html#external-backups">backup and practice restore</a>. Verify that personal files and empty directories can be restored to a separate new location. A root snapshot excludes home and boot files.</li>
+        <li>Use <code>nautical-recovery snapshots list</code> and compare two actual snapshot numbers with <code>nautical-recovery snapshots diff 10 11</code>.</li>
+        <li>If graphical login fails, try Linux LTS or <strong>Nautical Linux LTS - Text recovery</strong>. The <a href="recovery.html#one-boot-rescue">one-boot rescue guide</a> covers the isolated test VM.</li>
       </ol>
 
       <h2 id="recipe-hardware-check">Recipe 5: Check Hardware Readiness Manually</h2>
-      <p>Run <code>nautical-hardware-check</code> inside the session you want to inspect. It reads public system metadata only—no home directories, logs, package refresh, or privileged actions:</p>
+      <p>In the installed desktop, choose <strong>Tools → Check hardware</strong> or run the checker below as your regular user. Repeat under both Linux and Linux LTS. The standard query can inspect an already active NVIDIA GPU.</p>
       <pre><code># Human-readable readiness report
 nautical-hardware-check
 
@@ -168,14 +151,14 @@ nautical-hardware-check --json
 
 # Skip nvidia-smi and inspect driver metadata only
 nautical-hardware-check --no-gpu-query</code></pre>
-      <p>The tool checks firmware, video/DRM/NVIDIA, kernels, desktop/portals/PipeWire, sleep states, and bundled model file indicators (without loading any model). Manual acceptance items (such as multi-monitor VRR, lock/resume, and peak VRAM) remain marked <code>not_run</code> until you verify them; see <code>/usr/share/doc/nautical-hardware-check/README.md</code> for the checklist.</p>
+      <p>The checker reports detected firmware, drivers, kernel files, desktop services and bundled model indicators. It cannot test actual display behavior, successful resume or peak VRAM. Record those results separately using <code>/usr/share/doc/nautical-hardware-check/README.md</code>.</p>
 
       <h2 id="known-limitations">Known Limitations &amp; Practical Boundaries</h2>
       <ul>
-        <li><strong>QEMU / VM CPU inference path:</strong> Inside a QEMU/KVM virtual machine without discrete NVIDIA GPU passthrough, local inference uses CPU GGUF (<code>llama-server</code>) rather than CUDA vLLM and runs substantially slower than on a supported GPU.</li>
+        <li>In a VM without a supported NVIDIA device, choose an installed companion GGUF and CPU serving through <code>llama-server</code>. A successful CPU response cannot establish CUDA performance.</li>
         <li><strong>VM Openbox X11 session chooser:</strong> In low-GPU VMs without 3D acceleration, Hyprland Wayland may not render smoothly. At the SDDM login screen, press <kbd>F1</kbd> to choose <strong>Nautical Fallback (Openbox X11)</strong> (<kbd>F2</kbd> switches users).</li>
-        <li><strong>Bundled models vs. custom references:</strong> Bundled <code>light</code> and <code>full</code> profiles live under <code>/var/lib/nautical/models</code> and are added or removed by the installer or <code>nautical-media</code> against GPG-signed Complete ISO manifests. By contrast, <code>nautical-model import</code> records only a path reference in <code>~/.config/nautical/model.toml</code> without copying weights, and <code>nautical-model forget</code> removes only that reference.</li>
-        <li><strong>ISO signatures &amp; private data:</strong> Always verify the ISO detached signature and SHA-256 checksum before booting or using <code>nautical-media</code>. Never place passwords, tokens, or private keys into assistant prompts, notes, or custom model directories; basic redaction cannot catch every secret, and local SQLite memory is not independently encrypted outside LUKS2.</li>
+        <li>Bundled profiles live in <code>/var/lib/nautical/models</code>. Custom imports reference your own files. Keep originals and verified release media available.</li>
+        <li>Keep passwords, tokens and private keys out of prompts and notes. The local memory database has no separate encryption. Review the <a href="assistant.html#privacy-memory-voice">privacy controls</a>.</li>
       </ul>
 
       <nav class="pager" aria-label="Chapter navigation">

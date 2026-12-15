@@ -59,106 +59,60 @@
       <section class="hero">
         <p class="hero-kicker">Chapter 4 · Software &amp; Containers</p>
         <h1>Packages, Upgrades, AUR &amp; Docker</h1>
-        <p>Manage official Arch packages with <code>pacman</code>, keep your system healthy with full upgrades, inspect opt-in AUR recipes safely as a non-root user, and run containers responsibly.</p>
+        <p>Use signed release media for Nautical components. Use a full Arch upgrade for the rest of the system. Back up important files before either operation.</p>
       </section>
 
-      <h2 id="package-basics">Linux Package Basics with <code>pacman</code></h2>
-      <p>On Arch Linux and Nautical OS, software is installed as signed packages through <code>pacman</code>. Prefer official repositories over ad-hoc web downloads:</p>
-      <pre><code># Search official repositories
-pacman -Ss &lt;keyword&gt;
+      <h2 id="package-basics">Find installed software</h2>
+      <p>Arch tracks software in packages. These examples inspect Git without installing or removing anything. The repository search uses your last synchronized indexes, which may be old.</p>
+      <pre><code>pacman -Ss git
+pacman -Qi git
+pacman -Ql git
+pacman -Qo /usr/bin/git</code></pre>
+      <p>Use <code>pacman -Q</code> to list installed versions. A model's weights and GPU runtime have their own <a href="assistant.html#nautical-media">Complete media workflow</a>.</p>
 
-# Show detailed package info (remote or installed)
-pacman -Si &lt;package&gt;
-pacman -Qi &lt;package&gt;
+      <h2 id="offline-updates">Signed Nautical updates from an ISO</h2>
+      <p>Use a later verified Desktop or Complete image with the same installed component set and signing key. Mount it read-only as ISO9660. This updates existing Nautical packages only. It skips optional additions and refuses downgrades, changed trust or missing dependencies.</p>
+      <ol>
+        <li>In <strong>Nautical Assistant → Tools</strong>, choose <strong>Check for offline updates</strong>. The list shows mounted ISO paths. A listed path still needs verification.</li>
+        <li>Choose <strong>Preview</strong> beside the release. Check the signer against your trusted fingerprint. Review the versions, compressed package size, any cache refresh and the plan code. The app cannot install packages.</li>
+        <li>If the system is current, stop here. Otherwise, make a backup, close other package managers and leave the ISO mounted. Expand <strong>Review in a terminal</strong>.</li>
+      </ol>
+      <p>Replace <code>/mnt/release</code> with the mount root containing the <code>nautical</code> directory. Keep the quotes around paths that contain spaces. Compare the fresh preview with the one you reviewed.</p>
+      <pre><code>nautical-update status
+nautical-update preview --media "/mnt/release"</code></pre>
+      <p>Only when the plan matches, run the following in an interactive terminal.</p>
+      <pre><code>sudo nautical-update apply --media "/mnt/release"</code></pre>
+      <p>Type <code>UPDATE</code>, a space and the exact code shown. After staging and checks, pacman asks separately for package changes. Decline unexpected changes. Repeat the preview to confirm the result.</p>
+      <p>Keep the previous offline repository at the printed path until verified. A failed cache exchange may leave packages current and the cache older. Review <code>nautical-update status</code> and <code>pacman -Dk</code> before retrying. A verified cache-only refresh can finish that step. Older media may lack the required signed indexes. Never bypass a signature error or delete a pacman lock.</p>
 
-# List files owned by a package, or find which package owns a file
-pacman -Ql &lt;package&gt;
-pacman -Qo /usr/bin/git
-
-# Install or remove a package cleanly
-sudo pacman -S &lt;package&gt;
-sudo pacman -Rns &lt;package&gt;</code></pre>
-
-      <h2 id="upgrades">Upgrades via <code>pacman -Syu</code> &amp; Avoiding Partial Updates</h2>
-      <p>Arch Linux is a rolling release: shared libraries and binaries are built as a single coherent set. Always perform a <strong>full synchronized upgrade</strong>:</p>
+      <h2 id="upgrades">Full Arch upgrades with <code>pacman -Syu</code></h2>
+      <p>Arch packages move together. The offline updater leaves Arch mirrors and sync indexes alone. Once online, make an <a href="recovery.html#external-backups">independent backup</a> and review a complete synchronized upgrade.</p>
       <pre><code>sudo pacman -Syu</code></pre>
+      <p>To install Git while updating, use <code>sudo pacman -Syu git</code>. Avoid refreshing indexes and upgrading one package in isolation. Partial upgrades can break applications and shared libraries.</p>
+      <p>Verify the system clock and keyring if signature checks fail. Stop and investigate the cause. Reboot after kernel or driver updates and check both <code>linux</code> and <code>linux-lts</code>.</p>
 
-      <div class="callout danger">
-        <div class="callout-title">Never perform partial upgrades</div>
-        <p>Do <strong>not</strong> run <code>sudo pacman -Sy &lt;package&gt;</code> without <code>-u</code>. Refreshing the sync database (<code>-y</code>) and installing only one package can pull in a newer shared library than the rest of the system expects, breaking applications or <code>pacman</code> itself. To refresh and install a package together, always use <code>sudo pacman -Syu &lt;package&gt;</code>.</p>
-      </div>
-
-      <ul>
-        <li><strong>Before major upgrades:</strong> Create a named root snapshot first (<code>nautical-recovery snapshots create --name "before-upgrade"</code>) and keep external backups of personal files.</li>
-        <li><strong>Reboot after kernel or driver updates:</strong> Reboot whenever <code>linux</code>, <code>linux-lts</code>, <code>nvidia-open</code>, or <code>systemd</code> updates so running modules match disk.</li>
-        <li><strong>Keyring &amp; mirrors:</strong> <code>archlinux-keyring</code> and <code>reflector</code> are included. After long offline periods, update <code>archlinux-keyring</code> if signature errors appear.</li>
-      </ul>
-
-      <h2 id="aur">Opt-In AUR Review &amp; Non-Root <code>makepkg</code></h2>
-      <p>The Arch User Repository (AUR) contains community-submitted <code>PKGBUILD</code> scripts—not official Arch binaries. Because <code>makepkg</code> executes <code>PKGBUILD</code> as a shell script with your user privileges, AUR use is strictly <strong>opt-in</strong>.</p>
-
-      <h3>Step 1: Optional Read-Only Preview with <code>nautical-workbench</code></h3>
-      <p><code>nautical-workbench aur review</code> is disabled by default, runs only as a non-root user in a local TTY, fetches only the plain <code>PKGBUILD</code> over HTTPS with strict size/timeout caps, neutralizes control characters, and <strong>never executes or installs</strong> anything:</p>
-      <pre><code># Opt in (writes ~/.config/nautical-workbench/aur-opt-in)
-nautical-workbench aur opt-in
-
-# Read-only inspection of a single package's PKGBUILD
-nautical-workbench aur review &lt;package-name&gt;
-
-# Opt back out at any time
+      <h2 id="aur">Review an optional AUR recipe</h2>
+      <p>The Arch User Repository contains community build instructions. A <code>PKGBUILD</code> is executable shell code. Prefer official packages when available. Workbench's optional online viewer fetches one recipe without building or installing it.</p>
+      <p>From a local terminal as your normal user, replace <code>package-name</code> with the exact name. Opt out again when finished.</p>
+      <pre><code>nautical-workbench aur opt-in
+nautical-workbench aur review package-name
 nautical-workbench aur opt-out</code></pre>
+      <p>Review the exact source, checksums, dependencies, patches and install scripts separately. If anything is unfamiliar, stop. Only run <code>makepkg</code> as an ordinary user in a clean build environment after reviewing all inputs.</p>
 
-      <h3>Step 2: Clone, Audit, and Build Manually as Non-Root</h3>
-      <pre><code># 1. Clone into a clean folder in your home directory (never as root)
-mkdir -p ~/Builds &amp;&amp; cd ~/Builds
-git clone https://aur.archlinux.org/&lt;package-name&gt;.git
-cd &lt;package-name&gt;
+      <h2 id="containers-docker">Start rootless Docker for your session</h2>
+      <p>The standard desktop includes Docker and Compose. Start with the user service. Run each command separately. If the preflight reports missing requirements, resolve those before starting.</p>
+      <pre><code>nautical-workbench docker status
+nautical-workbench docker preflight
+nautical-workbench docker start
+nautical-workbench docker verify</code></pre>
+      <p>These controls use your user service and socket. They leave the system daemon, Docker contexts and group membership unchanged. For a direct Docker command, choose the user socket explicitly.</p>
+      <pre><code>docker --host "unix://$XDG_RUNTIME_DIR/docker.sock" ps</code></pre>
+      <p>When your workloads are finished, run <code>nautical-workbench docker stop</code>. Stopping the service can interrupt running containers. Membership in the system <code>docker</code> group grants root-equivalent control. Keep the Docker socket out of application containers.</p>
+      <p>See the <a href="development.html#tutorial-compose">Compose starter</a> for a local project. An optional Podman installation can also use <code>podman compose</code> with a compatible provider.</p>
 
-# 2. Inspect git history, PKGBUILD, .SRCINFO, and any .install files
-git log -p -n 5
-less PKGBUILD
-
-# 3. Build as non-root, inspect the built archive, then install explicitly
-makepkg -s
-tar -tf *.pkg.tar.*
-sudo pacman -U &lt;reviewed-package&gt;.pkg.tar.zst</code></pre>
-
-      <h2 id="containers-docker">Container Basics &amp; Docker Safety</h2>
-      <p>Nautical preinstalls <code>docker</code>, <code>docker-compose</code>, and <code>docker-buildx</code>. See <a href="development.html#tutorial-compose">Chapter 3</a> for a starter Compose tutorial using <code>nautical-workbench</code>.</p>
-
-      <h3>Docker Service Is Off by Default</h3>
-      <pre><code># Check current state
-systemctl status docker
-
-# Start Docker for this session only (stops on reboot)
-sudo systemctl start docker
-
-# Or enable at boot (opt-in)
-sudo systemctl enable --now docker
-
-# Stop Docker when finished
-sudo systemctl stop docker</code></pre>
-
-      <div class="callout danger">
-        <div class="callout-title">Docker &amp; Root Privileges Security Notice</div>
-        <p>The Docker daemon (<code>dockerd</code>) runs as <code>root</code>. <strong>Adding your user to the <code>docker</code> group grants root-equivalent privileges on the host</strong> (anyone who can access the Docker socket can bind-mount <code>/</code> and edit host files).</p>
-        <ul>
-          <li>Prefer running explicit <code>sudo docker ...</code> commands rather than permanently joining the <code>docker</code> group.</li>
-          <li>Bind local container ports to loopback only (<code>127.0.0.1:8080:8080</code>) and never mount <code>/var/run/docker.sock</code> into application containers.</li>
-          <li>Want rootless, daemonless containers? Install <code>podman</code> and <code>podman-compose</code> from official Arch repos and run <code>podman compose -f compose.yaml up --build</code>.</li>
-        </ul>
-      </div>
-
-      <h2 id="firewall">Firewall Basics (Server &amp; Workstation)</h2>
-      <p>Both <code>nftables</code> and <code>ufw</code> are preinstalled. For a clear default-deny host firewall:</p>
-      <pre><code># Inspect status
-sudo ufw status verbose
-
-# Deny unsolicited inbound connections while allowing outbound traffic
-sudo ufw default deny incoming
-sudo ufw default allow outgoing
-# sudo ufw allow ssh   # uncomment only if you intentionally run sshd
-sudo ufw enable</code></pre>
+      <h2 id="firewall">Check network exposure</h2>
+      <p>Keep development services on <code>127.0.0.1</code>. Review the published ports in each Compose file. A mapping such as <code>127.0.0.1:8080:8080</code> limits that listener to local IPv4.</p>
+      <p>Use <code>nautical-host --text</code> to inspect service state. The presence of <code>ufw</code> or <code>nftables</code> alone cannot establish which traffic is allowed. Review current rules before exposing a service. Changing firewall defaults from a remote session can lock you out.</p>
 
       <nav class="pager" aria-label="Chapter navigation">
         <a href="development.html"><small>← Previous</small>Host, Services &amp; Local Development</a>

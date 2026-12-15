@@ -64,38 +64,39 @@
       <section class="hero">
         <p class="hero-kicker">Nautical OS · Arch Linux · Offline Edition</p>
         <h1>Nautical OS User Handbook</h1>
-        <p>Concise offline documentation for Nautical OS. Press <kbd>/</kbd> to search, <kbd>t</kbd> for Light/Twilight, <kbd>p</kbd> to print, or in the native reader use <kbd>Alt</kbd>+<kbd>←</kbd>/<kbd>→</kbd>, <kbd>Ctrl</kbd>+<kbd>+</kbd>/<kbd>-</kbd>/<kbd>0</kbd>, and <kbd>Ctrl</kbd>+<kbd>W</kbd>. Run <code>nautical-handbook --browser</code> to open in your web browser.</p>
+        <p>Use this handbook offline. Press <kbd>/</kbd> to search, <kbd>T</kbd> to switch the reader theme or <kbd>P</kbd> to print. Run <code>nautical-handbook --browser</code> to open these pages in your browser.</p>
       </section>
 
-      <h2 id="first-hour">Your First Hour: Hands-On Walkthrough</h2>
-      <p>Follow these steps after signing in to learn the desktop, inspect system state read-only, and choose your preferred AI workflow.</p>
+      <h2 id="first-hour">Your first hour</h2>
+      <p>Start with one system check. You can use the desktop, recovery tools and local documentation before choosing a model.</p>
 
       <h3>1. Launcher, Terminal &amp; Settings</h3>
       <ul>
-        <li>Press <kbd>SUPER</kbd>+<kbd>Space</kbd> (or <kbd>SUPER</kbd>+<kbd>D</kbd>) to launch apps with Fuzzel.</li>
+        <li>Press <kbd>Super</kbd> + <kbd>Space</kbd> to launch apps. Hyprland uses Fuzzel and Openbox uses Rofi.</li>
         <li>Press <kbd>SUPER</kbd>+<kbd>Return</kbd> or <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>T</kbd> to open Terminal (Kitty).</li>
         <li>Press <kbd>SUPER</kbd>+<kbd>,</kbd> for <strong>Nautical Control Center</strong> (<code>nautical-settings</code>), <kbd>SUPER</kbd>+<kbd>T</kbd> to toggle Light/Twilight, and <kbd>SUPER</kbd>+<kbd>/</kbd> for shortcuts.</li>
         <li>Open <code>nautical-ui --welcome</code> for the setup guide, or <code>nautical-ui --tools</code> to launch Host, Settings, Handbook, and Recovery from one window.</li>
       </ul>
 
       <h3>2. Read-Only Diagnostics &amp; Host Overview</h3>
-      <p>Inspect CPU, memory, failed units, Btrfs/Snapper readiness, and maintenance state without modifying anything:</p>
+      <p>Check available memory, failed services, storage and maintenance readiness. Run these as your regular user.</p>
       <pre><code>nautical-host --text              # Or launch Nautical Host from the app menu
 nautical diagnose --quick
 nautical-recovery status
 nautical-recovery maintenance</code></pre>
 
-      <h3>3. Pick Your Model Path (No Model, Light/Full, or Custom GGUF)</h3>
-      <p>No model server starts automatically at login. Pick whichever path fits your hardware:</p>
+      <h3>3. Choose No model, Light, Full or a custom GGUF</h3>
+      <p>No server starts at login. Open <strong>Models</strong> in Nautical Assistant to see what's installed.</p>
       <ul>
-        <li><strong>No Model (default):</strong> Stay in No-AI mode (<code>nautical-model status</code> reports <code>stopped (no-ai)</code>). Diagnostics, local manual search, memory notes, and measured system queries work with zero RAM/VRAM overhead.</li>
-        <li><strong>Bundled Light or Full:</strong> Check installed profiles, preview the launch command, then start or stop explicitly:
+        <li><strong>No model.</strong> Use diagnostics, manual search, notes and measured questions without loading weights. <code>nautical-model status</code> normally shows <code>stopped (no-ai)</code>.</li>
+        <li><strong>Tuned Light 3B or Full 7B.</strong> Complete media provides both choices. The total VRAM targets are 8 GB for Light and 12 GB for Full, including the desktop. Both offer NVIDIA vLLM with bitsandbytes (BNB) 4-bit NF4 weights and a <a href="assistant.html#profiles-headroom">CPU GGUF alternative</a>. Try these commands individually for an installed Light profile, or substitute <code>full</code>.
           <pre><code>nautical-model list
 nautical-model start light --dry-run
-nautical-model start light        # Or: nautical-model start full
-nautical-model stop               # Also auto-unloads after 30 min idle</code></pre>
+nautical-model start light
+nautical-model status
+nautical-model stop</code></pre>
         </li>
-        <li><strong>Custom Local GGUF (CPU):</strong> Import any trusted local <code>.gguf</code> file without copying weights and run it on CPU with <code>llama-server</code>:
+        <li><strong>Custom GGUF.</strong> Replace the example path with a compatible file you trust. Import keeps the original file in place.
           <pre><code>nautical-model import /path/to/model.gguf --name my-model --set-default
 nautical-model start custom --cpu
 nautical-model stop</code></pre>
@@ -103,14 +104,14 @@ nautical-model stop</code></pre>
       </ul>
 
       <h3>4. Offline Docs, Memory &amp; Prompt Setup</h3>
-      <p>Index installed man pages (the indexed tool is never executed), save a short preference, and initialize your prompt files:</p>
+      <p>Start by indexing a local manual. Read <a href="assistant.html#first-steps-assistant">the four assistant layers</a> and <a href="assistant.html#prompts-preferences">edit your master prompt</a> when ready.</p>
       <pre><code>nautical docs index tar
 nautical docs search --tool tar -- extract
-nautical memory add --global -- "Prefer concise answers."
 nautical prompt init</code></pre>
+      <p>To remember a project, <a href="assistant.html#project-memory">review the folder inventory</a> before saving it. Keep secrets out of notes.</p>
 
       <h2 id="offline-optin-defaults">Offline &amp; Opt-In Defaults</h2>
-      <p>Features that store personal history, open sockets, or access the network stay off until you explicitly enable them:</p>
+      <p>These features start off. Check your connection separately. NetworkManager can connect an Ethernet cable automatically.</p>
       <div class="table-wrap">
         <table>
           <thead>
@@ -127,6 +128,11 @@ nautical prompt init</code></pre>
               <td><code>nautical-model start &lt;light|full|custom&gt;</code> or <code>nautical-ui --models</code></td>
             </tr>
             <tr>
+              <td>Automatic theme schedule</td>
+              <td>Disabled (stays Light)</td>
+              <td><code>nautical-settings --page appearance</code> (local 24-hour clock)</td>
+            </tr>
+            <tr>
               <td>Clipboard history</td>
               <td>Disabled</td>
               <td><code>nautical-settings --page privacy</code> (session-only or persistent)</td>
@@ -137,9 +143,9 @@ nautical prompt init</code></pre>
               <td><code>nautical-ui --settings</code> → Privacy</td>
             </tr>
             <tr>
-              <td>Docker daemon</td>
+              <td>Rootless user Docker / system Docker</td>
               <td>Stopped &amp; disabled</td>
-              <td><code>sudo systemctl start docker</code> (or <code>enable --now</code>)</td>
+              <td>Start with <code>nautical-workbench docker preflight</code>. See <a href="packages-containers.html#containers-docker">rootless Docker</a>.</td>
             </tr>
             <tr>
               <td>AUR PKGBUILD review</td>
@@ -168,7 +174,7 @@ nautical prompt init</code></pre>
         </a>
         <a class="card" href="desktop.html">
           <h3>2. Desktop, Control Center &amp; Openbox</h3>
-          <p>Hyprland Lua, <code>nautical-settings</code>, opt-in clipboard privacy, Waybar, and Openbox X11 fallback.</p>
+          <p>Hyprland Lua, <code>nautical-settings</code>, automatic theme schedule, blur strength, clipboard privacy, and Openbox X11.</p>
         </a>
         <a class="card" href="development.html">
           <h3>3. Host, Services &amp; Local Dev</h3>
@@ -176,7 +182,7 @@ nautical prompt init</code></pre>
         </a>
         <a class="card" href="packages-containers.html">
           <h3>4. Packages, AUR &amp; Docker</h3>
-          <p><code>pacman -Syu</code>, avoiding partial updates, opt-in AUR review + non-root <code>makepkg</code>, and Docker safety.</p>
+          <p>Preview <strong>signed Nautical updates</strong>, keep Arch current with <code>pacman -Syu</code> and try rootless Docker.</p>
         </a>
         <a class="card" href="recovery.html">
           <h3>5. Snapshots, Maintenance &amp; Recovery</h3>

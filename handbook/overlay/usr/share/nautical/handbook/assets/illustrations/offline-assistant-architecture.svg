@@ -24,7 +24,7 @@
   <text x="308" y="100" font-family="Inter, sans-serif" font-size="13" font-weight="700" fill="#38BDF8">2. Policy &amp; Private Store</text>
   <rect x="308" y="114" width="204" height="62" rx="7" fill="#162C4E"/>
   <text x="318" y="134" font-family="Inter, sans-serif" font-size="11.5" font-weight="600" fill="#E6F1FC">Private SQLite (0600)</text>
-  <text x="318" y="152" font-family="Inter, sans-serif" font-size="10.5" fill="#94AFCB">Secrets redacted automatically</text>
+  <text x="318" y="152" font-family="Inter, sans-serif" font-size="10.5" fill="#94AFCB">Keep secrets out of notes</text>
   <text x="318" y="167" font-family="Inter, sans-serif" font-size="10.5" fill="#94AFCB">Local FTS5 docs (man/local)</text>
   <rect x="308" y="186" width="204" height="68" rx="7" fill="#1D3A66"/>
   <text x="318" y="206" font-family="Inter, sans-serif" font-size="11.5" font-weight="600" fill="#FBBF24">Confirmation Guard</text>
@@ -47,5 +47,5 @@
   <text x="606" y="226" font-family="Inter, sans-serif" font-size="10.5" fill="#94AFCB">• vLLM or llama-server</text>
   <text x="606" y="243" font-family="Inter, sans-serif" font-size="10.5" fill="#2DD4BF">• Auto idle unload (30m)</text>
 
-  <text x="410" y="298" text-anchor="middle" font-family="Inter, sans-serif" font-size="11" fill="#94AFCB">No remote API calls · Checksum-verified weights under /var/lib/nautical/models</text>
+  <text x="410" y="298" text-anchor="middle" font-family="Inter, sans-serif" font-size="11" fill="#94AFCB">Local inference · Bundled weights live under /var/lib/nautical/models</text>
 </svg>

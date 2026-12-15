@@ -63,10 +63,10 @@
       </section>
 
       <h2 id="sessions">SDDM Login, Hyprland &amp; Openbox X11</h2>
-      <p>At the SDDM login screen, press <kbd>F1</kbd> to switch sessions or <kbd>F2</kbd> to switch users. Your system locale (<code>/etc/locale.conf</code>) and installer keyboard layout (<code>/etc/nautical/keyboard.lua</code>) are inherited by both sessions:</p>
+      <p>SDDM is the login screen. Press <kbd>F1</kbd> to switch sessions or <kbd>F2</kbd> to change users. Hyprland is the usual hardware choice. A VM with basic graphics may start with Openbox selected. Both use the keyboard layout chosen during installation.</p>
       <ul>
         <li><strong>Hyprland (Wayland, default):</strong> Native Lua configuration (<code>hyprland.lua</code>) with workspaces <kbd>SUPER</kbd>+<kbd>1..9</kbd>, Fuzzel launcher (<kbd>SUPER</kbd>+<kbd>Space</kbd>), Waybar, SwayNC notifications, and Hyprlock (<kbd>SUPER</kbd>+<kbd>L</kbd>).</li>
-        <li><strong>Nautical Fallback (Openbox X11):</strong> Selectable via <kbd>F1</kbd> at SDDM. Built for low-GPU virtual machines or Wayland/GPU troubleshooting. Includes <code>xcompmgr -n</code> compositing, <code>feh</code> wallpaper, <code>dunst</code> notifications, <code>hyprpolkitagent</code>, and a <code>tint2</code> top bar (Apps, Settings, Thunar, Terminal, Network, Shortcuts, workspaces 1–4, tray, battery, clock, Session button).</li>
+        <li><strong>Nautical Fallback (Openbox X11):</strong> Selectable via <kbd>F1</kbd> at SDDM. Built for low-GPU virtual machines or Wayland/GPU troubleshooting. Includes <code>xcompmgr -n</code> compositing, <code>feh</code> wallpaper, <code>dunst</code> notifications, <code>polkit-gnome</code> authentication agent, and a <code>tint2</code> top bar (Apps, Settings, Thunar, Terminal, Network, Shortcuts, workspaces 1–4, tray, battery, clock, Session button).</li>
       </ul>
       <p>Openbox mirrors core Hyprland hotkeys: <kbd>SUPER</kbd>+<kbd>,</kbd> (Settings), <kbd>SUPER</kbd>+<kbd>L</kbd> (Lock via <code>i3lock</code>), <kbd>SUPER</kbd>+<kbd>V</kbd> (Clipboard), <kbd>SUPER</kbd>+<kbd>Return</kbd> / <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>T</kbd> (Terminal), <kbd>SUPER</kbd>+<kbd>Space</kbd> (Rofi), <kbd>SUPER</kbd>+<kbd>E</kbd> (Thunar), <kbd>SUPER</kbd>+<kbd>/</kbd> (Shortcuts), and <kbd>SUPER</kbd>+<kbd>Esc</kbd> (Power Menu).</p>
 
@@ -76,23 +76,32 @@
       </figure>
 
       <h2 id="control-center">Nautical Control Center (<code>nautical-settings</code>)</h2>
-      <p>Press <kbd>SUPER</kbd>+<kbd>,</kbd> (or run <code>nautical-settings</code>) to open the offline GTK4 Control Center (zero root privileges required):</p>
+      <p>Press <kbd>Super</kbd> + <kbd>,</kbd> to open Control Center. You can also run <code>nautical-settings</code> as your regular user.</p>
       <ul>
-        <li><strong>Appearance &amp; Motion:</strong> Switch Light/Twilight and toggle <strong>Animations</strong>, <strong>Transparency &amp; Frosted Glass</strong>, and <strong>Reduced Motion</strong>. Saved in <code>~/.config/nautical/desktop-settings.toml</code> and applied live without overwriting unrelated user settings.</li>
-        <li><strong>Clipboard &amp; Privacy (<code>nautical-settings --page privacy</code>):</strong> Clipboard history recording is <strong>disabled by default</strong> so passwords and sensitive text are never captured automatically. When opted in, choose <strong>Session-only</strong> (default: <code>$XDG_RUNTIME_DIR/nautical/cliphist/db</code>, mode <code>0700</code>, cleared on logout/reboot) or <strong>Persistent</strong> (<code>$XDG_STATE_HOME/nautical/cliphist/db</code>, mode <code>0700</code>), optionally toggle image recording, or clear history in one click. Existing <code>~/.cache/cliphist/db</code> files are never modified; recording is managed by <code>nautical-clipboard-service</code> via exact tracked PIDs.</li>
-        <li><strong>Displays, Audio &amp; Connectivity:</strong> Launches available installed utilities—Displays (<code>nwg-displays</code> / <code>wdisplays</code> / <code>arandr</code>), Audio (<code>pavucontrol</code>), Network (<code>nm-connection-editor</code>), Bluetooth (<code>blueman-manager</code>), and Printers (<code>system-config-printer</code>).</li>
-        <li><strong>Nautical Services &amp; Support:</strong> Quick launchers for Assistant Settings (<code>nautical-ui --settings</code>, <kbd>SUPER</kbd>+<kbd>Shift</kbd>+<kbd>,</kbd>), Companion Tools (<code>nautical-ui --tools</code>), System Recovery (<code>nautical-recovery</code>), Nautical Handbook (<code>nautical-handbook</code>), Diagnostics, and the built-in Hotkeys Cheatsheet.</li>
+        <li><strong>Appearance.</strong> <a href="#themes">Schedule Light and Twilight</a>, adjust blur or reduce motion. Disabling transparency preserves your blur preference.</li>
+        <li><strong>Clipboard and privacy.</strong> Open <code>nautical-settings --page privacy</code>. Recording starts off. In Hyprland, choose session-only or persistent storage if needed. Review saved items before enabling image capture. Copied passwords can persist. In Openbox the shortcut opens privacy settings.</li>
+        <li><strong>Devices (<code>nautical-settings --page devices</code>):</strong> Launches available installed utilities—Displays (<code>nwg-displays</code> / <code>wdisplays</code> / <code>arandr</code>), Audio (<code>pavucontrol</code>), Network (<code>nmtui</code> in a terminal or <code>nm-connection-editor</code>), Bluetooth (<code>blueman-manager</code>), and Printers (<code>system-config-printer</code>).</li>
+        <li><strong>System tools (<code>nautical-settings --page nautical</code>):</strong> Quick launchers for Diagnostics, Host overview, Assistant Settings (<code>nautical-ui --settings</code>, <kbd>SUPER</kbd>+<kbd>Shift</kbd>+<kbd>,</kbd>), Local models, Recovery (<code>nautical-recovery</code>), and Nautical Handbook (<code>nautical-handbook</code>). Press <kbd>Ctrl</kbd>+<kbd>F</kbd> anywhere in Settings to search shortcuts.</li>
       </ul>
 
-      <h2 id="themes">Light &amp; Twilight Themes</h2>
-      <p>Switch themes live with <kbd>SUPER</kbd>+<kbd>T</kbd>, Control Center, the Waybar theme button, or CLI:</p>
+      <h2 id="themes">Light, Twilight, scheduling and blur</h2>
+      <p>Press <kbd>Super</kbd> + <kbd>T</kbd> for an immediate switch. In the terminal, choose one of these commands.</p>
       <pre><code>nautical-theme light
 nautical-theme twilight
 nautical-theme toggle
 nautical-theme status</code></pre>
-      <p>User edits in <code>~/.config/hypr/</code>, <code>~/.config/waybar/</code>, <code>~/.config/kitty/</code>, and <code>~/.config/fuzzel/</code> are preserved—generated palettes live under <code>~/.config/nautical/generated/</code>, and custom token overrides belong in <code>~/.config/nautical/overrides.toml</code> or <code>overrides-&lt;theme&gt;.toml</code>.</p>
+      <h3>Schedule a change</h3>
+      <ol>
+        <li>Open <strong>Control Center → Appearance</strong> or run <code>nautical-settings --page appearance</code>. Light is the starting theme. Automatic switching starts off.</li>
+        <li>Enable the schedule and choose two different local times. Defaults are <strong>07:00</strong> for Light and <strong>19:00</strong> for Twilight. Overnight schedules work too. The session uses the local clock without network or location access.</li>
+        <li>Apply your times. The current scheduled theme takes effect immediately. A manual choice lasts until the next scheduled switch. Changing the schedule clears the override.</li>
+        <li>After waking, allow a moment for the schedule to catch up. Turning it off stops the session helper and keeps your current theme.</li>
+      </ol>
+      <h3>Adjust blur</h3>
+      <p>In Appearance choose <strong>Off</strong>, <strong>Subtle</strong>, <strong>Balanced</strong> (default) or <strong>Frosted</strong>. Try Subtle or Off if movement feels slow. Transparency and reduced motion have separate controls. Openbox remembers the choice for Hyprland, but its compositor cannot display blur.</p>
+      <p>Personal appearance and schedule settings normally live in <code>~/.config/nautical/desktop-settings.toml</code>. For advanced theme changes, use <code>~/.config/nautical/overrides.toml</code> and keep a copy of any hand-edited files.</p>
 
-      <h2 id="waybar">Waybar Top Bar</h2>
+      <h2 id="waybar">Waybar and idle behavior</h2>
       <div class="table-wrap">
         <table>
           <thead>
@@ -111,29 +120,30 @@ nautical-theme status</code></pre>
             <tr>
               <td>Left</td>
               <td>Workspaces &amp; Window</td>
-              <td>Click workspaces 1–9 or press <kbd>SUPER</kbd>+<kbd>1..9</kbd>; <kbd>SUPER</kbd>+<kbd>Tab</kbd> cycles workspaces.</td>
+              <td>Click a workspace or press <kbd>Super</kbd> + a number from 1 to 9. <kbd>Super</kbd> + <kbd>Tab</kbd> cycles workspaces.</td>
             </tr>
             <tr>
               <td>Center</td>
               <td>Clock</td>
-              <td>Click to toggle date/time format; hover for month calendar.</td>
+              <td>Click to change the date and time format. Hover to see the calendar.</td>
             </tr>
             <tr>
               <td>Right</td>
               <td>Idle, Clipboard, Audio, Network</td>
-              <td>Toggle idle lock; open <code>nautical-clipboard</code> (<kbd>SUPER</kbd>+<kbd>V</kbd>); click/scroll WirePlumber audio (right-click for <code>pavucontrol</code>); click Network for <code>nm-connection-editor</code>.</td>
+              <td>Inhibit idle actions temporarily, open the clipboard, adjust sound or edit network connections. Right-click the audio control for <code>pavucontrol</code>.</td>
             </tr>
             <tr>
               <td>Right</td>
               <td>Theme, Quick Panel, Bell, Power</td>
-              <td>Toggle Light/Twilight (<kbd>SUPER</kbd>+<kbd>T</kbd>); launch Nautical float/voice/settings; open SwayNC (<kbd>SUPER</kbd>+<kbd>N</kbd>, right-click DND); open <code>nautical-power-menu</code> (<kbd>SUPER</kbd>+<kbd>Esc</kbd>).</td>
+              <td>Switch themes, launch assistant controls, open notifications with <kbd>Super</kbd> + <kbd>N</kbd> or reach the power menu with <kbd>Super</kbd> + <kbd>Esc</kbd>.</td>
             </tr>
           </tbody>
         </table>
       </div>
 
-      <h2 id="terminal">Terminal &amp; Included CLI Tools</h2>
-      <p>Press <kbd>SUPER</kbd>+<kbd>Return</kbd> or <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>T</kbd> to open <strong>Kitty</strong>. In X11 or low-GPU VMs, <code>nautical-fallback-terminal</code> automatically falls back to software-rendered Kitty or <code>xterm</code>.</p>
+      <p>Hyprland normally asks for a lock after five idle minutes and turns off displays thirty seconds later. The default idle policy leaves the computer awake for builds and hosting. Save work before manual suspend. Check that waking requires authentication on your own machine.</p>
+      <h2 id="terminal">Terminal and included tools</h2>
+      <p>Press <kbd>Super</kbd> + <kbd>Enter</kbd> or <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>T</kbd> to open a terminal. If Kitty cannot display a window under X11, try <code>nautical-fallback-terminal</code>. It can use software rendering or fall back to <code>xterm</code>.</p>
       <p>Preinstalled CLI utilities include <code>rg</code> (ripgrep), <code>fd</code>, <code>fzf</code>, <code>bat</code>, <code>eza</code>, <code>zoxide</code>, <code>jq</code>, <code>btop</code>, <code>htop</code>, and <code>fastfetch</code>.</p>
 
       <nav class="pager" aria-label="Chapter navigation">
