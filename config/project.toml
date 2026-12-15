@@ -1,0 +1,20 @@
+[project]
+name = "Nautical"
+id = "nautical"
+version = "0.1.0"
+architecture = "x86_64"
+
+[desktop]
+compositor = "hyprland"
+terminal = "kitty"
+launcher = "fuzzel"
+
+[installation]
+bootloader = "grub"
+filesystem = "btrfs"
+installer = "calamares"
+
+[models]
+profiles = ["light", "full"]
+provider = "vllm"
+port = 8787
