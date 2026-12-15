@@ -71,7 +71,15 @@ Use `--temporary` for a throwaway session after installation. All guest disk and
 6. Choose your own login name, avoiding `root` and `live`. Use a strong password of at least 10 characters. This account password is for login and sudo. The installed system disables root login and automatic login.
 7. Review the disk summary, then confirm. Verification of the selected files can take time. Leave the ISO attached until setup finishes. Power off and start the installed virtual disk without the ISO using the boot command above.
 
+### If setup cannot proceed
+
+The installer requires an empty target. An existing Nautical installation also counts as occupied. For a new trial, create another guest in a fresh directory. Leave the existing disk intact.
+
+![The installer declines to start with two occupied virtual disks](images/occupied.png)
+
 **If setup stops after confirmation**, the selected disk may already be partially written. Check it before retrying. For another VM trial, keep the existing directory for inspection and choose a new one. Never clear signatures on an unfamiliar disk to make it appear.
+
+### Boot the installed drive
 
 ![Installed Nautical GRUB menu with current and LTS kernels and text recovery](images/grub.png)
 

@@ -1,8 +1,16 @@
-# Nautical 0.1.0 · Private preview 10
+# Nautical 0.1.0 · Private preview 12
 
-Built 15 December 2026 for x86-64 UEFI. The [image source](https://github.com/hishmish-md/Nautical/tree/v0.1.0-preview.10) is commit `f2bd77bf1603e7ff382471b7f832c1493a9c3147`. The later companion pages, references and builder checks on the main branch can evolve independently of the two signed images.
+Built 15 December 2026 for x86-64 UEFI. The [image source](https://github.com/hishmish-md/Nautical/tree/v0.1.0-preview.12) is commit `ddfffa519b46b8845d0dd9dfb2c41fce039011b3`. The later companion pages, references and builder checks on the main branch can evolve independently of the two signed images.
 
 **Use a disposable VM first.** The installer erases its entire target. Use a blank dedicated virtual disk. Secure Boot must be off. Physical NVIDIA display support and Windows coexistence still need a hardware trial. Preserve the existing operating systems and their EFI partitions. See [VM instructions](try.md) and [hardware limits](hardware.md).
+
+## Changes in this build
+
+- Search 87 Linux topics under **Documentation → Quick reference**. Filter by phrase, subject or command. The installed manual search stays independent. Try “timer”, “Cargo.lock”, “snapshot backup” or “hard link”.
+- The assistant now checks whether a previous turn or manual passage fits the subject of a new educational question. Direct reference answers distinguish timers from services, lockfiles from manifests, and independent backups from local snapshots. Use the manual when a version matters.
+- The installer explains that any error after confirmation may leave a partial installation. Its live welcome screen uses fixed error messages and keeps raw installer output private. Review the target before retrying.
+- Raw training metadata can supply a base model without an explicit tuning declaration. The runtime reports an unknown origin in that case. Check the receipt separately.
+- Open **Start Here.html** on the prepared PC. The [owner manual](manual/README.md) covers 20 chapters. The separate [quick reference](reference/README.md) provides the same catalog as the CLI. These pages work offline.
 
 ## Choose what to run
 
@@ -20,16 +28,16 @@ The four prepared launchers share one builder and allow one session at a time. C
 
 | Edition | Bytes | Offline choices |
 |---|---:|---|
-| Desktop | 5,547,859,968 | No model. Includes local administration and the assistant interface. |
-| Complete | 26,585,825,280 | No model, Light or Full. Only the chosen profile is copied. |
+| Desktop | 5,547,960,320 | No model. Includes local administration and the assistant interface. |
+| Complete | 26,585,925,632 | No model, Light or Full. Only the chosen profile is copied. |
 
-Both images use the standard profile with 862 packages, including 12 Nautical packages. Use a target of at least 35 GiB for No model and 80 GiB for a bundled model. Custom models can be registered later. The **desktop-core** and **no-assistant** source profiles are separate build options.
+Both images use the standard profile with 862 packages, including 12 Nautical packages. The installed database lists 8,338,007,806 bytes of package contents and no unresolved dependencies. Use a target of at least 35 GiB for No model and 80 GiB for a bundled model. Custom models can be registered later. The **desktop-core** and **no-assistant** source profiles are separate build options.
 
-For smaller builds use [the corrected builder](https://github.com/hishmish-md/Nautical/tree/9c0325d98ad7ca2ddfa275d26e1f39edf0bd7c04) or later. This follow-up fixes empty compile lists and isolates the cache for locally signed target packages. It also checks the GPU runtime dependency lock. A separate desktop-core build passed image verification at 4,413,693,952 bytes, with 762 installed packages and six Nautical components. It used a different development signer. The owner folder includes its profile and manifest as an example.
+The builder supports profiles with no Rust compilation targets, keeps locally signed package caches separate, and checks the GPU runtime lock before reuse. A separate desktop-core build passed image verification at 4,413,693,952 bytes, with 762 installed packages and six Nautical components. It used a different development signer. The owner folder includes its profile and manifest as an example.
 
 ```text
-c26478c2462849bef02c45aac7d1da635d3394140430cedc5465ffc284fc5cd9  nautical-0.1.0-desktop-x86_64.iso
-70e81b62cfc347e281efc6ac2c640c8c1ec6d7fc0e536274a33c54387eb68a67  nautical-0.1.0-complete-x86_64.iso
+f90db5e44b2273e285309d253e18f1eba11b002b0fa731051c2a4dcadd689ac4  nautical-0.1.0-desktop-x86_64.iso
+09dbb6cd17ae67e73aaccb08bfae5132046ddbe392a76f2dbc45c9b5324a6bec  nautical-0.1.0-complete-x86_64.iso
 ```
 
 The local development signer has fingerprint `6B8C60CC7160056619ED750CE2E11BBAD7624097`. Validate it against a trusted record of the original build. Verify the media using a trusted checkout of [the verifier](../tools/verify_media.py). The prepared folder also carries [a signed inventory](../tools/owner/README.md) that deliberately excludes the local login file. Never publish the folder, training records or export pairs.
@@ -43,6 +51,10 @@ Use the **Nautical Handbook** for offline setup and recovery. **Nautical Host** 
 | Manual-backed answers | Reviewed projects |
 |---|---|
 | ![A shell pipeline explained from the offline quick reference](images/quick-reference.png) | ![Local overview of two saved project inventories](images/projects.png) |
+
+| Quick reference filter | Chat answer without a model |
+|---|---|
+| ![The Cargo.lock topic found in Documentation](images/topic-search.png) | ![A sourced comparison of systemd timers and services](images/timers.png) |
 
 ## Local inference results
 
@@ -68,15 +80,18 @@ Joint agreement checks the decision, operation and arguments given correct prior
 
 ## Verification scope
 
-- Both preview 10 ISOs passed the builder's signature, checksum, UEFI structure, package database, profile and selected-payload checks. The pinned runtime requirements match the staged environment.
-- A fresh Complete install with Light reached Hyprland without network or installer media. Only Light and its CPU variant were installed. The second virtual disk recorded no writes or discards, kept the same fingerprint and booted independently. The installed pacman database passed. Light passed all three GUI compatibility samples over the CPU in 38.6 seconds.
+- Both preview 12 ISOs passed the builder's signature, checksum, UEFI structure, package database, profile and selected-payload checks. The pinned runtime requirements match the staged environment.
+- The preview 12 Desktop ISO declined to install with two occupied virtual disks. QEMU recorded no writes or discards on either one.
+- A fresh preview 12 Complete install with Light on an empty 128 GiB virtual disk recorded 16,707,330,560 bytes written to that disk. A separate 96 GiB virtual disk recorded no writes or discards, kept its fingerprint and booted its synthetic EFI loader independently. The network stayed disconnected.
+- After removing the install media the system reported a clean package database, no failed system units and only Light and its CPU companion in model storage. The prepared VM opened Hyprland, filtered the local reference, answered a timer question offline, switched theme and displayed floating chat. The Light CPU server passed all three GUI samples in 13.1 seconds and stopped on request.
 - Local security diagnostics on a clean guest flagged an edited pacman configuration, journal directory metadata and a restricted sudo checksum. Investigate findings before acting. A standard user may lack read permission.
-- Both profiles ran through the prepared GPU console. The four endpoint, chat and structured decision samples took 23.3 seconds for Light and 23.6 seconds for Full after loading. Both released the GPU on exit.
-- The GPU console keeps recent questions in memory. Light carried context into an unrelated generated answer. The read-only check withheld one Full response to a request for project names. Use `/clear` when changing topics. The [GPU guide](../qa/gpu-preview/README.md) covers scope and shutdown.
+- On preview 12 both profiles passed the endpoint, chat and two structured decision samples in the prepared GPU console. These four samples took 17.3 seconds per profile after loading. Both sessions released the GPU. Five consecutive educational questions used local reference answers. These answers measure retrieval and routing, independently of the model weights.
+- The GPU console keeps recent questions in memory. Use `/clear` to reset it. In the preview 12 writing test, Full incorrectly requested access for a project naming task and Light returned a response the assistant rejected. A short “Why keep Cargo.lock?” form also missed the offline answer. Use the Documentation filter to open a reference directly. See the [GPU guide](../qa/gpu-preview/README.md) for scope and shutdown.
+- The source checks for preview 12 covered 43 installer cases with the matching Calamares source, 18 live desktop cases and 23 runtime checks. The assistant code passed 104 Arch tests and 45 offline CLI scenarios. The desktop interface passed 72 tests.
 - Earlier signed previews exercised fresh No model, Full and encrypted installations, the two kernels, a snapshot rescue clone, project backup and restore, signed updates, manual lookup, custom model import and removal, and rootless Docker. These are development observations across builds.
 - The synthetic EFI fixture contains a test loader. Passing its independent boot check cannot establish compatibility with a physical Windows installation, OEM firmware or BitLocker.
 - Physical sleep and resume, multi-monitor behavior, VRR, microphone quality, GPU desktop acceleration, reliability on smaller VRAM cards and third-SSD installation require separate qualification. Audio recognition was exercised with synthetic speech.
-- Image generation emitted optional firmware warnings for some controllers. Check hardware-specific needs before installation. A package documentation compression warning did not prevent the installed Host binary from matching its compiled artifact.
+- Image generation emitted optional firmware warnings for the aic94xx, bfa, qed, qla1280, qla2xxx, wd719x and xhci_pci_renesas drivers. Check hardware-specific needs before installation. A package documentation compression warning did not prevent the installed Host binary from matching its compiled artifact.
 - This private preview has no redistribution clearance. Check dataset provenance, model terms, third-party notices, and source rights before considering distribution.
 
 ## Rebuild or change one part

@@ -33,7 +33,7 @@ python .\docs\handoff\render.py --input .\verified.json --output ".\Start Here.h
 Optional flags:
 
 - `--images-dir <path>` overrides the default `../images` screenshot directory.
-- `--companions` adds six offline guides, the [Linux quick reference](../reference/README.md) and the [portable handbook](../../handbook/portable/README.md) to the navigation. Export the handbook into `Details/Handbook`. Save the reference as `Details/Quick reference.html`. Include `Nautical Tour.html`, `Build Results.html`, `Details/Desk card.html`, `Details/Packages.html`, `Details/Profiles.html` and `Details/Assistant Preferences.html`. The prepared Windows instructions also cover `Details/Workspace/Practice Nautical.cmd`, `Details/Workspace/GPU Console.cmd` and `Verify Release.cmd`. Default output uses only `#anchor` links.
+- `--companions` adds six offline guides, the [owner manual](../manual/README.md), the [Linux quick reference](../reference/README.md) and the [portable handbook](../../handbook/portable/README.md) to the navigation. Export the handbook into `Details/Handbook`. Save the manual as `Details/Owner manual.html` and the reference as `Details/Quick reference.html`. Include `Nautical Tour.html`, `Build Results.html`, `Details/Desk card.html`, `Details/Packages.html`, `Details/Profiles.html` and `Details/Assistant Preferences.html`. The prepared Windows instructions also cover `Details/Workspace/Practice Nautical.cmd`, `Details/Workspace/GPU Console.cmd` and `Verify Release.cmd`. Default output uses only `#anchor` links.
 
 ## Input Schema (`verified.json`)
 

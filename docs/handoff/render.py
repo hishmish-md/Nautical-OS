@@ -379,6 +379,7 @@ def _render_companion_strip() -> str:
         '<nav class="companion-strip" aria-label="Release companion pages">'
         '<div class="companion-strip-head">'
         '<h2 class="companion-strip-title">Explore Nautical</h2>'
+        '<a href="Details/Owner%20manual.html">Owner manual &#8599;</a>'
         '<a href="Details/Quick%20reference.html">Linux quick reference &#8599;</a>'
         '<a href="Details/Handbook/index.html">Search the offline handbook &#8599;</a>'
         "</div>"
@@ -1004,6 +1005,26 @@ p:last-child {{ margin-bottom: 0; }}
   flex-wrap: wrap;
   gap: 0.25rem 0.9rem;
   margin-bottom: 0.65rem;
+}}
+
+.companion-strip-head a {{
+  color: var(--accent-strong);
+  font-size: 0.92rem;
+  font-weight: 550;
+  padding: 0.4rem 0;
+  text-underline-offset: 0.25rem;
+  text-decoration-color: var(--border);
+}}
+
+.companion-strip-head a:hover,
+.companion-strip-head a:focus-visible {{
+  color: var(--accent);
+  text-decoration-color: currentColor;
+}}
+
+@media (max-width: 40rem) {{
+  .companion-strip-head {{ flex-direction: column; align-items: stretch; gap: 0.12rem; }}
+  .companion-strip-head a {{ padding: 0.55rem 0; }}
 }}
 
 .companion-strip-title {{
@@ -2439,7 +2460,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--companions",
         action="store_true",
-        help="Include the offline handbook, Linux quick reference, six companion pages and prepared Windows host launch choices.",
+        help="Include the offline handbook, owner manual, Linux quick reference, six companion pages and prepared Windows host launch choices.",
     )
     return parser
 

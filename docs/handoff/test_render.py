@@ -281,6 +281,7 @@ class RenderOutputTests(unittest.TestCase):
                 "Details/Desk%20card.html",
                 "Details/Packages.html",
                 "Details/Handbook/index.html",
+                "Details/Owner%20manual.html",
                 "Details/Quick%20reference.html",
                 "Details/Assistant%20Preferences.html",
                 "companion-strip",
@@ -305,6 +306,7 @@ class RenderOutputTests(unittest.TestCase):
             "Details/Desk%20card.html",
             "Details/Packages.html",
             "Details/Handbook/index.html",
+            "Details/Owner%20manual.html",
             "Details/Quick%20reference.html",
             "Details/Assistant%20Preferences.html",
         }
@@ -337,7 +339,7 @@ class RenderOutputTests(unittest.TestCase):
 
             hrefs = re.findall(r'href="([^"]+)"', doc)
             non_anchor_hrefs = [h for h in hrefs if not h.startswith("#")]
-            self.assertEqual(len(non_anchor_hrefs), 8)
+            self.assertEqual(len(non_anchor_hrefs), 9)
             self.assertEqual(set(non_anchor_hrefs), expected_companions)
 
             # Companion strip sits near top of overview (between horizon-card and hero-figure)

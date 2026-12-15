@@ -2,7 +2,7 @@
 
 An Arch-based desktop for daily work, software development and running local services. A white daytime theme and a darker nautical twilight theme carry through login, the desktop and the assistant. Use Hyprland on supported graphics or choose Openbox at login.
 
-[Preview 10 and results](docs/release.md) · [Install in a VM](docs/try.md) · [Build the images](docs/build.md) · [Installer](installer/README.md) · [Model management](runtime/docs/CLI.md) · [Recovery](installer/rescue/README.md)
+[Preview 12 and results](docs/release.md) · [Install in a VM](docs/try.md) · [Build the images](docs/build.md) · [Installer](installer/README.md) · [Model management](runtime/docs/CLI.md) · [Recovery](installer/rescue/README.md)
 
 ![The Nautical welcome page on Hyprland in an installed UEFI guest](docs/images/welcome.png)
 
@@ -37,9 +37,11 @@ Both carry an independent live system, the installed desktop image, a signed loc
 
 Screenshots show working development builds in QEMU. Open **Nautical Handbook** for instructions that stay available offline.
 
-For the prepared Windows folder, open **Start Here.html**. Use **Try Nautical.cmd** to visit the disposable desktop. Open **Details/Desk card.pdf** for keyboard and panel controls. The [owner guide](docs/assistant-use.md) explains local checks and the exact actions that need a human decision.
+For the prepared Windows folder, open **Start Here.html**. Use **Try Nautical.cmd** to visit the disposable desktop. Open **Details/Owner manual.html** for 20 chapters on setup, model management, recovery and training. **Details/Quick reference.html** searches 87 Linux topics, and **Details/Desk card.pdf** fits the main shortcuts on one sheet. The [owner guide](docs/assistant-use.md) explains local checks and the exact actions that need a human decision.
 
 ## Start without inference
+
+In **Documentation → Quick reference**, search “timer”, “hard link” or “Cargo.lock”. For details about a particular installed version, use the separate manual finder. The full window, sidebar and floating chat share a Rust backend.
 
 ```sh
 nautical diagnose --quick
@@ -57,12 +59,13 @@ nautical-workbench create --template rust ./tide
 nautical-recovery status
 ```
 
-The [Rust assistant](assistant/README.md) combines a model, local documentation, measured system state and optional memory. The CLI and [desktop](app/README.md) share the backend. History, saved project knowledge, microphone use and scheduled diagnostics have separate controls. You can edit the master prompt. Permissions stay in the operation registry and policy. A model answer cannot authorize a package transaction or a service restart.
+The [Rust assistant](assistant/README.md) combines a model, local documentation, measured system state and optional memory. Both the CLI and [desktop](app/README.md) work without a running model. History, saved project knowledge, microphone use and scheduled diagnostics have separate controls. You can edit the master prompt. Permissions stay in the operation registry and policy. A model answer cannot authorize a package transaction or a service restart.
 
 Use **Diagnostics → Local security** to check selected packages, the pacman database, local file permissions and firewall managers. A named service diagnosis summarizes recent journal categories locally. Look up a command in **Documentation** before acting on model advice. [AUR recipe review](workbench/docs/AUR_REVIEW_GUIDE.md) is opt-in and lets you compare later edits with a saved copy.
 
 ## Customize and evaluate locally
 
+- Rebuild the [owner manual](docs/manual/README.md) or [offline reference](docs/reference/README.md) from the tracked documentation.
 - [Plan a build](tools/profiles/README.md) to compare package requests and optional components before changing the catalog.
 - [Explore the package inventory](tools/inventory/README.md) generated from the target image. Browse installed versions, direct dependencies and license labels.
 - [Export a portable handbook](handbook/portable/README.md) to read or print the installed guides on a different computer.
