@@ -104,7 +104,7 @@ def launch():
             check(disks, "No suitable empty disk was found.\n\n"
                   "Use a separate internal disk with no partition table, filesystem signatures "
                   "or data at either end. Minimum size is 35 GiB, or 80 GiB with AI.\n\n"
-                  "Disks containing Windows or another system are excluded. No disk was changed.")
+                  "Keep existing system drives disconnected. This check left the disks unchanged.")
             (Path(folder) / "disks.json").write_text(json.dumps(disks))
             configure_choices(disks)
             return subprocess.call(["/usr/bin/calamares"])
@@ -132,6 +132,11 @@ def show_error(error):
 if __name__ == "__main__":
     try:
         sys.exit(launch())
-    except Exception as error:
+    except InstallError as error:
         show_error(error)
+        sys.exit(1)
+    except Exception:
+        show_error("Installer status unavailable. Check the installer window. "
+                   "After confirmation the target may be partially written. "
+                   "Inspect it before trying again.")
         sys.exit(1)

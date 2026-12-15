@@ -312,8 +312,7 @@ fn cmd_status<W: Write>(paths: &RuntimePaths, out: &mut W) -> Result<()> {
                     let _ = writeln!(out, "base_model: {base}");
                 }
             } else {
-                let _ = writeln!(out, "model_origin: upstream (unmarked)");
-                let _ = writeln!(out, "fine_tuned: false");
+                let _ = writeln!(out, "model_origin: unknown (unmarked)");
             }
         }
     }

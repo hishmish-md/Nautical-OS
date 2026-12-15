@@ -5,10 +5,11 @@ Runs using only the Python standard library (no GTK, WSL, network, or host chang
 
 from __future__ import annotations
 
+import io
 import json
 from pathlib import Path
-import py_compile
 import re
+import subprocess
 import sys
 import tempfile
 import threading
@@ -219,6 +220,15 @@ class FirmwareMemoryDiskTests(unittest.TestCase):
             (efi / "fw_platform_size").write_text("64\n", encoding="utf-8")
             sb = efi / "efivars" / preflight.SECURE_BOOT_VAR
 
+            for data in (None, b"\x01", b"\x06\x00\x00\x00\x03"):
+                with self.subTest(unknown_flag=data):
+                    if data is not None:
+                        sb.write_bytes(data)
+                    unknown = preflight.probe_firmware(efi)
+                    self.assertEqual(unknown.status, "warn")
+                    self.assertIsNone(unknown.secure_boot_enabled)
+                    self.assertIn("unknown", unknown.label)
+
             # Secure Boot off
             sb.write_bytes(b"\x06\x00\x00\x00\x00")
             fw = preflight.probe_firmware(efi)
@@ -264,6 +274,20 @@ class FirmwareMemoryDiskTests(unittest.TestCase):
             self.assertEqual(len(disks), 1)
             self.assertEqual(disks[0].name, "nvme0n1")
             self.assertEqual(disks[0].partition_count, 0)
+            self.assertIn("no partitions detected", disks[0].summary())
+            self.assertNotIn("Internal", disks[0].summary())
+            self.assertNotIn("empty", disks[0].summary())
+
+            partition = nvme / "nvme0n1p1"
+            partition.mkdir()
+            (partition / "partition").write_text("1\n", encoding="utf-8")
+            (nvme / "device" / "model").write_text("Unsafe\u202emodel", encoding="utf-8")
+            (nvme / "removable").write_text("1\n", encoding="utf-8")
+            summary = preflight.probe_disks(sb)[0].summary()
+            self.assertIn("removable", summary)
+            self.assertIn("1 partition", summary)
+            self.assertNotIn("preserved", summary)
+            self.assertNotIn("Unsafe", summary)
 
 
 class LauncherAndSafeguardTests(unittest.TestCase):
@@ -274,24 +298,59 @@ class LauncherAndSafeguardTests(unittest.TestCase):
         err = launcher.format_installer_exit(
             1,
             "",
-            "Could not launch Nautical: No suitable empty disk was found. No disk was changed.",
+            "Could not launch Nautical: No suitable empty disk was found.\n\nPrivate details.",
         )
         self.assertFalse(err.ok)
         self.assertIn("No suitable empty disk", err.message)
+        self.assertNotIn("Private details", err.message)
 
         sudo_err = launcher.format_installer_exit(1, "", "sudo: a password is required")
         self.assertFalse(sudo_err.ok)
-        self.assertIn("No disks were changed", sudo_err.message)
+        self.assertIn("permission", sudo_err.message)
+        self.assertNotIn("password", sudo_err.message)
+
+    def test_unexpected_exit_always_warns_without_relaying_logs(self) -> None:
+        for code, out, err in (
+            (1, "", ""),
+            (1, "private-user", "sudo: a password is required"),
+            (1, "", "private-user\nsudo: a password is required"),
+            (1, "", "Could not launch Nautical: private-user\nNo disks were changed."),
+            (2, "private-user", "<b>private-token</b>\n" * 1000),
+            (-9, "", "sudo: a password is required"),
+        ):
+            with self.subTest(code=code):
+                result = launcher.format_installer_exit(code, out, err)
+                self.assertFalse(result.ok)
+                self.assertIn("partially written", result.message)
+                self.assertNotIn("private", result.message)
+                self.assertNotIn("No disks were changed", result.message)
+
+    def test_launcher_and_power_errors_are_private(self) -> None:
+        with mock.patch.object(launcher, "_resolve_executable", return_value="/mock"):
+            with mock.patch.object(subprocess, "Popen", side_effect=OSError("private-token")):
+                result, process = launcher.launch_installer()
+                self.assertIsNone(process)
+                self.assertFalse(result.ok)
+                self.assertNotIn("private-token", result.message)
+            failure = subprocess.CompletedProcess(["mock"], 1, "private-token", "private-token")
+            with mock.patch.object(subprocess, "run", return_value=failure) as run:
+                result = launcher.trigger_power_action("reboot")
+                self.assertFalse(result.ok)
+                self.assertNotIn("private-token", result.message)
+                self.assertEqual(run.call_args.kwargs["stderr"], subprocess.DEVNULL)
 
     def test_launch_installer_zero_args_and_error_callback(self) -> None:
         done = threading.Event()
         captured: list[launcher.LaunchResult] = []
 
         class _FakeProc:
-            returncode = 1
+            stderr = io.BytesIO(
+                b"Could not launch Nautical: Nautical needs 64-bit UEFI. Boot the live image in UEFI mode.\n"
+                + b"\xffprivate-token" * 10000
+            )
 
-            def communicate(self) -> tuple[str, str]:
-                return ("", "Could not launch Nautical: Nautical needs 64-bit UEFI.")
+            def wait(self) -> int:
+                return 1
 
         with mock.patch.object(launcher, "_resolve_executable", return_value="/usr/bin/nautical-install"):
             with mock.patch("subprocess.Popen", return_value=_FakeProc()) as popen_mock:
@@ -303,11 +362,14 @@ class LauncherAndSafeguardTests(unittest.TestCase):
                 # Ensure zero CLI arguments were passed to /usr/bin/nautical-install
                 called_argv = popen_mock.call_args.args[0]
                 self.assertEqual(called_argv, ["/usr/bin/nautical-install"])
+                self.assertEqual(popen_mock.call_args.kwargs["stdout"], subprocess.DEVNULL)
 
         self.assertTrue(done.wait(timeout=3.0))
         self.assertEqual(len(captured), 1)
         self.assertFalse(captured[0].ok)
         self.assertIn("64-bit UEFI", captured[0].message)
+        self.assertNotIn("private-token", captured[0].message)
+        self.assertTrue(_FakeProc.stderr.closed)
 
     def test_no_privileged_or_destructive_commands_in_live_overlay(self) -> None:
         forbidden = (
@@ -355,6 +417,12 @@ class CopyStyleAndAssetConstraintTests(unittest.TestCase):
         self.assertIn("Super+Space", combined)
         self.assertIn("Super+Enter", combined)
         self.assertGreaterEqual(len(handbook_data.HANDBOOK_TOPICS), 5)
+        self.assertIn("partially written", combined)
+        self.assertIn("Disconnect", combined)
+        self.assertIn("lower Change…", combined)
+        for claim in ("no disks are changed", "preserved and unmodified", "always supported",
+                      "boot order is left untouched", "external backups read-only"):
+            self.assertNotIn(claim, combined.lower())
 
     def test_gtk4_css_constraints(self) -> None:
         css = (SHARE_NAUTICAL / "live" / "style.css").read_text(encoding="utf-8")
@@ -379,7 +447,7 @@ class CopyStyleAndAssetConstraintTests(unittest.TestCase):
             LIVE_ROOT / "overlay" / "usr" / "bin" / "nautical-welcome"
         ]
         for f in py_files:
-            py_compile.compile(str(f), doraise=True)
+            compile(f.read_bytes(), str(f), "exec")
             self.assertNotIn(b"\r\n", f.read_bytes(), f"CRLF line ending found in {f}")
 
         for svg in (LIVE_ROOT / "overlay").rglob("*.svg"):

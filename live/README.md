@@ -9,17 +9,15 @@ Polished, offline-first GTK4 welcome application for the Nautical Arch Linux 64-
 ### Included Capabilities
 
 - **Signature Brand & Horizon Artwork**: Loads `/usr/share/nautical/wallpapers/nautical-light.svg` (3840×2160) and `/usr/share/nautical/brand/nautical-star.svg` with bounded HiDPI-aware `GdkPixbuf`/`Gdk.Texture` decoding, plus bundled SVG and Cairo fallbacks.
-- **Primary Installer CTA**: **Install Nautical** launches `/usr/bin/nautical-install` with zero arguments as the current live user (no `sudo`, `pkexec`, or privilege escalation in Welcome), monitors its exit status/stderr asynchronously, and displays clear error explanations if the installer stops.
-- **Accurate Installation Expectations**:
-  - Dedicated **empty internal disk** installer only (35 GiB+ base, 80 GiB+ with AI; removable and partitioned disks are excluded).
-  - **64-bit UEFI** required (Secure Boot off); separate Windows disks and existing installations are preserved; GRUB uses `--no-nvram` for manual firmware boot choice.
-  - Optional **LUKS2 encryption** encrypts the **Btrfs system (`/`), home (`/home`), and data** subvolumes, while **`/boot` (ext4) and `/boot/efi` stay unencrypted**.
-- **Strict Read-Only Media & Hardware Preflight**:
-  - **Firmware**: Mirrors `disk_guard.check_firmware()` (`/sys/firmware/efi`, `fw_platform_size == 64`, `efivars`, Secure Boot flag).
-  - **Memory**: Reads real `MemTotal` and `MemAvailable` from `/proc/meminfo`.
-  - **Payload Validation**: Mirrors `/usr/lib/nautical-installer/media.py` structural checks on `/run/archiso/bootmnt/nautical` (`x86_64/target.sfs` + `.sha256`, `runtime/runtime.sfs` + `.sha256`, and `models/{light,full}.sha256` + regular weight files) without hashing multi-GiB files (the installer verifies SHA-256 on selection).
+- **Install Nautical** runs `/usr/bin/nautical-install` without arguments. Welcome runs as the live user. The launcher uses a restricted sudo rule to start the privileged installer. Welcome discards standard output and maps known initial errors to fixed messages. It never displays the process log. A failure after confirmation can leave a partially written target.
+- **Installation** requires 64-bit UEFI with Secure Boot off and a dedicated empty drive. Use a virtual disk first. For hardware trials, disconnect Windows, Arch and backup drives. The installer erases the entire target. Allow 35 GiB for No model or 80 GiB with AI. GRUB uses `--no-nvram`. Select the disk in the one-time firmware menu.
+- **LUKS2 encryption** protects Btrfs system, home and data when enabled. `/boot` and `/boot/efi` remain readable.
+- **System Check** reads hardware and media information without changing disks. The installer checks target eligibility separately.
+  - **Firmware** shows UEFI width and flags unavailable Secure Boot information.
+  - **Memory** shows `MemTotal` and `MemAvailable` from `/proc/meminfo`. This does not measure VRAM.
+  - **Media** lists image files, model files and checksum lists under `/run/archiso/bootmnt/nautical`. The installer verifies selected signatures and SHA-256 digests before partitioning.
   - **Honest Full Model Disclosure**: Inspects `models/full/nautical-model.json`; when `fine_tuned` is literal boolean `false`, presents Full as **Full · Qwen 7B** (*Upstream Qwen 7B Instruct, not fine-tuned for Nautical*).
-  - **Desktop-Only ISO Recognition**: Recognizes Desktop-only (`target.sfs` only, No-model) vs Complete ISO vs Live-only media.
+  - **Media availability** reflects the detected files. Use verified Desktop or Complete media to install.
 - **Offline Handbook & Live Utilities**: Built-in five-topic offline handbook plus launchers for `xterm`, `thunar`, and `nm-connection-editor` (all included in `packages.txt`—no browser or external desktop tools needed).
 - **Power Menu with Confirmations**: Close Welcome, Restart Live System, and Power Off (`systemctl reboot` / `systemctl poweroff`), with modal confirmations defaulting focus to **Cancel**.
 

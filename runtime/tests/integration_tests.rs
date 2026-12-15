@@ -61,6 +61,31 @@ fn built_in_gguf_uses_signed_profile_directory_metadata() {
     fs::remove_dir_all(dir).unwrap();
 }
 
+#[test]
+fn raw_trainer_origin_is_a_bounded_hint_without_implied_provenance() {
+    use nautical_model::validate::load_origin_metadata;
+    let dir = unique_temp_dir("trainer-metadata");
+    let path = dir.join("nautical-model.json");
+    assert!(load_origin_metadata(&dir).is_none());
+    fs::write(
+        &path,
+        r#"{"profile":{"id":"Example/Small-1.5B","epochs":1},"provider":"vllm"}"#,
+    )
+    .unwrap();
+    let meta = load_origin_metadata(&dir).unwrap();
+    assert_eq!(meta.base_model.as_deref(), Some("Example/Small-1.5B"));
+    assert_eq!(meta.profile, None);
+    assert_eq!(meta.fine_tuned, None);
+    assert_eq!(meta.origin_label(), "unknown");
+    fs::write(&path, r#"{"base_model":"X\nhealth: ready","fine_tuned":false}"#).unwrap();
+    let meta = load_origin_metadata(&dir).unwrap();
+    assert_eq!(meta.base_model, None);
+    assert_eq!(meta.fine_tuned, Some(false));
+    fs::write(&path, format!("{{}}{}", " ".repeat(65_536))).unwrap();
+    assert!(load_origin_metadata(&dir).is_none());
+    fs::remove_dir_all(dir).unwrap();
+}
+
 fn unique_temp_dir(label: &str) -> PathBuf {
     let n = COUNTER.fetch_add(1, Ordering::Relaxed);
     let dir = std::env::temp_dir().join(format!(

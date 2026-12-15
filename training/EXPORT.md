@@ -4,12 +4,14 @@
 
 Run one block at a time from the repository root in Bash on x86-64 Linux. Use an ordinary account for conversion and verification. The last step is for a disposable Arch image builder only.
 
+These inputs must match the v2.1 source lock. The [shipped release](../docs/release.md) used Q8_0 for Light from v2 and Q6_K for Full from v2.1. The original v2 Light run has a different code signature. Preserve its original artifacts and verification records separately. A new Light build here uses the v2.1 recipe.
+
 | What you have | Where to start |
 | --- | --- |
-| Checked v2.1 job with a completed adapter | Set `JOB` to that job and run the merge in step 2. |
+| Checked v2.1 job with a completed adapter | Set the original `RUNS`, `TIER` and `RUN` and run the merge in step 2. |
 | Standalone adapter with `COMPLETE` | Follow the fresh-job import in step 2. |
 | Checked FP16 merge | Use the fresh-job merge import in step 2 and skip the merge command. |
-| Matching FP16 and NF4 directories | Assign `MERGED` and `BNB` directly, then continue at step 3. This route needs no training kit, CUDA or training records. |
+| Matching FP16 and NF4 directories | Set up step 1 and retain the matching upstream license. Follow the direct export route in step 2. This route needs no private training kit, CUDA or training records. |
 | Only an NF4 directory | Recover the corresponding FP16 merge or approved adapter. The GGUF path always starts from FP16. |
 
 The converter stages are independent. Running `--plan` in place of `--approved` verifies inputs without invoking conversion, copying files or creating a destination. Reading large model files for hashes can still take time. The launcher has its own `--plan` for inspecting the stage and source lock.
@@ -34,7 +36,7 @@ The [trainer lock](source.lock.json) and [export lock](export.lock.json) select 
 | Tier | Exact upstream snapshot | License file SHA-256 | GGUF selection |
 | --- | --- | --- | --- |
 | Light | [Qwen2.5-3B-Instruct](https://huggingface.co/Qwen/Qwen2.5-3B-Instruct/tree/aa8e72537993ba99e69dfaafa59ed015b17504d1) | `ef52482bb785733093dc9a2e8edd8e764c77d12d8e9d8f10a80c9b547d32d0f9` | Q8_0 candidate. Q4_K_M is available for separate comparison. |
-| Full | [Qwen2.5-7B-Instruct](https://huggingface.co/Qwen/Qwen2.5-7B-Instruct/tree/a09a35458c702b33eeacc393d103063234e8bc28) | `832dd9e00a68dd83b3c3fb9f5588dad7dcf337a0db50f7d9483f310cd292e92e` | Compare Q5_K_M and Q6_K. Selection remains open. |
+| Full | [Qwen2.5-7B-Instruct](https://huggingface.co/Qwen/Qwen2.5-7B-Instruct/tree/a09a35458c702b33eeacc393d103063234e8bc28) | `832dd9e00a68dd83b3c3fb9f5588dad7dcf337a0db50f7d9483f310cd292e92e` | Q6_K shipped. Compare Q5_K_M and Q6_K for a new run. |
 
 Allow for the base cache, merged model, NF4, F16 GGUF, each compression candidate, a transfer copy and the separate signed payload. Approximate planning figures follow. Actual demand varies with the environment, chosen candidates and copies retained.
 
@@ -49,7 +51,16 @@ These estimates cover export. Runtime memory requirements depend on the selected
 
 ## 2. Obtain verified FP16 and NF4 exports
 
-Skip this step if you already have both directories. Retain the launcher receipt `bnb4-origin.json` adjacent to `bnb4` if present.
+**Direct export route.** For a [Colab export](README.md#7-hand-off-one-verified-export-privately), set `JOB` to the private local directory containing `merged/`, `bnb4/` and `bnb4-origin.json`. Check both reported `inventory_sha256` values against your original records before continuing.
+
+```bash
+MERGED="$JOB/merged"
+BNB="$JOB/bnb4"
+python3 -B training/verify_export.py "$MERGED" --tier "$TIER" --format merged
+python3 -B training/verify_export.py "$BNB" --tier "$TIER" --format bnb4
+```
+
+Set `LICENSE` to a regular copy of the exact upstream license in step 1 and continue at step 3. The trainer instructions below cover missing exports.
 
 For the original trainer, set `WORK` to your verified [v2.1 workspace](README.md#1-hydrate-a-fresh-local-workspace). For a fresh workspace, set `KIT` to the private folder containing the original zip and run this block. The trainer calculates its source signature at startup, so its merge and NF4 stages require the private kit even with a completed adapter. No training stage is invoked here.
 
@@ -94,7 +105,7 @@ PY
 
 If you already have the license, set `LICENSE` to a regular private copy from the exact revision. With both exports already available, you can save just the matching [Light license](https://huggingface.co/Qwen/Qwen2.5-3B-Instruct/resolve/aa8e72537993ba99e69dfaafa59ed015b17504d1/LICENSE) or [Full license](https://huggingface.co/Qwen/Qwen2.5-7B-Instruct/resolve/a09a35458c702b33eeacc393d103063234e8bc28/LICENSE). The bundler checks the file again. Keep the same `HF_HOME` for later launcher invocations.
 
-For a fresh import, use a unique label. For an existing checked run, set `RUNS` and `RUN` to its original values and skip the check and import blocks. The launcher uses `RUNS/TIER/RUN` and refuses occupied output directories.
+For a fresh import, use a unique label. For an existing checked run, replace the first two assignments with its original values and define the same helper. The launcher uses `RUNS/TIER/RUN` and refuses occupied merge and quantization directories.
 
 ```bash
 RUNS="$PRIVATE/runs"
@@ -103,6 +114,11 @@ JOB="$RUNS/$TIER/$RUN"
 nautical_export_stage() {
     "$PY" -B training/launch.py "$WORK" "$@" --runs "$RUNS" --run "$RUN" --tier "$TIER"
 }
+```
+
+Run the check and one import only for a fresh job. With an existing checked adapter, skip to the merge.
+
+```bash
 nautical_export_stage check
 ```
 
@@ -201,7 +217,7 @@ For Full, evaluate both candidates with the [validation procedure](HTTP_EVALUATI
 
 The bundler checks both source inventories, kit profile, tokenizer hash, chat template hash, Qwen geometry and the tier-specific license. GGUF checks include header bounds, expected storage type, layer coverage, tensor extents and a full file digest. The NF4 copy uses [the existing private importer](../tools/import_export.py).
 
-For an externally stored BNB receipt use `--origin FILE`. An older run with no launcher receipt needs a private review of the original run and a deliberate `--attest-same-merge` on the command below. The result records that distinction. A present but conflicting receipt always fails. Matching architectures and tokenizers cannot prove that two independently supplied weights came from the same adapter.
+The bundler looks for `bnb4-origin.json` beside the `bnb4` directory. For a relocated receipt use `--origin FILE`. Stop on any mismatch. An older verified v2.1 run that never produced a receipt requires private review of the original run before an operator can attest its origin with `--attest-same-merge`. The result records that distinction. Matching architectures and tokenizers cannot prove that two weights came from the same adapter.
 
 ```bash
 : "${CHOICE:?Choose a reviewed quantization first}"
@@ -219,6 +235,8 @@ Transfer only the new `PAIR` directory. Its exact children are `bnb4/`, `light.g
 python3 -B training/export_pair.py verify --tier "$TIER" \
     --directory "$PAIR" --receipt-sha256 "$RECEIPT_SHA256"
 ```
+
+For a private trial on installed Nautical, stop here after verification. Register `PAIR/bnb4` and `PAIR/light.gguf` or `PAIR/full.gguf` under separate unused aliases as described in [Try your own fine-tune](../docs/assistant-use.md#try-your-own-fine-tune). The pair directory alone resolves to its GGUF. The files stay in place.
 
 ## 6. Hand off to the existing signer
 

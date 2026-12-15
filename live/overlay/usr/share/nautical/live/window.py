@@ -75,7 +75,7 @@ class NauticalWelcomeWindow(Gtk.ApplicationWindow):
 
         self._notice_timeout_id: int | None = None
         self._active_page = "welcome"
-        self._installer_proc: subprocess.Popen[str] | None = None
+        self._installer_proc: subprocess.Popen[bytes] | None = None
 
         # Outer card shell (gives clean rounded frosted frame)
         card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
@@ -371,9 +371,8 @@ class NauticalWelcomeWindow(Gtk.ApplicationWindow):
         is_reboot = action == "reboot"
         heading_text = "Restart Live System?" if is_reboot else "Power Off Computer?"
         body_text = (
-            "Any unsaved work in the live session will be lost. The computer will reboot."
-            if is_reboot
-            else "Any unsaved work in the live session will be lost. The computer will shut down."
+            "Wait for installation to finish. Interrupting it can leave the disk partially written. "
+            "Unsaved work in the live session will be lost."
         )
         confirm_label = "Restart" if is_reboot else "Power Off"
 

@@ -281,6 +281,7 @@ class RenderOutputTests(unittest.TestCase):
                 "Details/Desk%20card.html",
                 "Details/Packages.html",
                 "Details/Handbook/index.html",
+                "Details/Quick%20reference.html",
                 "Details/Assistant%20Preferences.html",
                 "companion-strip",
                 "Practice Nautical.cmd",
@@ -304,6 +305,7 @@ class RenderOutputTests(unittest.TestCase):
             "Details/Desk%20card.html",
             "Details/Packages.html",
             "Details/Handbook/index.html",
+            "Details/Quick%20reference.html",
             "Details/Assistant%20Preferences.html",
         }
         with tempfile.TemporaryDirectory() as tmp:
@@ -335,7 +337,7 @@ class RenderOutputTests(unittest.TestCase):
 
             hrefs = re.findall(r'href="([^"]+)"', doc)
             non_anchor_hrefs = [h for h in hrefs if not h.startswith("#")]
-            self.assertEqual(len(non_anchor_hrefs), 7)
+            self.assertEqual(len(non_anchor_hrefs), 8)
             self.assertEqual(set(non_anchor_hrefs), expected_companions)
 
             # Companion strip sits near top of overview (between horizon-card and hero-figure)
@@ -365,7 +367,9 @@ class RenderOutputTests(unittest.TestCase):
             for phrase in (
                 "File Explorer",
                 "VM login.txt",
-                "20 GiB",
+                "minimum free space",
+                "VALIDSIG",
+                "mktemp -d",
                 "GPU 0",
                 "vLLM",
                 "/examples",

@@ -35,9 +35,9 @@ The main application ID is `org.nautical.Assistant`. Hyprland places the sidebar
 
 ## Quick reference
 
-In **Documentation → Quick reference**, type a few words or choose **Browse**. Search by title, topic ID, keyword, source or explanation. Select a topic from the menu or use the arrows to move between matches. **Clear** restores the list. The manual search below works independently. You can also open the reference directly from Ask.
+In **Documentation → Quick reference**, type a few words or choose **Browse**. Search by title, topic ID, keyword, source or explanation. Select a topic from the menu or use the arrows to move between matches. **Clear** restores the list. The manual search below works independently. Empty chats in the full window and sidebar also offer **Quick reference** under **Quick actions**.
 
-The first expansion reads `nautical --json guide` once. Filtering and browsing stay in memory. Examples are selectable text. No command runs from an example, no model is started, and no guide search is sent over the network or added to history. If the guide is unavailable, check for a compatible Nautical assistant package.
+The first search or **Browse** request reads `nautical --json guide` once. Filtering and browsing stay in memory. Examples are selectable text. No command runs from an example, no model is started, and no guide search is sent over the network or added to history. If the guide is unavailable, check for a compatible Nautical assistant package.
 
 ## Installed manuals
 
@@ -124,9 +124,11 @@ For a change, make a backup and close other package managers. Keep the ISO mount
 
 ## Offline voice
 
+The supplied preview and practice VMs have no microphone. Type questions in chat. Playback requires WSLg audio when the VM starts.
+
 Press and hold **Ctrl+Space** for up to 30 seconds, then release to transcribe. Click the microphone for eight seconds or click again to finish early. **Escape** discards a recording. The transcript is always an editable draft. Send it manually. The speaker button reads up to 2,500 characters of a reply through eSpeak NG.
 
-Optional wake listening is off initially. Enable its control in **Settings → Privacy**, then click the wake control in the chat composer. While the listening indicator is visible, say “Hey Nautical” followed by a short request or wait for the spoken cue. Listening stops after one request, cancellation, leaving chat, or 29 minutes. The helper checks successive four-second windows on the CPU, so pauses and background noise can affect recognition.
+Optional wake listening is off initially. In **Settings → Privacy**, enable **Show local wake listening** and choose **Save settings**. Click the wake control in the chat composer. While the listening indicator is visible, say “Hey Nautical” followed by a short request or wait for the spoken cue. Listening stops after one request, cancellation, leaving chat, or 29 minutes. The helper checks successive four-second windows on the CPU, so pauses and background noise can affect recognition.
 
 The voice helper uses `arecord` with the default ALSA input, `whisper-cli` from whisper.cpp and a local English model. Install the model at `/usr/share/nautical/voice/ggml-base.en.bin` or set `NAUTICAL_WHISPER_MODEL` to a trusted local file. Use a whisper.cpp version that supports stdin with explicit text output to stdout. The app passes raw audio through memory and pipes. It does not create audio files or download models.
 

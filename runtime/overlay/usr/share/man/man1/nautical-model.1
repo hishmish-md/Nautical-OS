@@ -53,7 +53,7 @@ List installed built-in profiles
 .RB ( light ", " full ),
 their HuggingFace and optional sibling GGUF payloads, origin metadata from
 .B nautical-model.json
-(upstream vs fine-tuned), hot-imported custom models, detected NVIDIA CUDA GPU and VRAM headroom, and available providers.
+(upstream, fine-tuned or unknown), hot-imported custom models, detected NVIDIA CUDA GPU and VRAM headroom, and available providers.
 .TP
 .B status
 Report current serving state, active profile, installed profiles, active provider, loopback endpoint, live
@@ -61,6 +61,8 @@ Report current serving state, active profile, installed profiles, active provide
 probe status, origin metadata
 .RB ( model_origin ", " fine_tuned ),
 systemd unit state, NVIDIA VRAM metrics, and idle unload timing.
+A raw trainer profile may identify the base model without stating the tuning status.
+A missing declaration is unknown. Check provenance separately using trusted receipts.
 .TP
 .BI "start " "<light|full|custom> [OPTIONS]"
 Validate payloads and checksums, select a compatible provider, persist state, and start or hot-switch

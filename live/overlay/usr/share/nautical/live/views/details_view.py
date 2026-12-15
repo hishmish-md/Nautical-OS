@@ -53,7 +53,7 @@ class DetailsView(Gtk.ScrolledWindow):
         title_col.append(title)
 
         self._subtitle = Gtk.Label(
-            label="Read-only hardware and installation media preflight. No drives are modified."
+            label="Read-only hardware and media check. The installer checks target eligibility separately."
         )
         self._subtitle.add_css_class("page-subtitle")
         self._subtitle.set_xalign(0.0)
@@ -143,8 +143,7 @@ class DetailsView(Gtk.ScrolledWindow):
     def update_preflight(self, report: PreflightReport) -> None:
         """Render the latest real preflight report."""
         self._subtitle.set_text(
-            f"Read-only hardware and media preflight (checked at {report.collected_at}). "
-            "No drives are modified."
+            f"Read-only check at {report.collected_at}. The installer checks target eligibility separately."
         )
         self._clear_cards()
 
@@ -153,11 +152,7 @@ class DetailsView(Gtk.ScrolledWindow):
         top_grid.set_hexpand(True)
         top_grid.set_homogeneous(True)
 
-        fw_pill = (
-            "64-bit UEFI"
-            if report.firmware.status == "ok"
-            else ("Secure Boot" if report.firmware.secure_boot_enabled else "UEFI Required")
-        )
+        fw_pill = "64-bit UEFI" if report.firmware.status == "ok" else "Check firmware"
         top_grid.append(
             self._make_card(
                 kicker="FIRMWARE MODE",
@@ -247,9 +242,8 @@ class DetailsView(Gtk.ScrolledWindow):
             models_card.append(p_row)
 
         payload_note_text = (
-            "Manifests (.sha256) and regular files are checked without hashing multi-GiB files here; "
-            "the installer runs full SHA-256 verification after you choose a profile. "
-            "No-model installation is supported whenever target.sfs is valid."
+            "System Check looks for files and reads checksum lists. The installer verifies the selected "
+            "signatures and file hashes before partitioning."
         )
         payload_note = Gtk.Label(label=payload_note_text)
         payload_note.add_css_class("info-card-detail")
@@ -265,26 +259,17 @@ class DetailsView(Gtk.ScrolledWindow):
         bottom_grid.set_homogeneous(True)
 
         if report.disks:
-            disk_lines = []
-            for disk in report.disks[:6]:
-                kind = "Removable (excluded)" if disk.removable else "Internal"
-                parts_str = (
-                    "no partitions"
-                    if disk.partition_count == 0
-                    else f"{disk.partition_count} partition{'s' if disk.partition_count != 1 else ''} (preserved)"
-                )
-                disk_lines.append(
-                    f"/dev/{disk.name} · {disk.size_human} · {disk.model} ({kind}, {parts_str})"
-                )
+            disk_lines = [disk.summary() for disk in report.disks[:6]]
             if len(report.disks) > 6:
                 disk_lines.append(f"+ {len(report.disks) - 6} additional device(s)")
             disk_value = f"{len(report.disks)} block device{'s' if len(report.disks) != 1 else ''} visible"
+            disk_lines.append("A disk can contain data even when no partitions appear.")
             disk_detail = "\n".join(disk_lines)
-            disk_status: StatusLevel = "ok"
+            disk_status: StatusLevel = "info"
         else:
             disk_value = "No block devices enumerated"
             disk_detail = (
-                "No non-virtual drives were read from /sys/block. "
+                "No drive information was available. "
                 "The installer requires a whole, dedicated empty internal disk (35 GiB+ or 80 GiB+ with AI)."
             )
             disk_status = "info"
@@ -308,7 +293,7 @@ class DetailsView(Gtk.ScrolledWindow):
         bottom_grid.append(
             self._make_card(
                 kicker="LIVE ENVIRONMENT",
-                value="Installer Ready" if report.system.installer_ready else "Installer Not Found",
+                value="Launcher found" if report.system.installer_ready else "Launcher unavailable",
                 detail=env_detail,
                 status="ok" if report.system.installer_ready else "warn",
                 pill_text="Executable" if report.system.installer_ready else "Missing",

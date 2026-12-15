@@ -18,7 +18,7 @@ description = "Open file manager (Thunar)"
 
 [[shortcut]]
 category = "Apps"
-keys = "SUPER + / or F1"
+keys = "SUPER + / or SUPER + F1"
 description = "Show searchable keyboard shortcuts"
 
 [[shortcut]]
@@ -139,7 +139,7 @@ description = "Move active window to workspace 1-9"
 [[shortcut]]
 category = "Workspaces"
 keys = "SUPER + Tab"
-description = "Next workspace (Shift + Tab for previous)"
+description = "Next workspace (SUPER + Shift + Tab for previous)"
 
 [[shortcut]]
 category = "Workspaces"

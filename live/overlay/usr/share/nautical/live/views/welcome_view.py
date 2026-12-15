@@ -171,15 +171,15 @@ class WelcomeView(Gtk.ScrolledWindow):
         facts = (
             (
                 "Dedicated empty internal disk",
-                "Installs only to a whole, empty internal drive (35 GiB+ base, 80 GiB+ with AI). Separate Windows or other OS disks stay preserved and unmodified.",
+                "Setup erases the whole target. Use 35 GiB+ or 80 GiB+ with AI. Disconnect other system and backup drives first.",
             ),
             (
                 "Optional LUKS2 encryption",
-                "Encrypts Btrfs system, home, and data when enabled; /boot and EFI stay unencrypted.",
+                "Protects the system, home and data. The /boot and EFI partitions stay unencrypted.",
             ),
             (
-                "64-bit UEFI & manual firmware choice",
-                "Requires 64-bit UEFI (Secure Boot off). Boot order is left untouched; select Nautical in your firmware menu. No-model install is always supported.",
+                "64-bit UEFI with Secure Boot off",
+                "Use verified Desktop or Complete media. After setup, boot the new disk from the one-time firmware menu.",
             ),
         )
         for fact_title, fact_desc in facts:
@@ -193,7 +193,7 @@ class WelcomeView(Gtk.ScrolledWindow):
         self.install_button = Gtk.Button(label="Install Nautical")
         self.install_button.add_css_class("cta-primary")
         self.install_button.set_hexpand(True)
-        self.install_button.set_tooltip_text("Launch /usr/bin/nautical-install (Alt+I or Ctrl+Enter)")
+        self.install_button.set_tooltip_text("Open the installer with administrator privileges (Alt+I or Ctrl+Enter)")
         self.install_button.update_property(
             [Gtk.AccessibleProperty.LABEL],
             ["Install Nautical"],

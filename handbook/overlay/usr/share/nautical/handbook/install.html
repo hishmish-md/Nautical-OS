@@ -63,6 +63,10 @@
       </section>
 
       <h2 id="prerequisites">Dedicated Empty UEFI Drive &amp; Size Limits</h2>
+      <div class="callout warn">
+        <div class="callout-title">Before a hardware trial</div>
+        <p>Verify your backups, keep any BitLocker recovery key offline and record the UEFI settings and boot order privately. Shut down, remove power and disconnect the Windows, Arch and backup drives. Keep them disconnected throughout installation and testing. If you cannot isolate the intended SSD, use a VM.</p>
+      </div>
       <p>Confirm the builder fingerprint through a trusted source. Check the detached ISO signature and SHA-256 digest before booting. Leave the installation medium connected until setup finishes.</p>
       <ul>
         <li>Boot in <strong>64-bit UEFI</strong> mode with Secure Boot off. This image cannot install with detected Secure Boot. Stop if that conflicts with the requirements of your existing system.</li>
@@ -108,11 +112,6 @@ cat /sys/firmware/efi/fw_platform_size
 
 # Inspect disks, sizes, transports, and existing partitions (read-only)
 lsblk -o NAME,SIZE,TYPE,TRAN,FSTYPE,PTTYPE,MODEL,MOUNTPOINTS</code></pre>
-      </div>
-
-      <div class="callout warn">
-        <div class="callout-title">Important safety reminder</div>
-        <p>Before a hardware trial, check your backups and keep any BitLocker recovery key accessible offline. With the machine powered down, disconnect the existing Windows, Arch and backup drives. Leave them disconnected during testing. If you cannot isolate the intended disk, use a VM.</p>
       </div>
 
       <h2 id="disk-layout">Partition Layout Created by the Installer</h2>
@@ -163,7 +162,7 @@ lsblk -o NAME,SIZE,TYPE,TRAN,FSTYPE,PTTYPE,MODEL,MOUNTPOINTS</code></pre>
       <pre><code>nautical-install</code></pre>
       <ul>
         <li>Run <code>nautical-install</code> without arguments. Preview media cannot install. Desktop offers No model. Complete can also offer Light and Full when there is enough space.</li>
-        <li>Set your region and keyboard. Check the disk model and capacity in the summary. <strong>Erase disk</strong> replaces the entire selected drive. Cancel if anything looks unfamiliar. Nautical checks the selected signed payload before partitioning. An interruption after partitioning can leave an incomplete installation.</li>
+        <li>Set your region and keyboard. Check the disk model and capacity in the summary. <strong>Erase disk</strong> replaces the entire selected drive. Cancel if anything looks unfamiliar. Nautical checks the selected signed payload before partitioning. An interruption after partitioning can leave an incomplete installation. Stop and inspect the target before retrying.</li>
         <li><strong>Account rules:</strong> Your initial user account can run <code>sudo</code> with its own password. Root login and automatic login are disabled, and temporary live users and the installer are excluded from the installed system.</li>
         <li><strong>Model startup:</strong> Your choice is recorded in <code>/etc/nautical/model-profile</code>. No model server starts during installation or login.</li>
       </ul>
@@ -175,6 +174,7 @@ lsblk -o NAME,SIZE,TYPE,TRAN,FSTYPE,PTTYPE,MODEL,MOUNTPOINTS</code></pre>
         <li>The new EFI partition includes <code>EFI/BOOT/BOOTX64.EFI</code> and <code>EFI/Nautical/grubx64.efi</code>. If available, use the firmware's <strong>Boot from file</strong> option on this drive. Firmware behavior varies.</li>
         <li><strong>GRUB boot entries:</strong> Nautical uses a flat GRUB menu (no submenu) offering <strong>current Linux</strong> first, <strong>Linux LTS</strong> second, and <strong>Nautical Linux LTS - Text recovery</strong> third (basic graphics and regular console login).</li>
       </ul>
+      <p><strong>To end the hardware trial</strong>, shut down, remove power and disconnect the Nautical SSD and USB. Restore the original drives to their original connections and restore the recorded firmware settings. Verify Windows and Arch separately through their original boot choices. Stop if either fails or requests unexpected recovery. Keep the Nautical SSD disconnected while investigating.</p>
 
       <h2 id="encryption">Optional LUKS2 Encryption &amp; Unencrypted Boot</h2>
       <p>Optional LUKS2 encryption covers the Btrfs partition. Check your keyboard layout before setting the passphrase. Keep a separate secure record and verify unlock on both kernels.</p>

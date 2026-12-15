@@ -1,6 +1,6 @@
 # Nautical Assistant owner guide
 
-Nautical 0.1.0 · Signed build `f2bd77b`
+Nautical 0.1.0 · Standard desktop profile
 
 Open **Nautical Assistant** from the launcher or run `nautical-ui`. Use your regular account. The desktop and the `nautical` command share the same assistant, permissions and project notes.
 
@@ -36,20 +36,20 @@ Other modes include `--full`, `--gpu`, `--desktop`, `--boot`, `--security` and `
 
 ## Learn a tool
 
-Open **Documentation → Quick reference** or use `nautical guide pacman-files`. Find installed manuals by name or purpose, then search one.
+Open **Documentation → Quick reference** or use `nautical guide pacman-files`. You can browse 87 offline topics without a running model. Try “timer” or “Cargo.lock” in the filter. Find installed manuals by name or purpose, then search one.
 
 ```sh
 nautical docs discover -- tar
 nautical docs search --tool tar -- extract
 ```
 
-Discovery leaves the index untouched. Search can index the installed manual automatically. Use `nautical docs read DOC_ID` with a returned document ID. If a manual is missing, import a trusted local reference through **Documentation**.
+Discovery leaves the index untouched. Search can index the installed manual automatically. Use `nautical docs read DOC_ID` with a returned document ID. If a manual is missing, import a trusted local reference through **Documentation**. All your projects share this index. Keep private project material out of imported manuals.
 
 **Online reference → Fetch page** or `nautical docs fetch` explicitly requests one HTTPS page from an approved host such as `man.archlinux.org`. Use the final URL without credentials or query parameters. The model cannot initiate downloads.
 
 ## Use a local model
 
-The installer leaves inference stopped. In **Models**, select an installed Light, Full or imported profile. Choose **Check launch**, then **Start model**. Automatic selection can use a matching CPU model if graphics memory is tight. Pick a provider under **Launch options**. For Light with a CPU model installed, the terminal command is `nautical-model start light --cpu`.
+The installer leaves inference stopped. In **Models**, select an installed Light, Full or imported profile. Pick a provider under **Launch options**, then choose **Check launch** and **Start model**. With a paired Light or Full installation, automatic selection can fall back to the matching CPU model when graphics memory is tight. To request Light on CPU, run `nautical-model start light --cpu`.
 
 Wait for **Running**. If loading stalls, select **Refresh** and check **Server details and model inventory**. In a terminal, use `nautical-model status` and then `nautical-model check`. The check uses synthetic questions and executes no tools.
 
@@ -58,6 +58,19 @@ For a general model or a `chat_only` recommendation, enable **Settings → Assis
 In the default mode, ask the model to explain a reading or look up a tool. It can request permitted observations and propose a change. Use `nautical chat --project workshop` for a conversation and `/exit` to leave. Choose **Stop** in Models or run `nautical-model stop` to release resources. Closing chat leaves the server running.
 
 Inference uses a local server with no automatic cloud fallback. A separately configured server may log or forward requests. Verify generated advice against measurements and manuals.
+
+### Try your own fine-tune
+
+On installed Nautical, set `PAIR` to the local directory of a Full export pair verified against a separately recorded digest of `provenance.json`. An import can show an unknown origin. A metadata label alone cannot establish provenance. Run `nautical-model list` and choose two unused names. Reusing one replaces its registration. Keep the files in place.
+
+```sh
+nautical-model import "$PAIR/bnb4" --name trial-full-gpu
+nautical-model import "$PAIR/full.gguf" --name trial-full-cpu
+nautical-model start custom --name trial-full-gpu --provider vllm-gpu --dry-run
+nautical-model start custom --name trial-full-cpu --cpu --dry-run
+```
+
+Each custom profile registers one format. Selecting the pair directory itself finds only the GGUF. Use `light.gguf` and distinct names for Light. Custom profiles lack the built-in 8 or 12 GiB session targets. Preview the provider available on your computer and review its memory budget. Omit `--dry-run` on the chosen command when ready.
 
 ## Remember a project
 
@@ -73,6 +86,8 @@ nautical memory map
 
 The map compares saved inventories. Add, correct or remove notes in **Memory**. Project notes stay in their project. Shared notes and an optional `nautical memory snapshot` are available across projects. Keep credentials and private logs out of chat and notes. The app provides no separate storage encryption.
 
+To resume a saved conversation, turn on **Save chat history** and run `nautical chat --project workshop --shared-history`. In the terminal, `/clear` resets this session and stops sharing. The saved transcript remains until you clear it separately.
+
 ## Preview and cancel a change
 
 Try this in an interactive terminal. The preview uses cached package information. Replace `CODE` with the one-use code it displays. Keep the code out of chat.
@@ -85,7 +100,7 @@ nautical audit --project workshop
 
 An executable preview lasts five minutes. An advisory preview cannot run. To proceed with an intended change, review a fresh preview and use `nautical approve --project workshop --confirm -- CODE`. Always match the project used for the preview. A chat reply cannot authorize it.
 
-**Package changes** require an interactive terminal. `nautical plan --project workshop install NAME` and the update example preview a full synchronized upgrade. Approval uses sudo and pacman with configured repositories, which may require network access. `nautical plan --project workshop remove NAME` targets one package. Keep a tested backup. Decline unexpected changes at pacman's final prompt. There is no automatic rollback.
+**Package changes** require an interactive terminal. Leave `--json` off when approving a package change. A rejected approval can consume the code. `nautical plan --project workshop install NAME` and the update example preview a full synchronized upgrade. Approval uses sudo and pacman with configured repositories, which may require network access. `nautical plan --project workshop remove NAME` targets one package. Keep a tested backup. Decline unexpected changes at pacman's final prompt. There is no automatic rollback.
 
 **Restarts** require an active, loaded system service. The installed defaults allow `bluetooth.service` and `cups.service`. Preview with `nautical plan --project workshop restart cups.service`. Restarts can interrupt work. Systemd and polkit control authorization. In chat, request a restart by exact service name. An executable proposal offers **Review and approve**, then **Approve**. **Dismiss** cancels it.
 
@@ -99,7 +114,7 @@ Press **Ctrl+,** for Settings. Choose **Save settings** after editing.
 | --- | --- |
 | Assistant | Edit the master prompt and style. Put key instructions in the first 1,100 characters. Instructions cannot grant permissions. |
 | Privacy | **Use saved memory** and **Use indexed documentation** start on. Switch either off to omit that context. Existing records remain. |
-| History | **Save chat history** starts off. Terminal sharing also requires `--shared-history`. **Clear this project’s chat history** removes its transcript and keeps notes. |
+| History | **Save chat history** starts off. This setting applies to all projects. Turning it off keeps existing transcripts. **Clear this project’s chat history** removes its transcript and keeps notes. |
 | Voice | Hold **Ctrl+Space** to dictate a draft. **Esc** cancels. **Show local wake listening** starts off and listening requires a manual start. |
 | Diagnostics | **Scheduled checks** start off. Choose **Disable** to stop daily quick reports from replacing your baseline. **Explain with the local model** or `--explain` requests a separate explanation without tools. |
 | Idle unloading | `nautical-model config set idle_unload_minutes 0` disables automatic unloading. Set it to `30` to restore the default before the next launch. |

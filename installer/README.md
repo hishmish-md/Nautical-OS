@@ -1,15 +1,15 @@
 # Nautical installer
 
-Start with a disposable x86-64 UEFI guest and an empty virtual disk. Keep physical disks out of the guest. A passing fixture suite alone cannot establish hardware support.
+Start with a [disposable x86-64 UEFI guest](../docs/try.md) and an empty virtual disk. Keep physical disks out of the guest. For a future [hardware trial](../docs/hardware.md), disconnect Windows, Arch and backup drives before booting the installer.
 
 ## Install from the live desktop
 
 1. Verify the ISO signature against a trusted project fingerprint and check its SHA-256 digest before booting. Leave the installation medium connected throughout setup.
-2. Choose **Install Nautical** or run `nautical-install`. Preview has no install payload. Desktop supports No model. Complete can offer all three choices depending on disk capacity and the available files.
-3. Select language, time zone, keyboard and model. The model page shows graphics hardware and RAM. It makes no assumptions about available VRAM. Full identifies the upstream Qwen 7B Instruct fallback when metadata declares `fine_tuned: false`.
+2. Choose **Install Nautical** or run `nautical-install` without arguments. This opens the privileged installer from the live account. Preview has no install payload. Desktop supports No model. Complete can offer all three choices depending on disk capacity and the available files.
+3. Select language, time zone, keyboard and model. For Dubai time with English dates and numbers, use the lower **Change…** on **Location** and choose `en_US.UTF-8` or `en_GB.UTF-8`. Test the keyboard layout. The model page shows graphics hardware and RAM. It makes no assumptions about available VRAM. Full identifies the upstream Qwen 7B Instruct fallback when metadata declares `fine_tuned: false`.
 4. Select the dedicated, empty drive. Verify its name and size before choosing **Erase disk**. Optional LUKS2 protects the system, home and application data. The EFI and boot filesystems remain readable before you enter the passphrase.
-5. Create the initial user. This account can use sudo with its own password. Root login and automatic login are disabled. Review the disk preview and confirm only after checking the exact target.
-6. After setup finishes, remove the media and select the new disk from the firmware boot menu. Nautical preserves the existing UEFI boot order. GRUB offers current Linux first, Linux LTS and an LTS text recovery entry.
+5. Create a user with a strong password of at least 10 characters for login and sudo. Root login and automatic login are disabled. Confirm only after checking the exact target. A failure after confirmation may leave the disk partially written.
+6. When setup finishes, power off, remove the media and select the new disk from the one-time firmware boot menu. A named Nautical entry may be absent. GRUB offers current Linux first, Linux LTS and an LTS text recovery entry. If encrypted, enter the unlock passphrase after GRUB, then sign in with your account password.
 
 | Selection | Minimum drive size | Offline payload |
 |---|---:|---|
@@ -21,7 +21,7 @@ The selection is recorded in `/etc/nautical/model-profile`. Start the selected r
 
 ## Disk and boot boundaries
 
-Setup requires 64-bit UEFI. It refuses detected Secure Boot and leaves firmware settings unchanged. This release supports a separate internal SSD or an isolated virtual disk. Shared drives, partition resizing, removable and USB targets, manual partitioning, LVM and BIOS boot are excluded.
+Setup requires 64-bit UEFI. It refuses detected Secure Boot. This release supports a separate internal SSD or an isolated virtual disk. Shared drives, partition resizing, removable and USB targets, manual partitioning, LVM and BIOS boot are excluded.
 
 The live shell exposes one argument-free sudo entry. The launcher records eligible disk fingerprints in a root-only session. The patched [Calamares](https://codeberg.org/Calamares/calamares) partition module passes only those disks to KPMcore. It skips OS probing and global mount or volume cleanup. A missing guard or session blocks installation.
 
@@ -58,6 +58,7 @@ The release tarball's detached signature was checked against the maintainer key 
 | `overlay/usr/lib/calamares/modules/` | Three Calamares job adapters |
 | `diagnostics/` | [Offline recovery audit](diagnostics/README.md) |
 | `addons/` | [Add models and the GPU runtime or remove a verified bundled model](addons/README.md) |
+| `updates/` | [Preview and apply signed updates to existing Nautical packages](updates/README.md) |
 | `rescue/` | [Prepare a one-boot recovery clone of a matching root snapshot](rescue/README.md) |
 | `tests/` | Filesystem fixtures, upstream schema checks and a synthetic GPT image |
 

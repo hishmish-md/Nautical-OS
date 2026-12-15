@@ -379,6 +379,7 @@ def _render_companion_strip() -> str:
         '<nav class="companion-strip" aria-label="Release companion pages">'
         '<div class="companion-strip-head">'
         '<h2 class="companion-strip-title">Explore Nautical</h2>'
+        '<a href="Details/Quick%20reference.html">Linux quick reference &#8599;</a>'
         '<a href="Details/Handbook/index.html">Search the offline handbook &#8599;</a>'
         "</div>"
         f'<div class="companion-grid">{"".join(cards)}</div>'
@@ -415,10 +416,10 @@ def render_html(
     linux_gpg_block = (
         f"iso={desktop['filename']}\n"
         f"# For Complete, set iso={complete['filename']}\n"
-        "gpg --show-keys --fingerprint nautical-builder.asc\n"
-        "gpg --batch --dearmor --output nautical-builder.gpg nautical-builder.asc\n"
-        'gpgv --keyring "$PWD/nautical-builder.gpg" "$iso.sig" "$iso"\n'
-        'sha256sum --check "$iso.sha256"'
+        "gpg --show-keys --fingerprint nautical.gpg\n"
+        f"# Compare the VALIDSIG fingerprint with your trusted record ({fingerprint}).\n"
+        'gpgv --status-fd 1 --keyring "$PWD/nautical.gpg" --weak-digest SHA1 -- "$iso.sig" "$iso" &&\n'
+        'sha256sum --check --strict -- "$iso.sha256"'
     )
 
     win_ps_block = (
@@ -514,7 +515,7 @@ def render_html(
             'and installed software stay across sessions.'
             '</p>'
             '<ul class="clean-list muted">'
-            '<li>Requires at least 20 GiB of real free disk space on both Windows and WSL to start, plus room to grow as the sparse virtual disk expands.</li>'
+            '<li>Check the minimum free space the launcher prints. Allow that much on both the Windows drive and WSL, plus room for your changes.</li>'
             '<li>Inherits the initial private VM account.</li>'
             '<li>Use <strong>Shut Down</strong> inside Nautical and wait for the window to close so the guest shuts down cleanly.</li>'
             '<li>Keep secrets out of this working copy, and close other previews before starting it.</li>'
@@ -1827,7 +1828,7 @@ dialog.lightbox::backdrop {{
     <div class="grid-2" style="margin-top: 1rem;">
       <div class="card">
         <h3>Manual check on Linux</h3>
-        <p class="muted">Run from the release folder containing the ISO, <code>.sig</code>, <code>.sha256</code>, and <code>nautical-builder.asc</code>.</p>
+        <p class="muted">Run from the release folder containing the ISO, <code>.sig</code>, <code>.sha256</code>, and <code>nautical.gpg</code>. Check the actual <code>VALIDSIG</code> fingerprint against your own trusted record. Stop on a mismatch or any error.</p>
         {_copy_block("Linux gpgv and sha256sum", linux_gpg_block, multiline=True)}
       </div>
 
@@ -1900,15 +1901,19 @@ dialog.lightbox::backdrop {{
     <div class="card">
       <h3>Linux KVM / QEMU workflow</h3>
       <p class="muted">
-        On a Linux workstation with KVM and OVMF, the repository helper creates an independent sparse 128 GiB virtual disk
-        with no network, no hardware passthrough, and no shared clipboard.
+        On Arch Linux, use a regular account with KVM access, GTK QEMU and OVMF. The helper expects
+        <code>OVMF_CODE.4m.fd</code> and <code>OVMF_VARS.4m.fd</code> under <code>/usr/share/edk2/x64/</code>.
+        Start in a trusted source checkout or extracted source tree, replace the media path below
+        and keep the printed directory for the new sparse 128 GiB guest disk.
       </p>
       {_copy_block(
           "Linux KVM trial commands",
-          'trial="$HOME/nautical-trial"\n'
-          'python qa/guest.py "$trial" init\n'
-          f'python qa/guest.py "$trial" boot --iso ./{desktop["filename"]} --graphics virtio --window --ram 6144\n'
-          '# After installation, boot the virtual disk without the ISO (add --temporary for throwaway runs):\n'
+          'media="/absolute/path/to/verified/release"\n'
+          'trial=$(mktemp -d "$HOME/nautical-trial.XXXXXXXX")/guest &&\n'
+          'echo "$trial" &&\n'
+          'python qa/guest.py "$trial" init &&\n'
+          f'python qa/guest.py "$trial" boot --iso "$media/{desktop["filename"]}" --graphics virtio --window --ram 6144\n'
+          '# After a successful install, boot again in this shell without the ISO.\n'
           'python qa/guest.py "$trial" boot --graphics virtio --window --ram 8192',
           multiline=True,
       )}
@@ -1958,6 +1963,7 @@ dialog.lightbox::backdrop {{
         <li>
           <div>
             <strong>Choose locale, keyboard, and model tier.</strong>
+            To keep English dates and numbers in another time zone, use the lower <strong>Change</strong> button on Location.
             Desktop offers <strong>No model</strong>, while Complete offers <strong>No model</strong>, <strong>Light</strong>,
             or <strong>Full</strong> depending on target disk size. The model page displays detected graphics and RAM
             without assuming available VRAM.
@@ -1974,7 +1980,8 @@ dialog.lightbox::backdrop {{
           <div>
             <strong>Create your user and review the summary.</strong>
             This account has <code>sudo</code> access with its own password. Root login and automatic login are disabled.
-            Before partitioning, the installer verifies all selected signed manifests and digests.
+            Before partitioning, the installer verifies the selected signed payloads.
+            If installation fails after confirmation, the disk may be partially written. Stop and inspect the target before retrying.
           </div>
         </li>
         <li>
@@ -2432,7 +2439,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--companions",
         action="store_true",
-        help="Include the offline handbook, six companion pages and prepared Windows host launch choices.",
+        help="Include the offline handbook, Linux quick reference, six companion pages and prepared Windows host launch choices.",
     )
     return parser
 

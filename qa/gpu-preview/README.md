@@ -10,10 +10,12 @@ Try “What is a Linux process group? Give a short example.” for an offline re
 | `/status` | Check the provider, health, context and memory |
 | `/check` | Run short synthetic compatibility checks |
 | `/quick` | Collect local readings inside the temporary Linux environment |
-| `/clear` | Drop the conversation from the session |
+| `/clear` | Clear recent questions and answers from the console's memory |
 | `/quit` | Close the model, discard temporary state and release GPU resources |
 
-This lab stays loaded until you leave. It runs in the foreground and has no idle timer. The installed Nautical desktop has a separate idle timer. A first reply may take longer than later ones.
+The console offers the prepared Light and Full models only. To try a private Colab export, use **Models → Import an existing model** on installed Nautical after verifying the export.
+
+The model stays loaded until you leave. This foreground session has no idle timer. `/clear` leaves the temporary manual index and terminal scrollback intact. Use `/quit` and reopen the console for a fresh temporary home. The installed Nautical desktop has a separate idle timer.
 
 System readings describe the WSL session, including Linux kernel counters and the builder's package list. They cannot tell you what is installed inside a separate VM or on your Windows or Arch disks. A missing service is common here. The session has no external network, approval commands or access to your Windows home. Use the VM to try desktop administration and approvals.
 

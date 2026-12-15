@@ -1,10 +1,12 @@
 # Private training handoff · Nautical v2.1
 
-**Already have an adapter or merged export?** Follow [Prepare a paired distro model](EXPORT.md) to create the vLLM NF4 and llama.cpp GGUF payloads from the same FP16 source, verify the transfer and hand it to the existing profile signer. Training is unnecessary for this path.
+**Already have a completed v2.1 adapter or merged export?** Follow [Prepare a paired distro model](EXPORT.md) to create the vLLM NF4 and llama.cpp GGUF payloads from the same FP16 source and verify the transfer. You can skip training.
 
 **Private evaluation only.** The training records are synthetic and their generation rights remain unresolved. Nothing in this directory grants permission to train, publish, share, redistribute or add model files to an ISO. Use the source review and checksum steps first. Only perform a model stage after the owner has established authority for that particular private use. Keep all jobs, outputs, reviews and model files outside the repository.
 
 The source of truth is the owner's unchanged `Nautical-v2.1.zip`. The optional companion `Nautical-v2.1.ipynb` can be verified without opening or executing it. The old kit README inside the archive uses v2 filenames. Follow the v2.1 hashes here.
+
+**Check which run you have.** The [shipped models](../docs/release.md) use the original v2 Light run and a separate v2.1 Full run. They share the revised data hash and have different runner signatures. These tools require v2.1 for both tiers. Keep original v2 artifacts and verification records separate. Stop on a signature mismatch and check the source.
 
 | Reference | SHA-256 |
 | --- | --- |
@@ -128,6 +130,10 @@ The launcher also verifies the merged source before quantizing and each new expo
 
 ## 7. Hand off one verified export privately
 
+For an existing [Colab run](COLAB.md), locate `MyDrive/Nautical-private-runs/TIER/RUN` in the example layout. Cell 12 copies one export at a time. For local verification, copy only the needed artifacts into a fresh private directory outside the checkout. Set `JOB` to that directory and keep the original job intact.
+
+For a paired build, retain `JOB/merged/`, `JOB/bnb4/` and the adjacent `JOB/bnb4-origin.json` from the same run. Cell 12 leaves the receipt in the original job. Preserve both `inventory_sha256` values independently and compare them after transfer. Continue with [the paired workflow](EXPORT.md). If you have only the completed adapter, follow its standalone adapter route.
+
 Choose `KIND=merged` or `KIND=bnb4`. Use a fresh private destination and keep the original export unchanged.
 
 ```bash
@@ -138,7 +144,7 @@ DEST="$PRIVATE/handoff/$TIER-$RUN-$KIND"
 "$PY" -B training/verify_export.py "$DEST" --tier "$TIER" --format "$KIND"
 ```
 
-The static verifier checks manifest digests, membership, tier, profile, raw/code signatures, provider, declared precision, quantization metadata, tensor bounds and shard-index consistency. It never loads a model. Hashes identify bytes relative to a trusted manifest. They cannot prove the weights were trained as claimed. Keep a separately trusted digest for transport. Pass only the verified export directory to a local runtime operator. Leave the entire dataset, training job, adapter and evaluation logs in the private workspace. No automatic installation or publication occurs.
+The static verifier checks manifest digests, membership, tier, profile, raw/code signatures, provider, declared precision, quantization metadata, tensor bounds and shard-index consistency. It never loads a model. Compare `inventory_sha256` with the separately retained value. Matching hashes cannot prove the weights were trained as claimed. Pass only the verified export directory to a local runtime operator. Leave the dataset, training job, adapter and evaluation logs in the private workspace. No automatic installation or publication occurs.
 
 ## Test the handoff alone
 

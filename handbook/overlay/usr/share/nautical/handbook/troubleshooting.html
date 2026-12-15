@@ -63,7 +63,8 @@
       </section>
 
       <h2 id="diagnostics">Run a diagnosis on demand</h2>
-      <p>Open <strong>Diagnostics</strong> with <kbd>Super</kbd> + <kbd>Shift</kbd> + <kbd>D</kbd>, or choose one command below. Checks run with your current permissions. A missing reading may mean the device or permission is unavailable.</p>
+      <p>Open <strong>Control Center → System tools → Diagnostics</strong> on either desktop. In Hyprland, <kbd>Super</kbd> + <kbd>Shift</kbd> + <kbd>D</kbd> opens the same page. In Openbox, that shortcut opens a desktop and graphics report in a terminal.</p>
+      <p>You can also run one of the checks below with your current permissions. A missing reading may mean the device or permission is unavailable.</p>
       <pre><code>nautical diagnose --quick
 nautical diagnose --full
 nautical diagnose --gpu
@@ -113,7 +114,7 @@ nautical diagnose --docker --project harbor --service web --compare</code></pre>
         <li><strong>Linux LTS (<code>linux-lts</code>):</strong> Long-Term Support kernel (paired with <code>nvidia-open-lts</code>). Choose this if a mainline kernel update causes Wi-Fi, GPU, or suspend regressions.</li>
         <li><strong>Nautical Linux LTS - Text recovery:</strong> Boots <code>linux-lts</code> with basic graphics directly to a regular console login prompt. Sign in with your normal user account (root login is disabled), inspect logs with <code>journalctl -b -1 -p err</code>, or run <code>nautical-recovery status</code>.</li>
       </ol>
-      <p>If the graphical session freezes while booted, press <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>F3</kbd> to switch to a text console (TTY3), sign in, and diagnose safely. Press <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>F2</kbd> (or <kbd>F1</kbd>) to return. For live-media snapshot recovery, see <a href="recovery.html#one-boot-rescue">One-Boot Recovery Clone</a> and <code>/usr/share/doc/nautical-rescue/README.md</code>.</p>
+      <p>If the graphical session freezes while booted, press <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>F3</kbd> to switch to a text console (TTY3), sign in, and diagnose safely. To return, try <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>F2</kbd> or <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>F1</kbd>. For live-media snapshot recovery, see <a href="recovery.html#one-boot-rescue">One-Boot Recovery Clone</a> and <code>/usr/share/doc/nautical-rescue/README.md</code>.</p>
 
       <h2 id="uefi-boot-workaround">Find the dedicated drive in UEFI</h2>
       <p>Nautical uses <code>grub-install --no-nvram</code> and creates an EFI fallback file. A permanent firmware menu entry may be absent. Remove the installation USB after shutdown, keep original system drives disconnected and use the one-time disk menu.</p>
@@ -153,9 +154,11 @@ nautical diagnose --docker --project harbor --service web --compare</code></pre>
       <h2 id="nvidia">Check NVIDIA graphics and model memory</h2>
       <p>The target includes <code>nvidia-open</code>, <code>nvidia-open-lts</code> and <code>nvidia-utils</code>. Run <code>nautical-hardware-check</code> as your normal desktop user under each installed kernel. Compare the running kernel, driver binding, module versions and available VRAM. A live desktop or a successful driver query alone cannot confirm acceleration.</p>
       <p>Light targets 8 GiB and Full targets 12 GiB total VRAM, including the desktop. Confirm the active provider with <code>nautical-model status</code>. Close competing workloads or try <code>nautical-model start light --cpu</code> with Light installed. See <a href="assistant.html#profiles-headroom">model choices and CPU fallback</a>.</p>
-      <p>If a graphical login fails, try Openbox, then LTS or text recovery. For a new machine, test one monitor first. Check audio, screen sharing and lock behavior before testing an attended suspend with work saved. Native NVIDIA, CUDA, multi-monitor and sleep behavior require physical testing.</p>
+      <p>If Hyprland returns you to the login screen, press <kbd>F1</kbd> to select <strong>Nautical Fallback (Openbox X11)</strong> and sign in again. If the login screen never appears, boot <strong>Nautical Linux LTS - Text recovery</strong> in GRUB and check <code>systemctl status sddm</code>. If both kernels fail, follow the <a href="recovery.html#offline-root-audit">offline inspection steps</a>.</p>
+      <p>For a new machine, test one monitor first. Check audio, screen sharing and lock behavior before testing an attended suspend with work saved. Native NVIDIA, CUDA, multi-monitor and sleep behavior require physical testing.</p>
 
       <h2 id="audio-network-portals">Audio, Networking &amp; Screen Sharing</h2>
+      <p>The supplied preview and practice VMs have no microphone. Playback requires WSLg audio when the VM starts. Check output and volume in <strong>Control Center → Devices → Sound and microphones</strong>.</p>
       <pre><code># PipeWire / WirePlumber audio status &amp; unmute
 wpctl status
 wpctl set-mute @DEFAULT_AUDIO_SINK@ 0

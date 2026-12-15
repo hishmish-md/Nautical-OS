@@ -93,18 +93,18 @@ nautical-recovery maintenance</code></pre>
           <pre><code>nautical-model list
 nautical-model start light --dry-run
 nautical-model start light
-nautical-model status
-nautical-model stop</code></pre>
+nautical-model status</code></pre>
         </li>
         <li><strong>Custom GGUF.</strong> Replace the example path with a compatible file you trust. Import keeps the original file in place.
           <pre><code>nautical-model import /path/to/model.gguf --name my-model --set-default
 nautical-model start custom --cpu
-nautical-model stop</code></pre>
+nautical-model status</code></pre>
         </li>
       </ul>
+      <p>In the prepared Light VM, choose <strong>Models → Light</strong>, open <strong>Launch options</strong>, select <strong>GGUF · CPU</strong> and click <strong>Start model</strong>. Wait for <strong>Model ready</strong> before opening <strong>Assistant</strong>. In a terminal, check <code>nautical-model status</code> for <code>health: ready</code>. If startup fails, review the diagnostic. Use <code>nautical-model stop</code> when finished.</p>
 
       <h3>4. Offline Docs, Memory &amp; Prompt Setup</h3>
-      <p>Start by indexing a local manual. Read <a href="assistant.html#first-steps-assistant">the four assistant layers</a> and <a href="assistant.html#prompts-preferences">edit your master prompt</a> when ready.</p>
+      <p>Try “free space” in <a href="assistant.html#docs-and-changes">Documentation → Quick reference</a>. Built-in topics need no model or indexing. For a tool's own documentation, index a local manual. Read <a href="assistant.html#first-steps-assistant">the four assistant layers</a> and <a href="assistant.html#prompts-preferences">edit your master prompt</a> when ready.</p>
       <pre><code>nautical docs index tar
 nautical docs search --tool tar -- extract
 nautical prompt init</code></pre>

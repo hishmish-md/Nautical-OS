@@ -1,8 +1,7 @@
 """Read-only hardware and installation media preflight checks for Nautical Live.
 
-Media payload checks mirror /usr/lib/nautical-installer/media.py structural
-manifest and regular-file validation without hashing multi-gigabyte payloads
-(the installer performs full SHA-256 verification upon profile selection).
+These checks describe visible files and devices. The installer independently
+verifies selected signatures, payload digests and target eligibility.
 """
 
 from __future__ import annotations
@@ -99,8 +98,23 @@ class DiskDeviceInfo:
     size_bytes: int
     size_human: str
     model: str
-    removable: bool
-    partition_count: int
+    removable: bool | None
+    partition_count: int | None
+
+    def summary(self) -> str:
+        # A fixed USB bridge may report removable=0. Only the installer can
+        # determine transport, signatures, active use and target eligibility.
+        details = []
+        if self.removable:
+            details.append("removable")
+        if self.partition_count is None:
+            details.append("partition count unknown")
+        elif self.partition_count == 0:
+            details.append("no partitions detected")
+        else:
+            count = self.partition_count
+            details.append(f"{count} partition{'s' if count != 1 else ''}")
+        return f"/dev/{self.name} · {self.size_human} · {self.model} ({', '.join(details)})"
 
 
 @dataclass(frozen=True)
@@ -130,20 +144,20 @@ class PreflightReport:
 
     def profiles_summary(self) -> str:
         if not self.media.system_ready:
-            return "Live desktop only (no install payload)"
+            return "System image missing or invalid"
         names = self.available_profile_names
         if names:
             return ", ".join(names) + " (+ No model)"
-        return "No model (Desktop-only ISO)"
+        return "No bundled model detected"
 
     def compact_status_line(self) -> str:
         parts = [self.firmware.label, self.memory.label]
         if not self.media.system_ready:
-            parts.append("Live-only media")
+            parts.append("System image unavailable")
         elif self.available_profile_names:
             parts.append("Models: " + " / ".join(self.available_profile_names))
         else:
-            parts.append("Desktop ISO (No model)")
+            parts.append("No bundled model detected")
         return "  ·  ".join(parts)
 
 
@@ -189,9 +203,9 @@ def probe_firmware(efi_dir: Path | None = None) -> FirmwareInfo:
             is_uefi=True,
             bitness=64,
             secure_boot_enabled=None,
-            status="warn",
+            status="error",
             label="UEFI (64-bit)",
-            detail="64-bit UEFI detected, but /sys/firmware/efi/efivars is unavailable.",
+            detail="The required UEFI variable interface is unavailable. Installation cannot proceed.",
         )
 
     sb_flag = efivars / SECURE_BOOT_VAR
@@ -199,14 +213,22 @@ def probe_firmware(efi_dir: Path | None = None) -> FirmwareInfo:
     if sb_flag.exists():
         try:
             data = sb_flag.read_bytes()
-            if len(data) == 5 and data[4] == 0:
-                secure_boot_enabled = False
-            else:
-                secure_boot_enabled = True
+            if len(data) == 5 and data[4] in (0, 1):
+                secure_boot_enabled = bool(data[4])
         except OSError:
             secure_boot_enabled = None
 
-    if secure_boot_enabled is True:
+    if secure_boot_enabled is None:
+        return FirmwareInfo(
+            is_uefi=True,
+            bitness=64,
+            secure_boot_enabled=None,
+            status="warn",
+            label="UEFI (Secure Boot unknown)",
+            detail="Some VMs omit this setting. Confirm Secure Boot is off before installing.",
+        )
+
+    if secure_boot_enabled:
         return FirmwareInfo(
             is_uefi=True,
             bitness=64,
@@ -214,8 +236,7 @@ def probe_firmware(efi_dir: Path | None = None) -> FirmwareInfo:
             status="error",
             label="UEFI (Secure Boot On)",
             detail=(
-                "This image does not support Secure Boot. Disable Secure Boot in firmware "
-                "settings before installing; Nautical leaves firmware variables unchanged."
+                "Nautical requires Secure Boot off. If another system needs it, use a VM."
             ),
         )
 
@@ -226,8 +247,7 @@ def probe_firmware(efi_dir: Path | None = None) -> FirmwareInfo:
         status="ok",
         label="UEFI (64-bit)",
         detail=(
-            "64-bit UEFI active and ready. Boot order is not altered; select Nautical "
-            "via your firmware boot menu after installation."
+            "Secure Boot is off. After installation, choose the target disk in the one-time firmware menu."
         ),
     )
 
@@ -275,18 +295,10 @@ def probe_memory(meminfo_path: Path | None = None) -> MemoryInfo:
     if avail_bytes is not None:
         avail_note = f" ({format_bytes(avail_bytes)} currently available)"
 
-    if total_gib < 4.0:
-        status: StatusLevel = "warn"
-        detail = f"{format_bytes(total_bytes)} detected{avail_note}. Below 4 GiB; a lean No-model installation is recommended."
-    elif total_gib < 8.0:
-        status = "ok"
-        detail = f"{format_bytes(total_bytes)} detected{avail_note}. Suitable for No-model or Light model installations."
-    elif total_gib < 16.0:
-        status = "ok"
-        detail = f"{format_bytes(total_bytes)} detected{avail_note}. Comfortable for desktop and Light models; check GPU memory for Full."
-    else:
-        status = "ok"
-        detail = f"{format_bytes(total_bytes)} detected{avail_note}. Ready for No-model, Light, and Full model profiles."
+    status: StatusLevel = "warn" if total_gib < 4.0 else "ok"
+    detail = f"{format_bytes(total_bytes)} detected{avail_note}. "
+    detail += ("Memory is limited. Choose No model." if total_gib < 4.0
+               else "Model performance also depends on the workload. Check GPU memory separately.")
 
     return MemoryInfo(
         total_bytes=total_bytes,
@@ -346,9 +358,9 @@ def _probe_squashfs_image(media_root: Path, image_rel: str) -> tuple[bool, int, 
         if len(sums) != 1 or image_name not in sums:
             raise ValueError(f"Invalid checksum manifest for {image_rel}.")
         size = _check_regular_file(media_root, image_rel, allow_empty=False)
-        return True, size, f"Verified manifest ({format_bytes(size)})"
-    except (OSError, ValueError) as exc:
-        return False, 0, str(exc)
+        return True, size, f"File and checksum list found ({format_bytes(size)})"
+    except (OSError, ValueError):
+        return False, 0, "Image or checksum list missing or invalid"
 
 
 def _read_full_model_disclosure(media_root: Path) -> tuple[str, str | None]:
@@ -396,7 +408,7 @@ def _probe_single_profile(
             file_count=0,
             total_bytes=0,
             status="info",
-            summary="Unavailable (system image target.sfs missing)",
+            summary="System image unavailable",
             reason="System image x86_64/target.sfs is missing or invalid.",
         )
 
@@ -410,7 +422,7 @@ def _probe_single_profile(
             file_count=0,
             total_bytes=0,
             status="info",
-            summary="Not bundled on this ISO (runtime.sfs absent)",
+            summary="Model runtime unavailable",
             reason="Local AI runtime image runtime/runtime.sfs is missing or invalid.",
         )
 
@@ -454,7 +466,7 @@ def _probe_single_profile(
 
         file_count = len(models)
         noun = "file" if file_count == 1 else "files"
-        summary = f"Manifest valid ({file_count} {noun}, {format_bytes(total_bytes)})"
+        summary = f"Found {file_count} {noun} ({format_bytes(total_bytes)})"
         return ModelProfileInfo(
             key=profile,
             title=title,
@@ -469,7 +481,7 @@ def _probe_single_profile(
         )
     except (OSError, ValueError) as exc:
         reason = str(exc)
-        summary = "Not present on media" if not exists else f"Invalid payload: {reason}"
+        summary = "Not present on media" if not exists else "Check model files and checksum list"
         return ModelProfileInfo(
             key=profile,
             title=default_title,
@@ -507,13 +519,13 @@ def probe_media_payload(
 
     if not system_ready:
         mode: MediaMode = "live-only"
-        mode_label = "Live Desktop Only (No install payload)"
+        mode_label = "System image unavailable"
     elif any(p.available for p in profiles):
         mode = "complete"
-        mode_label = "Complete ISO (Desktop + Local AI)"
+        mode_label = "Model files found"
     else:
         mode = "desktop"
-        mode_label = "Desktop ISO (No-model only)"
+        mode_label = "System image found"
 
     payload = MediaPayloadInfo(
         media_root=str(media_root),
@@ -556,12 +568,13 @@ def probe_disks(sys_block: Path | None = None) -> tuple[DiskDeviceInfo, ...]:
             continue
 
         size_bytes = sectors * 512
-        removable = False
+        removable = None
         try:
             rem_text = (entry / "removable").read_text(encoding="utf-8", errors="ignore").strip()
-            removable = rem_text == "1"
+            if rem_text in ("0", "1"):
+                removable = rem_text == "1"
         except OSError:
-            removable = False
+            pass
 
         model = ""
         for model_rel in ("device/model", "device/name"):
@@ -574,20 +587,20 @@ def probe_disks(sys_block: Path | None = None) -> tuple[DiskDeviceInfo, ...]:
             except OSError:
                 continue
 
-        partition_count = 0
+        partition_count: int | None = 0
         try:
             for child in entry.iterdir():
                 if child.is_dir() and child.name.startswith(name) and (child / "partition").is_file():
                     partition_count += 1
         except OSError:
-            partition_count = 0
+            partition_count = None
 
         devices.append(
             DiskDeviceInfo(
                 name=name,
                 size_bytes=size_bytes,
                 size_human=format_bytes(size_bytes),
-                model=model or "Storage device",
+                model=model[:80] if model and model.isprintable() else "Storage device",
                 removable=removable,
                 partition_count=partition_count,
             )

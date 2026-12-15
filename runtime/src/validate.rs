@@ -75,7 +75,7 @@ impl ModelInspection {
                 }
                 parts.join(", ")
             }
-            None => "upstream (unmarked)".into(),
+            None => "unknown (unmarked)".into(),
         }
     }
 }
@@ -93,11 +93,33 @@ pub fn load_origin_metadata(model_path: &Path) -> Option<ModelOriginMetadata> {
             return None;
         }
     };
-    if !candidate.is_file() {
+    // This file is an optional display hint, never a trust decision. A raw
+    // training export has profile.id instead of the packager's tier name.
+    const LIMIT: u64 = 64 * 1024;
+    let stat = fs::symlink_metadata(&candidate).ok()?;
+    if !stat.is_file() || stat.len() > LIMIT {
         return None;
     }
-    let raw = fs::read_to_string(&candidate).ok()?;
-    serde_json::from_str::<ModelOriginMetadata>(&raw).ok()
+    let mut raw = Vec::new();
+    File::open(candidate).ok()?.take(LIMIT + 1).read_to_end(&mut raw).ok()?;
+    if raw.len() as u64 > LIMIT {
+        return None;
+    }
+    let mut value: Value = serde_json::from_slice(&raw).ok()?;
+    if value.get("profile").is_some_and(Value::is_object) {
+        let profile = value.as_object_mut()?.remove("profile")?;
+        if value.get("base_model").is_none() {
+            value["base_model"] = profile.get("id")?.clone();
+        }
+    }
+    let mut display: ModelOriginMetadata = serde_json::from_value(value).ok()?;
+    // Identifiers can be displayed in the terminal and parsed as status lines.
+    display.base_model = display.base_model.filter(|id| {
+        !id.is_empty()
+            && id.len() <= 256
+            && id.bytes().all(|c| c.is_ascii_alphanumeric() || b"-_./:@+".contains(&c))
+    });
+    Some(display)
 }
 
 /// Validates a user-supplied path for safety and canonicalizes it.

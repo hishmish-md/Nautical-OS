@@ -24,28 +24,36 @@ HANDBOOK_TOPICS: tuple[HandbookTopic, ...] = (
     HandbookTopic(
         slug="before-install",
         title="Before You Install",
-        subtitle="Dedicated empty internal disk, 64-bit UEFI, and preserving existing OS drives.",
+        subtitle="Use an empty virtual disk first. Disconnect other drives for hardware trials.",
         sections=(
             HandbookSection(
                 heading="Dedicated Empty Internal Disk Only",
                 paragraphs=(
-                    "Nautical installs only onto a whole, dedicated, empty internal disk with no existing partition table, filesystem signatures, or data at either end. Removable drives are excluded.",
-                    "Separate Windows disks and any other existing installations are preserved and never modified or repartitioned.",
+                    "Setup erases the entire selected disk. Back up important files first. For a physical trial, power off and disconnect your Windows, Arch and backup drives before booting this image.",
                 ),
                 bullets=(
                     "Minimum dedicated disk size: 35 GiB for No model, or 80 GiB with Light or Full local AI.",
-                    "Any drive with Windows, another OS, or existing partitions is automatically excluded by the installer's disk guard.",
-                    "Double-check the empty target drive in the installer before confirming.",
+                    "The installer excludes removable drives, partitions, detected signatures and disks with data at either end. A disk can still have data in the middle.",
+                    "Check the model and capacity before choosing Erase disk. Cancel if you cannot identify the drive.",
                 ),
             ),
             HandbookSection(
                 heading="64-Bit UEFI & Manual Firmware Choice",
                 paragraphs=(
-                    "Nautical requires 64-bit UEFI firmware with Secure Boot disabled. The installer writes GRUB with --no-nvram so your motherboard's firmware variables and existing boot order stay untouched.",
+                    "Nautical requires 64-bit UEFI with Secure Boot off. Use a VM if another system needs Secure Boot. GRUB uses --no-nvram, so there may be no named Nautical boot entry.",
                 ),
                 bullets=(
-                    "After installation, choose Nautical manually from your firmware boot menu (or set it in UEFI setup) while keeping your separate Windows disk intact.",
-                    "If System Check reports Legacy BIOS, 32-bit UEFI, or Secure Boot enabled, adjust firmware settings and reboot into 64-bit UEFI mode.",
+                    "Keep the installer media connected until setup finishes. Power off, remove the media and choose the new disk from the one-time firmware menu.",
+                ),
+            ),
+            HandbookSection(
+                heading="Region and Account",
+                paragraphs=(
+                    "On Location, Dubai can suggest Arabic dates and numbers even with English menus. To keep Dubai time with English formats, use the lower Change… button and choose en_US.UTF-8 or en_GB.UTF-8.",
+                ),
+                bullets=(
+                    "Test your keyboard layout before entering a passphrase or password.",
+                    "Create your own login with a strong password of at least 10 characters. Use that password for administrator prompts on the installed system.",
                 ),
             ),
         ),
@@ -64,13 +72,13 @@ HANDBOOK_TOPICS: tuple[HandbookTopic, ...] = (
                 bullets=(
                     "Encrypted when enabled: Btrfs root (/), /home, /var/lib/nautical/models, /var/log, /var/cache, and /var/lib/docker.",
                     "Unencrypted: /boot (2 GiB ext4) and /boot/efi (512 MiB EFI System Partition).",
-                    "Choose a passphrase you can remember—there is no cloud escrow or remote recovery key.",
+                    "Keep the passphrase separately. Enter it after GRUB at each boot, then sign in with your account password. Nautical keeps no recovery key.",
                 ),
             ),
             HandbookSection(
                 heading="Offline-First Live Session",
                 paragraphs=(
-                    "This welcome application and the Nautical installer work completely offline. No account sign-in is required, and no telemetry is sent from the live environment.",
+                    "Welcome and setup work offline. Ethernet may connect automatically. Leave the cable unplugged and Wi-Fi disconnected for an offline trial.",
                 ),
             ),
         ),
@@ -112,9 +120,9 @@ HANDBOOK_TOPICS: tuple[HandbookTopic, ...] = (
                     "Every utility button uses tools included in the live package set—no extra desktop suite or web browser is required:",
                 ),
                 bullets=(
-                    "Terminal (xterm): Inspect disks with lsblk, check network state, or inspect installer output.",
-                    "Files (Thunar): Browse local directories or external backups read-only.",
-                    "Network (nm-connection-editor): Configure Wi-Fi, Ethernet, static IP, or VPN connections.",
+                    "Use Terminal to inspect visible disks with lsblk.",
+                    "Files opens Thunar with your session permissions. It can change writable files. Leave other drives disconnected.",
+                    "Network opens the connection editor. Installation works without a connection.",
                 ),
             ),
             HandbookSection(
@@ -140,13 +148,13 @@ HANDBOOK_TOPICS: tuple[HandbookTopic, ...] = (
             HandbookSection(
                 heading="Common Live Session Checks",
                 paragraphs=(
-                    "This welcome app never modifies drives or escalates privileges. If Install Nautical exits with an error, its message is displayed at the bottom of the card and no disks are changed.",
+                    "System Check is read-only. Install Nautical opens an installer with administrator privileges. If it stops after confirmation, the selected disk may be partially written. Stop and check its state before retrying.",
                 ),
                 bullets=(
-                    "No suitable empty disk: Ensure a separate internal disk (35 GiB+ or 80 GiB+ with AI) has no partition table, filesystem signatures, or data at either end.",
-                    "Live desktop only: If x86_64/target.sfs is missing, boot the Desktop or Complete ISO to install.",
-                    "Desktop-only ISO: If only target.sfs is present (no runtime.sfs or model manifests), proceed with a No-model installation.",
-                    "Openbox recovery: Right-click the desktop, press Super+Space to reopen Welcome, or Super+Enter to open xterm.",
+                    "If a drive is missing, check its capacity and identity. Never erase an unfamiliar drive to make it appear.",
+                    "If setup fails after writing to a test VM disk, keep it for inspection and start a fresh trial with a new blank disk.",
+                    "The live launcher needs no password. If permission fails or the system image is unavailable, boot a verified Desktop or Complete ISO again.",
+                    "Right-click the desktop for the menu. Super+Space reopens Welcome. Super+Enter opens a terminal.",
                 ),
             ),
         ),

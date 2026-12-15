@@ -54,62 +54,54 @@ def launch_detached(
             close_fds=True,
             start_new_session=True,
         )
-    except OSError as exc:
-        return LaunchResult(False, f"Could not start {friendly_name}: {exc}")
+    except OSError:
+        return LaunchResult(False, f"Could not start {friendly_name}. Check the live image.")
 
     return LaunchResult(True, f"Launched {friendly_name}.")
 
 
+# Only fixed launcher diagnostics may select a hint. Never echo installer
+# output, paths, exception strings or user entries into the Welcome window.
+_LAUNCH_HINTS = {
+    "sudo: a password is required":
+        "The live installer permission is unavailable. Boot the verified ISO again.",
+    "Could not launch Nautical: No suitable empty disk was found.":
+        "No suitable empty disk was found. Check the dedicated target and its capacity.",
+    "Could not launch Nautical: Nautical needs 64-bit UEFI. Boot the live image in UEFI mode.":
+        "Boot the verified image in 64-bit UEFI mode.",
+    "Could not launch Nautical: Another installer is already running.":
+        "Another installer is already running. Return to that window.",
+    "Could not launch Nautical: This image contains only the live desktop. Use the Desktop or Complete image to install Nautical.":
+        "Use a verified Desktop or Complete image to install Nautical.",
+}
+_DISK_WARNING = "If you confirmed installation, the target may be partially written. Check it before retrying."
+
+
 def format_installer_exit(returncode: int, stdout: str = "", stderr: str = "") -> LaunchResult:
-    """Turn an installer exit status and captured output into a clear user message."""
+    """Translate an exit status without inferring whether the disk changed."""
     if returncode == 0:
-        return LaunchResult(True, "Nautical Installer exited normally.")
-
-    raw = (stderr or stdout or "").strip()
-    lines = [line.strip() for line in raw.splitlines() if line.strip()]
-    detail = " ".join(lines)
-    if detail.startswith("Could not launch Nautical:"):
-        detail = detail.split(":", 1)[1].strip()
-
-    lower = detail.lower()
-    if "a password is required" in lower or "not allowed to execute" in lower:
-        return LaunchResult(
-            False,
-            "Nautical Installer could not start: the live session installer permission rule "
-            "is missing or inactive. No disks were changed.",
-        )
-
-    if detail:
-        if len(detail) > 280:
-            detail = detail[:277].rstrip() + "..."
-        if "no disk" not in lower and "not changed" not in lower:
-            detail = f"{detail} No disks were changed."
-        return LaunchResult(False, f"Installer stopped (exit {returncode}): {detail}")
-
-    return LaunchResult(
-        False,
-        f"Nautical Installer exited with status {returncode}. "
-        "Open Terminal (Alt+T or Super+Enter) and run /usr/bin/nautical-install to inspect details.",
-    )
+        return LaunchResult(True, "Installer closed.")
+    first_line = stderr[:256].partition("\n")[0].rstrip("\r")
+    if returncode == 1 and not stdout and first_line in _LAUNCH_HINTS:
+        return LaunchResult(False, _LAUNCH_HINTS[first_line])
+    return LaunchResult(False, f"Installer stopped (exit {returncode}). {_DISK_WARNING} See Handbook → Troubleshooting.")
 
 
 def launch_installer(
     *,
     binary: str = INSTALLER_BINARY,
     on_exit: Callable[[LaunchResult], None] | None = None,
-) -> tuple[LaunchResult, subprocess.Popen[str] | None]:
+) -> tuple[LaunchResult, subprocess.Popen[bytes] | None]:
     """Launch /usr/bin/nautical-install with zero arguments as the current live user.
 
-    If on_exit is provided, a daemon thread waits for the process and reports
-    captured stderr/exit status via on_exit without blocking the GTK main loop.
+    A daemon thread can report a fixed status message without blocking GTK.
     """
     resolved = _resolve_executable(binary)
     if not resolved:
         return (
             LaunchResult(
                 False,
-                f"Nautical Installer was not found at '{binary}'. "
-                "Verify that the installer overlay is included in this live image.",
+                "Installer launcher unavailable. Boot a verified Desktop or Complete image.",
             ),
             None,
         )
@@ -118,26 +110,30 @@ def launch_installer(
         proc = subprocess.Popen(
             [resolved],
             stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE if on_exit is not None else subprocess.DEVNULL,
             close_fds=True,
             start_new_session=True,
         )
-    except OSError as exc:
+    except OSError:
         return (
-            LaunchResult(False, f"Could not start Nautical Installer: {exc}"),
+            LaunchResult(False, "Could not start the installer. Check the live image."),
             None,
         )
 
     if on_exit is not None:
         def _watch() -> None:
             try:
-                stdout, stderr = proc.communicate()
-                code = proc.returncode if proc.returncode is not None else 1
-                result = format_installer_exit(code, stdout or "", stderr or "")
-            except OSError as exc:
-                result = LaunchResult(False, f"Installer monitor error: {exc}")
+                # Drain without retaining the privileged process log. Calamares
+                # output can be large and is not guaranteed to be valid UTF-8.
+                assert proc.stderr is not None
+                with proc.stderr as errors:
+                    line = errors.readline(256).rstrip(b"\r\n").decode("ascii", "replace")
+                    while errors.read(65536):
+                        pass
+                result = format_installer_exit(proc.wait(), stderr=line)
+            except OSError:
+                result = LaunchResult(False, f"Installer status unavailable. Check its window. {_DISK_WARNING}")
             on_exit(result)
 
         threading.Thread(
@@ -173,7 +169,7 @@ def launch_network_editor() -> LaunchResult:
 def trigger_power_action(action: str) -> LaunchResult:
     """Request reboot or poweroff via unprivileged systemd-logind (systemctl)."""
     if action not in ("reboot", "poweroff"):
-        return LaunchResult(False, f"Unsupported power action: {action}")
+        return LaunchResult(False, "Unsupported power action.")
 
     label = "Restart" if action == "reboot" else "Power Off"
     resolved = _resolve_executable("systemctl")
@@ -187,19 +183,15 @@ def trigger_power_action(action: str) -> LaunchResult:
         proc = subprocess.run(
             [resolved, action],
             stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
             timeout=5,
             check=False,
         )
-    except (OSError, subprocess.SubprocessError) as exc:
-        return LaunchResult(False, f"Could not {label.lower()}: {exc}")
+    except (OSError, subprocess.SubprocessError):
+        return LaunchResult(False, f"Could not confirm the {label.lower()} request.")
 
     if proc.returncode != 0:
-        detail = (proc.stderr or proc.stdout or "").strip()
-        if detail:
-            return LaunchResult(False, f"{label} request was declined: {detail}")
-        return LaunchResult(False, f"{label} request exited with status {proc.returncode}.")
+        return LaunchResult(False, f"{label} request failed. Check session permissions.")
 
     return LaunchResult(True, f"{label} initiated.")

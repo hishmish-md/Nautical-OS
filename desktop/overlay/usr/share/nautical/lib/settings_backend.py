@@ -503,7 +503,7 @@ OPENBOX_KEYS = (
     ("Apps", "Super + E", "Open the file manager"),
     ("Apps", "Alt + F1", "Open the desktop menu"),
     ("Desktop", "Super + ,", "Open Nautical Settings"),
-    ("Desktop", "Super + / or F1", "Show keyboard shortcuts in Settings"),
+    ("Desktop", "Super + / or Super + F1", "Show keyboard shortcuts in Settings"),
     ("Desktop", "Super + T", "Switch between Light and Twilight"),
     ("Desktop", "Super + V", "Open clipboard privacy settings"),
     ("Desktop", "Super + L", "Lock the screen"),
