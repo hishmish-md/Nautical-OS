@@ -24,8 +24,21 @@ pub struct Cli {
 pub enum Cmd {
     /// Ask a question using the local model or offline diagnostics.
     Ask(Ask),
-    /// Start a session in this terminal. History stays in memory.
-    Chat(Project),
+    /// Start a session. History stays in memory unless explicitly shared.
+    Chat {
+        #[command(flatten)]
+        project: Project,
+        /// Read and append to this project's opted-in desktop conversation.
+        #[arg(long)]
+        shared_history: bool,
+    },
+    /// Control desktop history retention or inspect one project's conversation.
+    History {
+        #[command(flatten)]
+        project: Project,
+        #[arg(value_enum, default_value = "status")]
+        action: HistoryAction,
+    },
     /// Check the local model endpoint and effective preferences.
     Status,
     /// Run deterministic checks without inference.
@@ -126,9 +139,20 @@ pub struct Ask {
     /// Read a JSON object with query and optional history from standard input.
     #[arg(long, group = "source")]
     pub request_stdin: bool,
+    /// Use this project's desktop history. Requires explicit retention consent.
+    #[arg(long,conflicts_with_all=["history_stdin","request_stdin"])]
+    pub shared_history: bool,
     /// Text of the current question.
     #[arg(value_name = "TEXT")]
     pub text: Vec<String>,
+}
+#[derive(Clone, Copy, Debug, ValueEnum, PartialEq, Eq)]
+pub enum HistoryAction {
+    Status,
+    List,
+    Clear,
+    Enable,
+    Disable,
 }
 impl Ask {
     pub fn question(&self) -> Result<Question> {
@@ -168,6 +192,12 @@ pub struct Diagnose {
     /// Local rootless containers.
     #[arg(long, group = "mode")]
     docker: bool,
+    /// Restrict --docker or --full to one local Docker Compose project.
+    #[arg(long)]
+    pub project: Option<String>,
+    /// Restrict the Compose project to one service.
+    #[arg(long, requires = "project")]
+    pub service: Option<String>,
     /// Hyprland, portals and user audio services.
     #[arg(long, group = "mode")]
     desktop: bool,
@@ -206,6 +236,8 @@ impl Diagnose {
 #[derive(Clone, Copy, ValueEnum, PartialEq, Eq)]
 pub enum Choice {
     List,
+    /// Search active notes in the selected scope for the supplied words.
+    Search,
     Add,
     Edit,
     Delete,

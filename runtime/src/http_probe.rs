@@ -15,6 +15,7 @@ pub enum HealthStatus {
 pub struct ActivityMetrics {
     pub active_requests: u64,
     pub total_requests_or_tokens: u64,
+    pub recognized_metrics: usize,
 }
 
 pub fn check_port_open(port: u16) -> bool {
@@ -25,7 +26,7 @@ pub fn check_port_open(port: u16) -> bool {
 }
 
 pub fn check_health(port: u16) -> HealthStatus {
-    match http_get_loopback(port, "/health") {
+    match http_get_loopback_timeout(port, "/health", Duration::from_millis(1200)) {
         Some((status, _)) if (200..300).contains(&status) => HealthStatus::Ready,
         Some((status, _)) => HealthStatus::Unhealthy(status),
         None => HealthStatus::Unreachable,
@@ -33,7 +34,7 @@ pub fn check_health(port: u16) -> HealthStatus {
 }
 
 pub fn fetch_metrics(port: u16) -> Option<String> {
-    let (status, body) = http_get_loopback(port, "/metrics")?;
+    let (status, body) = http_get_loopback_timeout(port, "/metrics", Duration::from_millis(2500))?;
     if (200..300).contains(&status) {
         Some(body)
     } else {
@@ -42,10 +43,19 @@ pub fn fetch_metrics(port: u16) -> Option<String> {
 }
 
 /// Minimal loopback-only HTTP/1.1 GET helper (no external HTTP client crate needed).
+/// Supports standard and `Transfer-Encoding: chunked` responses.
 pub fn http_get_loopback(port: u16, path: &str) -> Option<(u16, String)> {
+    http_get_loopback_timeout(port, path, Duration::from_millis(1500))
+}
+
+fn http_get_loopback_timeout(
+    port: u16,
+    path: &str,
+    read_timeout: Duration,
+) -> Option<(u16, String)> {
     let addr: SocketAddr = format!("{LOOPBACK_HOST}:{port}").parse().ok()?;
     let mut stream = TcpStream::connect_timeout(&addr, Duration::from_millis(750)).ok()?;
-    let _ = stream.set_read_timeout(Some(Duration::from_millis(1200)));
+    let _ = stream.set_read_timeout(Some(read_timeout));
     let _ = stream.set_write_timeout(Some(Duration::from_millis(750)));
 
     let req = format!(
@@ -55,7 +65,7 @@ pub fn http_get_loopback(port: u16, path: &str) -> Option<(u16, String)> {
 
     let mut raw = Vec::new();
     let mut buf = [0u8; 4096];
-    let max_bytes: usize = 512 * 1024;
+    let max_bytes: usize = 1024 * 1024;
     loop {
         match stream.read(&mut buf) {
             Ok(0) => break,
@@ -71,14 +81,46 @@ pub fn http_get_loopback(port: u16, path: &str) -> Option<(u16, String)> {
     }
 
     let text = String::from_utf8_lossy(&raw);
-    let (headers, body) = text.split_once("\r\n\r\n")?;
+    let (headers, raw_body) = text.split_once("\r\n\r\n")?;
     let status_line = headers.lines().next()?;
     let status_code = status_line.split_whitespace().nth(1)?.parse::<u16>().ok()?;
-    Some((status_code, body.to_string()))
+
+    let is_chunked = headers.lines().any(|line| {
+        let lower = line.to_ascii_lowercase();
+        lower.starts_with("transfer-encoding:") && lower.contains("chunked")
+    });
+
+    let body = if is_chunked {
+        decode_chunked_body(raw_body)?
+    } else {
+        raw_body.to_string()
+    };
+
+    Some((status_code, body))
 }
 
-/// Parses Prometheus exposition text from vLLM or llama-server to determine active
-/// in-flight requests and cumulative request/token activity for idle unloading.
+pub fn decode_chunked_body(raw: &str) -> Option<String> {
+    let mut out = String::new();
+    let mut rest = raw;
+    loop {
+        let (size_line, after_size) = rest.split_once("\r\n")?;
+        let size_hex = size_line.split(';').next()?.trim();
+        let size = usize::from_str_radix(size_hex, 16).ok()?;
+        if size == 0 {
+            break;
+        }
+        if after_size.len() < size {
+            return None;
+        }
+        out.push_str(&after_size[..size]);
+        rest = &after_size[size..];
+        rest = rest.strip_prefix("\r\n")?;
+    }
+    Some(out)
+}
+
+/// Parses Prometheus exposition text from vLLM (including vLLM 0.35.x) or llama-server
+/// to determine active in-flight requests and cumulative request/token activity for idle unloading.
 pub fn parse_activity_metrics(body: &str) -> ActivityMetrics {
     let mut metrics = ActivityMetrics::default();
 
@@ -103,21 +145,26 @@ pub fn parse_activity_metrics(body: &str) -> ActivityMetrics {
         let val = val_f.round() as u64;
 
         match metric_name {
-            // vLLM active gauges
+            // vLLM active / in-flight gauges (running, waiting, or swapped/preempted)
             "vllm:num_requests_running"
             | "vllm:num_requests_waiting"
+            | "vllm:num_requests_swapped"
             // llama-server active gauges
             | "llamacpp:requests_processing"
             | "llamacpp:requests_deferred" => {
+                metrics.recognized_metrics += 1;
                 metrics.active_requests = metrics.active_requests.saturating_add(val);
             }
             // vLLM cumulative counters
             "vllm:request_success_total"
             | "vllm:generation_tokens_total"
             | "vllm:prompt_tokens_total"
+            | "vllm:e2e_request_latency_seconds_count"
+            | "vllm:iteration_tokens_total_count"
             // llama-server cumulative counters
             | "llamacpp:tokens_predicted_total"
             | "llamacpp:prompt_tokens_total" => {
+                metrics.recognized_metrics += 1;
                 metrics.total_requests_or_tokens =
                     metrics.total_requests_or_tokens.saturating_add(val);
             }

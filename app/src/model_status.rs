@@ -107,13 +107,39 @@ impl Install {
                 "Full was selected for higher VRAM systems. The manifest does not confirm a fine-tune."
             }
             Profile::None => {
-                "Use the desktop without AI or import an existing model below. Starting it is optional."
+                "The installer skipped model setup. Import a local model or use Complete media to add one later."
             }
             Profile::Unknown => {
-                "No installer profile is recorded. The available models below come from the local manager."
+                "No installer profile is recorded. Use a local model or add one from Complete media."
             }
         }
     }
+    /// Adding a component leaves the install-time profile alone. Refresh the
+    /// guidance from the current inventory so later additions stay visible.
+    pub fn guide(&self, available: &Inventory) -> ModelGuide {
+        let registered = !available.choices.is_empty()
+            && matches!(self.profile, Profile::None | Profile::Unknown);
+        let stock = self.fine_tuned == Some(false)
+            && (self.profile == Profile::Full
+                || available.choices.iter().any(|c| c.target == Target::Full));
+        let (title, mut detail) = if registered {
+            (
+                "Available models",
+                String::from("Select a local model and choose Check launch before starting it."),
+            )
+        } else {
+            (self.title(), self.setup().to_owned())
+        };
+        if stock && self.profile != Profile::Full {
+            detail.push_str(" Full uses upstream Qwen without a Nautical fine-tune. For general conversation, enable Chat only in Settings.");
+        }
+        ModelGuide {
+            title,
+            detail,
+            show_settings: stock,
+        }
+    }
+
     pub fn preferred(&self) -> Option<&'static str> {
         match self.profile {
             Profile::Light => Some("light"),
@@ -121,6 +147,12 @@ impl Install {
             _ => None,
         }
     }
+}
+
+pub struct ModelGuide {
+    pub title: &'static str,
+    pub detail: String,
+    pub show_settings: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -397,6 +429,33 @@ mod tests {
         assert_eq!(inventory.preferred(Some("full")), 0);
         assert_eq!(inventory.preferred(None), 1);
         assert!(Inventory::parse("unsupported").choices.is_empty());
+    }
+    #[test]
+    fn added_media_keeps_origin_visible_on_no_model_install() {
+        let install = Install {
+            profile: Profile::None,
+            fine_tuned: Some(false),
+            files_found: false,
+        };
+        let mut inventory = Inventory::default();
+        assert_eq!(install.guide(&inventory).title, "No bundled model");
+        inventory.choices.push(Choice {
+            target: Target::Light,
+            hf: false,
+            gguf: true,
+            default: false,
+        });
+        let light = install.guide(&inventory);
+        assert_eq!(light.title, "Available models");
+        assert!(!light.detail.contains("Qwen") && !light.show_settings);
+        inventory.choices.push(Choice {
+            target: Target::Full,
+            hf: true,
+            gguf: false,
+            default: false,
+        });
+        let full = install.guide(&inventory);
+        assert!(full.detail.contains("upstream Qwen") && full.show_settings);
     }
     #[test]
     fn readiness_requires_health() {

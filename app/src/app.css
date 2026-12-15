@@ -48,6 +48,10 @@ window.nautical headerbar windowcontrols button:hover {
     outline-offset: 1px;
 }
 .nautical button:disabled {opacity: 0.58;}
+.nautical .tool-links button:disabled {opacity: 0.86;}
+.nautical .media-guide {padding: 10px 12px; border-radius: 11px; background: @hover;}
+.nautical .media-guide > title {color: @accent; font-weight: 620;}
+.nautical .media-guide .report {background: @surface;}
 .nautical button.flat, .nautical button.nav {background: transparent; color: @muted; border-color: transparent;}
 .nautical button.icon-button {min-width: 20px; min-height: 20px; padding: 6px;}
 .nautical button.flat:hover, .nautical button.nav:hover {background: @hover; color: @ink;}
@@ -83,6 +87,10 @@ window.nautical headerbar windowcontrols button:hover {
 .nautical button.nav image {color: @muted;}
 .nautical button.nav.chosen {color: @accent; background: @selected; font-weight: 650;}
 .nautical button.nav.chosen image {color: @accent;}
+.nautical .nav-pane.short {padding: 12px 13px 8px;}
+.nautical .nav-pane.short .brand-line {margin-bottom: 8px;}
+.nautical .nav-pane.short .group {margin-top: 8px; margin-bottom: 3px;}
+.nautical .nav-pane.short button.nav {padding-top: 8px; padding-bottom: 8px;}
 .nautical .muted, .nautical .footnote {color: @muted; font-size: 13px; font-weight: 430;}
 .nautical .footnote {font-size: 12px;}
 .nautical .page-title {font-size: 26px; letter-spacing: -0.85px; font-weight: 720;}

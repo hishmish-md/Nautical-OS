@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from pathlib import Path
+import shutil
 import tempfile
 import unittest
 
@@ -14,6 +15,7 @@ from nautical_recovery.backup import (
     plan_rsync_backup,
 )
 from nautical_recovery.models import CommandResult
+from nautical_recovery.restore import execute_restore, plan_restore
 
 
 class BackupTests(unittest.TestCase):
@@ -102,6 +104,44 @@ class BackupTests(unittest.TestCase):
             assert_safe_rsync_argv(["rsync", "-a", "a", "b"])
         with self.assertRaises(ValueError):
             assert_safe_rsync_argv(["rsync", "-a", "--ignore-existing", "--remove-source-files", "a", "b"])
+        with self.assertRaises(ValueError):
+            assert_safe_rsync_argv(["rsync", "-a", "--ignore-existing", "--prune-empty-dirs", "a", "b"])
+
+    @unittest.skipUnless(shutil.which("rsync"), "rsync binary not available on this host")
+    def test_real_rsync_backup_and_restore_preserves_empty_dirs_and_bytes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            proj = root / "workbench"
+            (proj / "src").mkdir(parents=True)
+            (proj / "target" / "debug" / ".fingerprint").mkdir(parents=True)
+            (proj / "target" / "debug" / "empty_sub").mkdir(parents=True)
+            (proj / "src" / "main.rs").write_text('fn main() { println!("hi"); }\n', encoding="utf-8")
+            (proj / "target" / "debug" / "bin.dat").write_bytes(bytes(range(256)))
+
+            ext = root / "external"
+            ext.mkdir()
+            bplan = plan_rsync_backup(
+                sources=[proj],
+                destination_root=ext,
+                backup_name="rust-bkp",
+                dry_run=False,
+                excludes=(),
+            )
+            bres = execute_rsync_backup(bplan)
+            self.assertTrue(bres.ok, bres.stderr)
+
+            restored = root / "restored"
+            rplan = plan_restore(bplan.backup_dir, ["workbench"], restored)
+            self.assertTrue(rplan.is_safe)
+            rres = execute_restore(rplan)
+            self.assertTrue(rres.ok, rres.errors)
+
+            self.assertTrue((restored / "workbench" / "target" / "debug" / ".fingerprint").is_dir())
+            self.assertTrue((restored / "workbench" / "target" / "debug" / "empty_sub").is_dir())
+            self.assertEqual(
+                (restored / "workbench" / "target" / "debug" / "bin.dat").read_bytes(),
+                bytes(range(256)),
+            )
 
 
 if __name__ == "__main__":

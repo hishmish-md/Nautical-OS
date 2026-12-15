@@ -7,10 +7,12 @@ import shlex
 import shutil
 import subprocess
 import sys
-import tomllib
+import json
+from catalog import DEFAULT, manifest, selected
 
 HERE = Path(__file__).resolve().parent
 PROJECT = HERE.parent
+PROFILE = os.environ.get("NAUTICAL_PROFILE", DEFAULT)
 
 
 def put(src, dst, mode=0o644):
@@ -49,6 +51,9 @@ def stage(module, dest, compiled, keys, assets, version):
         identity = dest / 'usr/share/nautical/os-release'
         identity.write_text(identity.read_text().replace('@VERSION@', version))
         put(PROJECT/'config/project.toml', dest/'usr/share/nautical/project.toml')
+        profile = dest/'usr/share/nautical/profile.json'
+        profile.write_text(json.dumps(manifest(PROFILE), indent=2) + "\n")
+        profile.chmod(0o644)
     elif module == 'voice':
         put(assets / 'ggml-base.en.bin', dest / 'usr/share/nautical/voice/ggml-base.en.bin')
         put(assets / 'WHISPER-LICENSE', dest / 'usr/share/licenses/nautical-voice-en/WHISPER-LICENSE')
@@ -59,6 +64,10 @@ def stage(module, dest, compiled, keys, assets, version):
                         f'BIN_PATH={binary}/nautical-workbench',
                         f'BINARY={binary}/{"nautical-host" if module == "host" else "nautical"}',
                         'CARGO_FLAGS=--locked --release --offline'], check=True)
+        if module == 'workbench':
+            put(assets / 'moby/dockerd-rootless.sh', dest / 'usr/lib/nautical/dockerd-rootless.sh', 0o755)
+            for name in ('LICENSE', 'NOTICE'):
+                put(assets / 'moby' / name, dest / 'usr/share/licenses/nautical-workbench/moby' / name)
     else:
         add_tree(code / 'overlay', dest)
         if module == 'runtime':
@@ -103,7 +112,7 @@ def main():
         sys.exit('Use the unprivileged packaging account.')
     work, compiled, keys, assets = map(Path, sys.argv[1:5])
     version, release = sys.argv[5:]
-    catalog = tomllib.loads((HERE / 'components.toml').read_text())
+    catalog, _ = selected(PROFILE)
     owners = {}
     for module, definition in catalog.items():
         directory = work / definition['name']
@@ -118,7 +127,8 @@ def main():
                 if rel in owners:
                     raise ValueError(f'{rel} belongs to both {owners[rel]} and {module}')
                 owners[rel] = module
-        build(directory, **definition, version=version, release=release)
+        build(directory, definition["name"], definition["description"], definition["depends"],
+              version=version, release=release)
 
 
 if __name__ == '__main__':

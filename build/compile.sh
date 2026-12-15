@@ -8,7 +8,10 @@ id "$BUILD_USER" >/dev/null
 userhome=$(getent passwd "$BUILD_USER" | cut -d: -f6)
 project="$userhome/nautical"
 install -dm755 -o "$BUILD_USER" "$project"
-[[ -n ${1:-} ]] || set -- runtime assistant workbench app host
+if (( $# == 0 )); then
+    mapfile -t compiled < <(catalog compile)
+    set -- "${compiled[@]}"
+fi
 for module in "$@"; do
     case "$module" in app|assistant|runtime|workbench|host) ;; *) echo "Unknown module $module" >&2; exit 2 ;; esac
     echo "Compiling $module"

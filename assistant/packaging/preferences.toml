@@ -7,6 +7,9 @@ memory = true
 retrieval = true
 timeout_seconds = 60
 max_tools = 5
+# By default use the provider's recorded context, then runtime settings,
+# then 4096 tokens. Uncomment this line to cap the assistant's context.
+# context_length = 4096
 
 # For a general chat model that has not learned the Nautical decision schema.
 # Enables plain text responses; no agent operations are available in this mode.

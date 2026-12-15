@@ -22,6 +22,10 @@ nautical-model \- local AI model management and serving controller for Nautical 
 .RI [ OPTIONS ]
 .br
 .B nautical-model
+.I forget
+.I ALIAS
+.br
+.B nautical-model
 .I config
 .RI [ show | "set KEY VALUE" | reset ]
 .SH DESCRIPTION
@@ -75,6 +79,15 @@ weights) or a
 file, compute SHA-256 checksums, and register the canonical path in
 .B ~/.config/nautical/model.toml
 without copying weights. Hot-imported models can be started immediately without rebuilding.
+.TP
+.BI "forget " "ALIAS"
+Atomically remove a user-imported alias from
+.BR ~/.config/nautical/model.toml .
+Never deletes or modifies model files or their source directory, rejects system profiles
+.RB ( light ", " full ),
+refuses to forget a currently running alias until stopped with
+.BR "nautical-model stop" ,
+and clears stale default-custom references while preserving other entries.
 .TP
 .BI "config " "[show | set KEY VALUE | reset]"
 Inspect or update per-user resource budgets and runtime preferences.

@@ -583,6 +583,8 @@ pub fn build_launch_spec(
                     "vllm-gpu requires a HuggingFace model directory".into(),
                 ));
             }
+            env.insert("PYTHONNOUSERSITE".into(), "1".into());
+            env.insert("PYTHONDONTWRITEBYTECODE".into(), "1".into());
             let mut args = vec![
                 "serve".into(),
                 model_path,
@@ -630,6 +632,8 @@ pub fn build_launch_spec(
                     "GPU-only quantized model cannot be launched on vllm-cpu".into(),
                 ));
             }
+            env.insert("PYTHONNOUSERSITE".into(), "1".into());
+            env.insert("PYTHONDONTWRITEBYTECODE".into(), "1".into());
             env.insert(
                 "VLLM_CPU_KVCACHE_SPACE".into(),
                 prefs.cpu_kv_cache_space_gib.to_string(),

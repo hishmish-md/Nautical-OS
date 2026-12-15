@@ -57,7 +57,8 @@ The release tarball's detached signature was checked against the maintainer key 
 | `overlay/usr/lib/nautical-installer/` | Launcher, disk validation, deployment and boot setup |
 | `overlay/usr/lib/calamares/modules/` | Three Calamares job adapters |
 | `diagnostics/` | [Offline recovery audit](diagnostics/README.md) |
-| `addons/` | [Add a model or GPU runtime after setup](addons/README.md) |
+| `addons/` | [Add models and the GPU runtime or remove a verified bundled model](addons/README.md) |
+| `rescue/` | [Prepare a one-boot recovery clone of a matching root snapshot](rescue/README.md) |
 | `tests/` | Filesystem fixtures, upstream schema checks and a synthetic GPT image |
 
 The medium is mounted at `/run/archiso/bootmnt/nautical`. Every installation requires `x86_64/target.sfs` and `x86_64/target.sfs.sha256`. AI profiles additionally need `runtime/runtime.sfs` and its adjacent `.sha256`. Image checksums name the image basename. The target expands into the mounted root and the runtime into `/opt/nautical/runtime`.

@@ -460,11 +460,20 @@ def run_cli(
                 return 2
 
             print(
-                f"Restore Plan: {len(plan.items)} file(s), {_format_bytes(plan.total_bytes)} -> {plan.destination_dir}",
+                f"Restore Plan: {plan.file_count} file(s), {plan.dir_count} folder(s), "
+                f"{_format_bytes(plan.total_bytes)} -> {plan.destination_dir}",
                 file=out,
             )
             for item in plan.items:
-                print(f"  {item.relative_path}  ==>  {item.target_path}", file=out)
+                tag = "[DIR] " if item.is_dir else "[FILE]"
+                print(f"  {tag} {item.relative_path}  ==>  {item.target_path}", file=out)
+            if plan.unsupported:
+                print(
+                    f"Unsupported entries ({len(plan.unsupported)}, skipped — symlinks and special files are not restored):",
+                    file=out,
+                )
+                for u in plan.unsupported:
+                    print(f"  ~ {u}", file=out)
             if plan.conflicts:
                 print("Conflicts (non-destructive restore blocked):", file=err)
                 for c in plan.conflicts:
@@ -472,15 +481,29 @@ def run_cli(
                 return 1
 
             if args.restore_command == "preview":
-                print("Preview complete. No files were written.", file=out)
+                print("Preview complete. No files or folders were written.", file=out)
                 return 0
 
             res = execute_restore(plan)
             if not res.ok:
+                print(
+                    f"Restore incomplete: restored {len(res.restored_files)} file(s), "
+                    f"{len(res.restored_dirs)} folder(s); {len(res.skipped_paths)} skipped.",
+                    file=err,
+                )
                 for e_msg in res.errors:
                     print(f"  ! {e_msg}", file=err)
                 return 1
-            print(f"Restored {len(res.restored_paths)} file(s) to NEW paths under {plan.destination_dir}.", file=out)
+            print(
+                f"Restored {len(res.restored_files)} file(s) and {len(res.restored_dirs)} folder(s) "
+                f"to NEW paths under {plan.destination_dir}.",
+                file=out,
+            )
+            if res.unsupported:
+                print(
+                    f"Note: {len(res.unsupported)} unsupported symlink/special file(s) were skipped.",
+                    file=out,
+                )
             return 0
 
     return 0

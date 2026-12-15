@@ -72,4 +72,5 @@ nautical-model start full
 nautical-model import /path/to/local-model --name my-model --set-default
 nautical-model start custom
 nautical-model stop
+nautical-model forget my-model
 ```

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Local Development &amp; Self-Hosting — Nautical OS Handbook</title>
+  <title>Host, Services &amp; Local Development — Nautical OS Handbook</title>
   <link rel="icon" type="image/svg+xml" href="assets/nautical-star.svg">
   <link rel="stylesheet" href="assets/handbook.css">
 </head>
@@ -34,12 +34,12 @@
     <nav id="sidebar" class="sidebar" aria-label="Handbook chapters">
       <div class="nav-group-label">Chapters</div>
       <ul class="nav-list">
-        <li><a href="index.html">Overview &amp; First-Day Checklist</a></li>
+        <li><a href="index.html">Overview &amp; First Hour</a></li>
         <li><a href="install.html">Safe UEFI Installation &amp; Encryption</a></li>
-        <li><a href="desktop.html">Desktop, Terminal &amp; Waybar</a></li>
-        <li><a href="development.html" aria-current="page">Local Development &amp; Self-Hosting</a></li>
+        <li><a href="desktop.html">Desktop, Control Center &amp; Openbox</a></li>
+        <li><a href="development.html" aria-current="page">Host, Services &amp; Local Development</a></li>
         <li><a href="packages-containers.html">Packages, Upgrades, AUR &amp; Docker</a></li>
-        <li><a href="recovery.html">Snapshots, Backups &amp; Root Audit</a></li>
+        <li><a href="recovery.html">Snapshots, Maintenance &amp; Recovery</a></li>
         <li><a href="assistant.html">Offline Assistant, Models &amp; Privacy</a></li>
         <li><a href="troubleshooting.html">Troubleshooting, NVIDIA, LTS &amp; VMs</a></li>
       </ul>
@@ -55,17 +55,28 @@
 
     <main id="main-content" class="content" tabindex="-1">
       <section class="hero">
-        <p class="hero-kicker">Chapter 3 · Developer &amp; Hosting Guide</p>
-        <h1>Local Development, Workbench &amp; Self-Hosting</h1>
-        <p>Check your local toolchains offline, scaffold minimal Python, Rust, and container projects with <code>nautical-workbench</code>, and self-host services safely on loopback first.</p>
+        <p class="hero-kicker">Chapter 3 · Services &amp; Developer Guide</p>
+        <h1>Nautical Host, Services &amp; Local Development</h1>
+        <p>Inspect host health read-only with <code>nautical-host</code>, scaffold loopback-only Python, Rust, and container projects with <code>nautical-workbench</code>, and self-host safely.</p>
       </section>
 
-      <h2 id="workbench-overview">Checking Your Environment with <code>nautical-workbench</code></h2>
-      <p><code>nautical-workbench</code> is a zero-dependency offline CLI for inspecting your local developer environment, browsing defensive capability profiles, and creating loopback-only starter projects. Neither <code>status</code>, <code>catalog</code>, nor <code>create</code> uses the network or requires root.</p>
-      <pre><code># Inspect installed local compilers, runtimes, and read-only service states
-nautical-workbench status
+      <h2 id="nautical-host">Read-Only System Overview with Nautical Host</h2>
+      <p>Open <strong>Nautical Host</strong> from the application menu for a read-only GTK4 overview of this computer, or run a one-time terminal summary (works without a graphical session and requires no AI model):</p>
+      <pre><code>nautical-host          # GTK4 window (F5 / Ctrl+R refresh, F1 handbook)
+nautical-host --text   # One-time plain-text summary</code></pre>
+      <p>Nautical Host runs no daemon, background polling, network requests, authentication prompts, or saved reports. It follows <code>active</code> in <code>$XDG_CONFIG_HOME/nautical/theme.toml</code> (<code>light</code> or <code>twilight</code>) and exposes six read-only panels:</p>
+      <ul>
+        <li><strong>Overview:</strong> Short aggregate CPU sample, available memory, root space available to regular users (excluding reserved blocks), and uptime.</li>
+        <li><strong>Services:</strong> System and user failed-unit counts separately, plus a fixed list of hosting, network, development, and recovery units/timers (active state is shown distinctly from startup enablement).</li>
+        <li><strong>Firewall managers:</strong> Service activity and startup state for <code>nftables</code>, <code>ufw</code>, <code>firewalld</code>, and <code>iptables</code> when readable. Host does not read firewall rules, inspect ports, or send test traffic—service status alone does not establish effective firewall policy.</li>
+        <li><strong>Containers:</strong> Optional one-time <strong>Read counts</strong> button for accessible active local Docker (<code>/run/user/&lt;uid&gt;/docker.sock</code> or <code>/run/docker.sock</code>). Leaving the panel or refreshing discards counts; normal refresh and <code>--text</code> never query containers; no container is started, stopped, or modified.</li>
+        <li><strong>Developer tools:</strong> Reads <code>/usr/bin/nautical-workbench status --json</code> (uses <code>/usr/bin</code> only, excluding personal aliases).</li>
+        <li><strong>Recovery:</strong> Snapper and <code>rsync</code> availability, snapshot timers, and visible numbered directories in <code>/.snapshots</code> (metadata only, up to 4,096 entries). A visible snapshot does not prove an independent backup exists.</li>
+      </ul>
 
-# Browse curated distro capability profiles (all defensive)
+      <h2 id="workbench-overview">Environment Checks with <code>nautical-workbench</code></h2>
+      <p><code>nautical-workbench</code> is a zero-dependency offline CLI. Neither <code>status</code>, <code>catalog</code>, nor <code>create</code> uses the network or requires root:</p>
+      <pre><code>nautical-workbench status
 nautical-workbench catalog --profile development
 nautical-workbench catalog --profile hosting
 nautical-workbench catalog --profile audit</code></pre>
@@ -76,75 +87,44 @@ nautical-workbench catalog --profile audit</code></pre>
       </figure>
 
       <h2 id="tutorial-python">Minimal Tutorial: Python Project</h2>
-      <p>Create a self-contained Python starter under <code>~/Projects/</code> (also works with <code>uv</code> and <code>python</code> preinstalled):</p>
-      <pre><code># 1. Scaffold a new Python project directory (never overwrites existing directories)
-nautical-workbench create --template python ~/Projects/hello-py
+      <pre><code>nautical-workbench create --template python ~/Projects/hello-py
 cd ~/Projects/hello-py
-
-# 2. Inspect generated files and create an isolated virtual environment
-ls -la
 python -m venv .venv
 . .venv/bin/activate
-
-# 3. Run the generated entrypoint or tests (check the template README first)
 cat README.md</code></pre>
 
       <h2 id="tutorial-rust">Minimal Tutorial: Rust Project</h2>
-      <p>Scaffold a zero-telemetry Rust project with <code>rustc</code> and <code>cargo</code> preinstalled:</p>
-      <pre><code># 1. Create a new Rust project directory
-nautical-workbench create --template rust ~/Projects/hello-rs
+      <pre><code>nautical-workbench create --template rust ~/Projects/hello-rs
 cd ~/Projects/hello-rs
-
-# 2. Build and test completely offline (no network crates needed for stdlib starters)
 cargo test --offline
 cargo run --offline</code></pre>
 
       <h2 id="tutorial-compose">Minimal Tutorial: Container Template (<code>compose</code>)</h2>
-      <p>Scaffold a hardened container starter with a non-root <code>Containerfile</code> and loopback-bound <code>compose.yaml</code> (also available: <code>--template web</code> for static local web apps):</p>
-      <pre><code># 1. Generate the compose starter
-nautical-workbench create --template compose ~/Projects/hello-compose
+      <p>Also available: <code>--template web</code> for static local web apps.</p>
+      <pre><code>nautical-workbench create --template compose ~/Projects/hello-compose
 cd ~/Projects/hello-compose
-
-# 2. Review compose.yaml and Containerfile before running
 cat compose.yaml
 
-# 3a. Run with Docker (Docker service is off by default; start only when needed)
+# Run with Docker (service is off by default)
 sudo systemctl start docker
 sudo docker compose -f compose.yaml up --build
 
-# 3b. Or use rootless Podman Compose (after optional: sudo pacman -S podman podman-compose)
+# Or rootless Podman Compose (after optional: sudo pacman -S podman podman-compose)
 # podman compose -f compose.yaml up --build</code></pre>
 
       <h2 id="editors-tools">Editors &amp; Offline Tool Learning</h2>
-      <p>Keep your code under <code>~/Projects/</code> so it is easy to back up with <code>nautical-recovery backup</code>. Three terminal editors are preinstalled:</p>
-      <ul>
-        <li><strong><code>micro</code></strong> — Friendly terminal editor with familiar <kbd>Ctrl</kbd>+<kbd>S</kbd> (save), <kbd>Ctrl</kbd>+<kbd>C</kbd>/<kbd>V</kbd>, and <kbd>Ctrl</kbd>+<kbd>Q</kbd> (quit) keys.</li>
-        <li><strong><code>neovim</code></strong> — Modal developer editor; run <code>nvim +Tutor</code> for a built-in interactive lesson.</li>
-        <li><strong><code>nano</code></strong> — Lightweight editor for quick configuration checks.</li>
-      </ul>
-      <p>Learn tools offline using local manuals and the assistant's documentation index:</p>
-      <pre><code># Browse local man pages
-man git-status
-man nautical-workbench
-
-# Index a local tool's manuals for offline search (never executes the tool)
-nautical docs index tar
-nautical docs search --tool tar -- extract</code></pre>
+      <p>Preinstalled terminal editors: <code>micro</code> (familiar <kbd>Ctrl</kbd>+<kbd>S</kbd>/<kbd>Q</kbd> keys), <code>neovim</code> (run <code>nvim +Tutor</code>), and <code>nano</code>. Refer to included manuals via <code>man &lt;tool&gt;</code> or index them offline with <code>nautical docs index &lt;tool&gt;</code>.</p>
 
       <h2 id="self-hosting">Loopback-First Self-Hosting &amp; Safety</h2>
-      <p>When developing or self-hosting local services (databases, dashboards, personal wikis, or local APIs), keep them private until you deliberately decide to expose them:</p>
       <ul>
-        <li><strong>Bind to loopback (<code>127.0.0.1</code>):</strong> Publish container ports as <code>127.0.0.1:8080:8080</code> instead of <code>8080:8080</code> so development servers are not reachable over Wi-Fi or LAN.</li>
-        <li><strong>Verify listening sockets defensively:</strong>
-          <pre><code>lsof -i -P -n | grep LISTEN</code></pre>
-        </li>
-        <li><strong>Harden containers:</strong> Drop Linux capabilities (<code>cap_drop: [ALL]</code>), set <code>no-new-privileges:true</code>, use <code>read_only: true</code> where possible, run as a non-root <code>USER</code>, and <strong>never mount <code>/var/run/docker.sock</code></strong> into application containers.</li>
-        <li><strong>Firewall before LAN exposure:</strong> Enable <code>ufw</code> with default-deny incoming rules before opening any port on a local network (see <a href="packages-containers.html#firewall">Firewall Basics</a>).</li>
-        <li><strong>Prefer rootless containers when hosting long-running apps:</strong> Installing <code>podman</code> and <code>podman-compose</code> lets you run the same <code>compose.yaml</code> without a root daemon.</li>
+        <li><strong>Bind to loopback (<code>127.0.0.1</code>):</strong> Publish local container ports as <code>127.0.0.1:8080:8080</code> so development services are not exposed on Wi-Fi or LAN.</li>
+        <li><strong>Defensive socket check:</strong> <code>lsof -i -P -n | grep LISTEN</code></li>
+        <li><strong>Harden containers:</strong> Drop capabilities (<code>cap_drop: [ALL]</code>), set <code>no-new-privileges:true</code>, use <code>read_only: true</code> where possible, run as a non-root <code>USER</code>, and never mount <code>/var/run/docker.sock</code>.</li>
+        <li><strong>Firewall before LAN exposure:</strong> Enable default-deny incoming rules with <code>ufw</code> before opening any port (see <a href="packages-containers.html#firewall">Chapter 4</a>).</li>
       </ul>
 
       <nav class="pager" aria-label="Chapter navigation">
-        <a href="desktop.html"><small>← Previous</small>Desktop, Terminal &amp; Waybar</a>
+        <a href="desktop.html"><small>← Previous</small>Desktop, Control Center &amp; Openbox</a>
         <a href="packages-containers.html"><small>Next Chapter →</small>Packages, Upgrades, AUR &amp; Docker</a>
       </nav>
       <p class="footer-note">Nautical OS Offline Handbook · Chapter 3</p>

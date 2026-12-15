@@ -4,11 +4,13 @@
 SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 WORK="$(realpath -m "${NAUTICAL_WORK:-/var/tmp/nautical-build}")"
 [[ "$WORK" =~ ^/[a-zA-Z0-9._/-]+/[a-zA-Z0-9._-]+$ && $WORK != /usr/* && $WORK != /etc/* && $WORK != /dev/* ]] || { echo 'Unsafe work directory' >&2; exit 1; }
-base_id=$(cat "$SRC"/config/packages/{base,target}.txt "$SRC/desktop/packages.txt" | sha256sum | cut -c1-12)
+export NAUTICAL_PROFILE="${NAUTICAL_PROFILE:-standard}"
+catalog() { python -IB "$SRC/packaging/catalog.py" "$@"; }
+base_id=$(catalog template)
 TARGET="$WORK/roots/$base_id"
 ASSETS="${NAUTICAL_ASSETS:-$WORK/assets}"
 OUT="$WORK/out"
 PAYLOAD="$WORK/payload/nautical"
 LOCAL_REPO="$WORK/repo"
-V=$(awk -F'"' '/^version =/ {print $2;exit}' "$SRC/config/project.toml")
+V=$(catalog version)
 export LC_ALL=C.UTF-8

@@ -81,16 +81,22 @@ pub fn query_unit_state(unit: &str) -> SystemdUnitState {
 pub fn start_model_service(enable_idle_timer: bool) -> Result<()> {
     run_systemctl(&["--user", "restart", SYSTEMD_SERVICE_NAME])?;
     if enable_idle_timer {
-        // Best-effort start of the idle timer; do not fail model startup if timer unit isn't installed yet.
-        let _ = run_systemctl(&["--user", "start", SYSTEMD_IDLE_TIMER_NAME]);
+        // Restart (rather than start) so the idle timer countdown resets cleanly on model restart.
+        let _ = run_systemctl(&["--user", "restart", SYSTEMD_IDLE_TIMER_NAME]);
     } else {
-        let _ = run_systemctl(&["--user", "stop", SYSTEMD_IDLE_TIMER_NAME]);
+        stop_idle_timer();
     }
     Ok(())
 }
 
+pub fn stop_idle_timer() {
+    if is_systemd_user_available() {
+        let _ = run_systemctl(&["--user", "stop", SYSTEMD_IDLE_TIMER_NAME]);
+    }
+}
+
 pub fn stop_model_service(port: u16) -> Result<()> {
-    let _ = run_systemctl(&["--user", "stop", SYSTEMD_IDLE_TIMER_NAME]);
+    stop_idle_timer();
     run_systemctl(&["--user", "stop", SYSTEMD_SERVICE_NAME])?;
 
     // Wait reliably until both systemd reports inactive and loopback port is closed.

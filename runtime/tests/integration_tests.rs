@@ -17,7 +17,9 @@ use nautical_model::config::{
     UserConfig,
 };
 use nautical_model::error::NauticalError;
-use nautical_model::http_probe::{check_health, parse_activity_metrics, HealthStatus};
+use nautical_model::http_probe::{
+    check_health, decode_chunked_body, parse_activity_metrics, HealthStatus,
+};
 use nautical_model::paths::{RuntimePaths, LOOPBACK_HOST, SERVED_MODEL_ALIAS};
 use nautical_model::provider::{
     build_launch_spec, compute_gpu_memory_plan, parse_nvidia_smi_csv, select_provider,
@@ -28,6 +30,33 @@ use nautical_model::validate::{
 };
 
 static COUNTER: AtomicU64 = AtomicU64::new(0);
+
+#[test]
+fn built_in_gguf_uses_signed_profile_directory_metadata() {
+    use nautical_model::checksum::verify_gguf_sidecar;
+    use nautical_model::validate::load_origin_metadata;
+    let dir = unique_temp_dir("bundled-gguf");
+    let weight = dir.join("light.gguf");
+    let data = b"GGUF sample";
+    fs::write(&weight, data).unwrap();
+    let profile = dir.join("light");
+    fs::create_dir(&profile).unwrap();
+    fs::write(
+        profile.join("nautical-model.json"),
+        r#"{"profile":"light","fine_tuned":true}"#,
+    )
+    .unwrap();
+    assert_eq!(load_origin_metadata(&weight).unwrap().fine_tuned, Some(true));
+    let sha = profile.join("nautical-gguf.sha256");
+    fs::write(&sha, format!("{}  light.gguf\n", sha256_bytes(data))).unwrap();
+    assert_eq!(verify_gguf_sidecar(&weight).unwrap(), Some(1));
+    fs::write(&weight, b"changed").unwrap();
+    assert!(verify_gguf_sidecar(&weight).is_err());
+    fs::write(dir.join("other.gguf"), data).unwrap();
+    fs::write(&sha, format!("{}  other.gguf\n", sha256_bytes(data))).unwrap();
+    assert!(verify_gguf_sidecar(&weight).is_err());
+    fs::remove_dir_all(dir).unwrap();
+}
 
 fn unique_temp_dir(label: &str) -> PathBuf {
     let n = COUNTER.fetch_add(1, Ordering::Relaxed);
@@ -668,9 +697,290 @@ fn cli_parser_covers_required_commands() {
     assert!(parse_args(["start", "custom"]).is_ok());
     assert!(parse_args(["start", "custom", "my-model", "--cpu"]).is_ok());
     assert!(parse_args(["import", "/tmp/some-model"]).is_ok());
+    assert!(parse_args(["forget", "my-model"]).is_ok());
+    assert!(parse_args(["forget"]).is_err());
+    assert!(parse_args(["forget", "a", "b"]).is_err());
     assert!(parse_args(["start", "invalid"]).is_err());
 
     let mut env_check = BTreeMap::new();
     env_check.insert("k", "v");
     assert_eq!(env_check.get("k"), Some(&"v"));
+}
+
+#[test]
+fn forget_alias_protects_files_other_entries_system_profiles_and_running_models() {
+    let tmp = unique_temp_dir("forget");
+    let paths = make_test_paths(&tmp);
+
+    let alpha_dir = tmp.join("home-models/alpha");
+    let beta_dir = tmp.join("home-models/beta");
+    copy_dir_files(&fixture_dir().join("custom_valid"), &alpha_dir);
+    copy_dir_files(&fixture_dir().join("custom_valid"), &beta_dir);
+
+    // Import alpha (becomes default) and beta.
+    let mut out = Vec::new();
+    dispatch(
+        parse_args([
+            "import",
+            alpha_dir.to_str().unwrap(),
+            "--name",
+            "alpha",
+            "--set-default",
+        ])
+        .unwrap(),
+        &paths,
+        &mut out,
+    )
+    .expect("import alpha");
+    let mut out = Vec::new();
+    dispatch(
+        parse_args(["import", beta_dir.to_str().unwrap(), "--name", "beta"]).unwrap(),
+        &paths,
+        &mut out,
+    )
+    .expect("import beta");
+
+    // System profiles must be rejected.
+    for reserved in ["light", "full", "custom", "none"] {
+        let mut out = Vec::new();
+        let err = dispatch(parse_args(["forget", reserved]).unwrap(), &paths, &mut out).unwrap_err();
+        assert!(matches!(err, NauticalError::InvalidArgs(_)));
+    }
+
+    // Unknown alias rejected.
+    let mut out = Vec::new();
+    let err = dispatch(parse_args(["forget", "does-not-exist"]).unwrap(), &paths, &mut out).unwrap_err();
+    assert!(matches!(err, NauticalError::NotFound(_)));
+
+    // Running alias must be rejected with actionable `nautical-model stop` guidance.
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
+    let live_port = listener.local_addr().unwrap().port();
+    let mut live_paths = paths.clone();
+    live_paths.port = live_port;
+
+    let mut state = RuntimeState::default();
+    state.desired_target = Some("custom:alpha".into());
+    state.desired_custom_name = Some("alpha".into());
+    state.desired_model_path = Some(alpha_dir.clone());
+    state.save(&live_paths).unwrap();
+
+    let mut out = Vec::new();
+    let err = dispatch(parse_args(["forget", "alpha"]).unwrap(), &live_paths, &mut out).unwrap_err();
+    assert!(matches!(err, NauticalError::Service(_)));
+    assert!(err.to_string().contains("nautical-model stop"));
+    drop(listener);
+
+    // Once stopped, forget alpha succeeds, leaves disk files untouched, clears default, protects beta.
+    let mut out = Vec::new();
+    dispatch(parse_args(["forget", "alpha"]).unwrap(), &paths, &mut out).expect("forget alpha");
+    let text = String::from_utf8(out).unwrap();
+    assert!(text.contains("action: forgotten"));
+    assert!(text.contains("name: alpha"));
+    assert!(text.contains("default_custom: cleared"));
+
+    assert!(alpha_dir.join("config.json").is_file());
+    assert!(alpha_dir.join("model.safetensors").is_file());
+
+    let cfg = UserConfig::load(&paths).unwrap();
+    assert!(!cfg.custom_models.contains_key("alpha"));
+    assert!(cfg.custom_models.contains_key("beta"));
+    assert_eq!(cfg.active_custom, None);
+
+    // Stale state pointer was also cleaned up.
+    let cleaned_state = RuntimeState::load(&paths).unwrap();
+    assert_eq!(cleaned_state.desired_target, None);
+    assert_eq!(cleaned_state.desired_custom_name, None);
+
+    let _ = fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn idle_check_never_evicts_active_requests_or_failed_metrics_and_handles_chunked() {
+    // Chunked HTTP/1.1 decoding
+    let chunked = "1e\r\nvllm:num_requests_running 1.0\n\r\n0\r\n\r\n";
+    let decoded = decode_chunked_body(chunked).expect("decode chunked");
+    let parsed = parse_activity_metrics(&decoded);
+    assert_eq!(parsed.active_requests, 1);
+    assert_eq!(parsed.recognized_metrics, 1);
+
+    // vLLM swapped + latency_count metrics recognized
+    let vllm_swapped = "vllm:num_requests_swapped{model_name=\"nautical\"} 1.0\nvllm:e2e_request_latency_seconds_count 5\n";
+    let pm = parse_activity_metrics(vllm_swapped);
+    assert_eq!(pm.active_requests, 1);
+    assert_eq!(pm.total_requests_or_tokens, 5);
+    assert_eq!(pm.recognized_metrics, 2);
+
+    // 1. Active in-flight request prevents eviction even past idle threshold.
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
+    let port = listener.local_addr().unwrap().port();
+    let handle = thread::spawn(move || {
+        // First request: check_port_open, second: GET /metrics with active request,
+        // third: check_port_open, fourth: GET /metrics returning 503 failure.
+        for idx in 0..4 {
+            if let Ok((mut stream, _)) = listener.accept() {
+                let mut buf = [0u8; 1024];
+                let n = stream.read(&mut buf).unwrap_or(0);
+                if n == 0 {
+                    continue;
+                }
+                let resp = if idx <= 1 {
+                    "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n38\r\nvllm:num_requests_running 1\nvllm:request_success_total 4\r\n0\r\n\r\n"
+                } else {
+                    "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 4\r\nConnection: close\r\n\r\nbusy"
+                };
+                let _ = stream.write_all(resp.as_bytes());
+            }
+        }
+    });
+
+    let tmp = unique_temp_dir("idle-safe");
+    let mut paths = make_test_paths(&tmp);
+    paths.port = port;
+
+    let mut cfg = UserConfig::default();
+    cfg.preferences.idle_unload_minutes = 1;
+    cfg.save(&paths).unwrap();
+
+    let mut state = RuntimeState::default();
+    state.desired_target = Some("light".into());
+    state.started_at_epoch = Some(now_epoch_secs().saturating_sub(600));
+    state.last_activity_epoch = Some(now_epoch_secs().saturating_sub(600));
+    state.last_request_counter = Some(4);
+    state.save(&paths).unwrap();
+
+    let mut out = Vec::new();
+    dispatch(parse_args(["idle-check"]).unwrap(), &paths, &mut out).expect("idle-check active");
+    let active_text = String::from_utf8(out).unwrap();
+    assert!(active_text.contains("idle_check: active"));
+    let st_after_active = RuntimeState::load(&paths).unwrap();
+    assert_eq!(st_after_active.last_stop_reason, None);
+    assert_eq!(st_after_active.consecutive_metrics_failures, 0);
+
+    // 2. Failed /metrics (503) must NEVER evict and increments failure counter.
+    let mut state2 = RuntimeState::load(&paths).unwrap();
+    state2.last_activity_epoch = Some(now_epoch_secs().saturating_sub(600));
+    state2.save(&paths).unwrap();
+
+    let mut out = Vec::new();
+    dispatch(parse_args(["idle-check"]).unwrap(), &paths, &mut out).expect("idle-check 503");
+    let fail_text = String::from_utf8(out).unwrap();
+    assert!(fail_text.contains("idle_check: metrics_unavailable"));
+    let st_after_fail = RuntimeState::load(&paths).unwrap();
+    assert_eq!(st_after_fail.last_stop_reason, None);
+    assert_eq!(st_after_fail.consecutive_metrics_failures, 1);
+
+    let _ = handle.join();
+    let _ = fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn bnb_without_quant_method_home_import_and_service_env_preserved() {
+    let tmp = unique_temp_dir("bnb-implicit");
+    let paths = make_test_paths(&tmp);
+    let bnb_dir = tmp.join("home/user/models/qwen-bnb");
+    fs::create_dir_all(&bnb_dir).unwrap();
+    fs::write(
+        bnb_dir.join("config.json"),
+        r#"{
+            "architectures": ["Qwen2ForCausalLM"],
+            "model_type": "qwen2",
+            "max_position_embeddings": 32768,
+            "quantization_config": {
+                "load_in_4bit": true,
+                "bnb_4bit_quant_type": "nf4"
+            }
+        }"#,
+    )
+    .unwrap();
+    fs::write(bnb_dir.join("tokenizer_config.json"), "{}").unwrap();
+    fs::write(bnb_dir.join("model.safetensors"), "{}").unwrap();
+
+    let info = inspect_hf_directory(&bnb_dir).expect("inspect implicit bnb");
+    assert!(info.gpu_only);
+    assert_eq!(info.quantization.as_deref(), Some("bitsandbytes-nf4"));
+
+    let caps = RuntimeCapabilities {
+        has_nvidia_gpu: true,
+        nvidia_vram: Some(NvidiaVram {
+            total_mib: 16384,
+            free_mib: 15100,
+        }),
+        has_gpu_vllm: true,
+        has_cpu_vllm: false,
+        has_llama_server: false,
+    };
+    let prefs = Preferences::default();
+    let sel = select_provider(
+        &ModelPayloads {
+            hf: Some(info),
+            gguf: None,
+        },
+        &caps,
+        ProfileKind::Custom,
+        false,
+        ProviderPreference::Auto,
+        true,
+        prefs.gpu_memory_utilization,
+        false,
+    )
+    .expect("select vllm-gpu");
+    let spec = build_launch_spec(&sel, &paths, &prefs, &LaunchOverrides::default()).unwrap();
+    assert!(spec.args.windows(2).any(|w| w == ["--quantization", "bitsandbytes"]));
+    assert!(spec.args.windows(2).any(|w| w == ["--load-format", "bitsandbytes"]));
+    assert!(spec.args.windows(2).any(|w| w == ["--host", LOOPBACK_HOST]));
+    assert_eq!(spec.env.get("PYTHONNOUSERSITE").map(String::as_str), Some("1"));
+    assert_eq!(
+        spec.env.get("PYTHONDONTWRITEBYTECODE").map(String::as_str),
+        Some("1")
+    );
+
+    // Verify systemd service preserves user's PATH and PYTHON* settings + Restart=no.
+    let service_path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("overlay/usr/lib/systemd/user/nautical-model.service");
+    let unit = fs::read_to_string(&service_path).expect("read systemd service");
+    assert!(unit.contains("Environment=PATH=/opt/nautical/runtime/gpu/bin:/usr/bin"));
+    assert!(unit.contains("Environment=PYTHONNOUSERSITE=1"));
+    assert!(unit.contains("Environment=PYTHONDONTWRITEBYTECODE=1"));
+    assert!(unit.contains("Restart=no"));
+
+    let _ = fs::remove_dir_all(&tmp);
+}
+
+#[cfg(unix)]
+#[test]
+fn relative_symlinks_inside_hf_model_directory_work_and_broken_symlinks_fail_clearly() {
+    use std::os::unix::fs::symlink;
+
+    let tmp = unique_temp_dir("rel-symlink");
+    let blobs = tmp.join("blobs");
+    let model = tmp.join("snapshots/rev1");
+    fs::create_dir_all(&blobs).unwrap();
+    fs::create_dir_all(&model).unwrap();
+
+    fs::copy(fixture_dir().join("light/config.json"), blobs.join("cfg.json")).unwrap();
+    fs::copy(
+        fixture_dir().join("light/tokenizer_config.json"),
+        blobs.join("tok.json"),
+    )
+    .unwrap();
+    fs::copy(
+        fixture_dir().join("light/model.safetensors"),
+        blobs.join("weights.safetensors"),
+    )
+    .unwrap();
+
+    symlink("../../blobs/cfg.json", model.join("config.json")).unwrap();
+    symlink("../../blobs/tok.json", model.join("tokenizer_config.json")).unwrap();
+    symlink("../../blobs/weights.safetensors", model.join("model.safetensors")).unwrap();
+
+    let info = inspect_hf_directory(&model).expect("relative symlink HF model valid");
+    assert_eq!(info.weight_file_count, 1);
+
+    // Broken relative symlink produces clear ModelValidation error.
+    symlink("../../blobs/missing.safetensors", model.join("extra.safetensors")).unwrap();
+    let err = inspect_hf_directory(&model).unwrap_err();
+    assert!(matches!(err, NauticalError::ModelValidation { .. }));
+    assert!(err.to_string().contains("broken symlink"));
+
+    let _ = fs::remove_dir_all(&tmp);
 }

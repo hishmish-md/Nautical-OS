@@ -55,6 +55,7 @@ pub enum Command {
     Start(StartOptions),
     Stop,
     Import(ImportOptions),
+    Forget(String),
     Config(ConfigAction),
     Serve,
     IdleCheck,
@@ -97,6 +98,7 @@ where
         }
         "start" => parse_start(&args[1..]),
         "import" => parse_import(&args[1..]),
+        "forget" => parse_forget(&args[1..]),
         "config" => parse_config(&args[1..]),
         other => Err(NauticalError::InvalidArgs(format!(
             "unknown command '{other}'; run 'nautical-model --help' for usage"
@@ -290,6 +292,27 @@ fn parse_import(args: &[String]) -> Result<Command> {
     }))
 }
 
+fn parse_forget(args: &[String]) -> Result<Command> {
+    if args.is_empty() {
+        return Err(NauticalError::InvalidArgs(
+            "usage: nautical-model forget <alias>".into(),
+        ));
+    }
+    if args.len() > 1 {
+        return Err(NauticalError::InvalidArgs(format!(
+            "unexpected argument '{}' for 'forget'; usage: nautical-model forget <alias>",
+            args[1]
+        )));
+    }
+    if args[0].starts_with('-') {
+        return Err(NauticalError::InvalidArgs(format!(
+            "unknown option '{}' for 'forget'; usage: nautical-model forget <alias>",
+            args[0]
+        )));
+    }
+    Ok(Command::Forget(args[0].clone()))
+}
+
 fn parse_config(args: &[String]) -> Result<Command> {
     if args.is_empty() || args[0] == "show" {
         if args.len() > 1 {
@@ -346,6 +369,7 @@ USAGE:
   nautical-model start <light|full|custom> [OPTIONS]
   nautical-model stop
   nautical-model import <PATH> [OPTIONS]
+  nautical-model forget <alias>
   nautical-model config [show | set <key> <value> | reset]
 
 COMMANDS:
@@ -354,6 +378,7 @@ COMMANDS:
   start <target>        Start or switch to 'light', 'full', or 'custom'
   stop                  Reliably stop the running model service (No-AI mode)
   import <PATH>         Validate and register a local HF directory or .gguf file
+  forget <alias>        Remove a user-imported alias from config (never deletes files)
   config                View or update per-user resource and runtime preferences
   serve                 Internal entrypoint invoked by nautical-model.service
   idle-check            Internal entrypoint invoked by nautical-model-idle.timer

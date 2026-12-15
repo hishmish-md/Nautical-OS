@@ -1219,20 +1219,31 @@ def launch_gui(argv: Optional[list[str]] = None) -> int:
             self.restore_apply_btn.set_sensitive(plan.is_safe)
 
             lines = [
-                f"Restore Preview: {len(plan.items)} file(s), {_format_bytes(plan.total_bytes)}",
+                f"Restore Preview: {plan.file_count} file(s), {plan.dir_count} folder(s), "
+                f"{_format_bytes(plan.total_bytes)}",
                 f"Destination    : {plan.destination_dir}",
                 f"Safety Status  : {'SAFE (all targets are NEW paths)' if plan.is_safe else 'BLOCKED (conflicts detected)'}",
                 "-" * 64,
             ]
             for item in plan.items[:150]:
-                lines.append(f"{item.relative_path}  ==>  {item.target_path}")
+                tag = "[DIR] " if item.is_dir else "[FILE]"
+                lines.append(f"{tag} {item.relative_path}  ==>  {item.target_path}")
+            if len(plan.items) > 150:
+                lines.append(f"... and {len(plan.items) - 150} more item(s)")
+            if plan.unsupported:
+                lines.append("")
+                lines.append(
+                    f"Unsupported entries ({len(plan.unsupported)} skipped — symlinks and special files are not restored):"
+                )
+                for u in plan.unsupported[:50]:
+                    lines.append(f"  ~ {u}")
             if plan.conflicts:
                 lines.append("")
                 lines.append("Conflicts (existing files will NEVER be overwritten):")
                 for c in plan.conflicts:
                     lines.append(f"  ! {c}")
             self.restore_output.get_buffer().set_text("\n".join(lines))
-            self._set_status_bar("Restore preview complete. No files were written.")
+            self._set_status_bar("Restore preview complete. No files or folders were written.")
 
         def _on_apply_restore(self, _btn) -> None:
             plan = self._last_restore_plan
@@ -1241,15 +1252,21 @@ def launch_gui(argv: Optional[list[str]] = None) -> int:
                 return
 
             def _do_restore() -> None:
-                self._set_status_bar("Restoring selected files to NEW paths…")
+                self._set_status_bar("Restoring selected files and folders to NEW paths…")
                 self._run_bg(lambda: execute_restore(plan), self._on_restore_done)
 
+            extra = (
+                f"\n\nNote: {len(plan.unsupported)} unsupported symlink/special file(s) will be skipped."
+                if plan.unsupported
+                else ""
+            )
             self._confirm(
-                "Restore Selected Files to NEW Paths?",
-                f"Copy {len(plan.items)} file(s) ({_format_bytes(plan.total_bytes)}) into:\n"
+                "Restore Selected Files & Folders to NEW Paths?",
+                f"Restore {plan.file_count} file(s) and {plan.dir_count} folder(s) "
+                f"({_format_bytes(plan.total_bytes)}) into:\n"
                 f"{plan.destination_dir}\n\n"
-                "Existing files will never be overwritten.",
-                "Restore Files",
+                f"Existing files will never be overwritten.{extra}",
+                "Restore to New Paths",
                 _do_restore,
             )
 
@@ -1259,18 +1276,29 @@ def launch_gui(argv: Optional[list[str]] = None) -> int:
                 buf.set_text(f"Restore error: {exc}")
                 return
             lines = [
-                f"Restore Status : {'SUCCESS' if result.ok else 'COMPLETED WITH ERRORS'}",
-                f"Restored Files : {len(result.restored_paths)}",
-                f"Skipped Files  : {len(result.skipped_paths)}",
+                f"Restore Status   : {'SUCCESS' if result.ok else 'INCOMPLETE (see errors below)'}",
+                f"Restored Files   : {len(result.restored_files)}",
+                f"Restored Folders : {len(result.restored_dirs)}",
+                f"Skipped Items    : {len(result.skipped_paths)}",
             ]
-            for p in result.restored_paths[:100]:
-                lines.append(f"  + {p}")
+            if result.unsupported:
+                lines.append(f"Unsupported Links/Specials Skipped: {len(result.unsupported)}")
+            for p in result.restored_dirs[:50]:
+                lines.append(f"  + [DIR]  {p}")
+            for p in result.restored_files[:100]:
+                lines.append(f"  + [FILE] {p}")
+            for u in result.unsupported[:30]:
+                lines.append(f"  ~ {u}")
             for e in result.errors:
                 lines.append(f"  ! {e}")
             buf.set_text("\n".join(lines))
             self._last_restore_plan = None
             self.restore_apply_btn.set_sensitive(False)
-            self._set_status_bar(f"Restored {len(result.restored_paths)} file(s) to new paths.")
+            self._set_status_bar(
+                f"Restored {len(result.restored_files)} file(s) and {len(result.restored_dirs)} folder(s)."
+                if result.ok
+                else f"Restore incomplete: {len(result.errors)} error(s)."
+            )
 
     class NauticalApp(Gtk.Application):
         def __init__(self) -> None:

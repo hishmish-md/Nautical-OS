@@ -20,6 +20,10 @@ pub fn diagnose(
     policy: &Policy,
 ) -> Result<Reply> {
     let file = paths.data.join("diagnostics.json");
+    ensure!(
+        opts.project.is_none() || matches!(opts.mode(), "docker" | "full"),
+        "A Compose project requires --docker or --full"
+    );
     let (mut message, mut data) = if opts.last {
         let saved: Value = serde_json::from_str(
             &read_limited(&file, 256 * 1024).context("No saved report available")?,
@@ -34,7 +38,14 @@ pub fn diagnose(
             saved["data"].clone(),
         )
     } else {
-        collect::report(host, prefs, policy, opts.mode())
+        collect::diagnostic(
+            host,
+            prefs,
+            policy,
+            opts.mode(),
+            opts.project.as_deref(),
+            opts.service.as_deref(),
+        )?
     };
     if opts.save {
         private_dir(&paths.data)?;
@@ -130,12 +141,14 @@ pub fn memory(
         _ => scope,
     };
     let editing = matches!(cmd.action, Add | Edit);
+    let kind = crate::store::scope_type(scope);
     ensure!(
         matches!(cmd.action, Edit | Delete) == cmd.id.is_some(),
         "Only edit and delete require --id"
     );
     ensure!(
         editing
+            || (cmd.action == Search && cmd.ttl_days.is_none())
             || ((cmd.ttl_days.is_none() || cmd.action == Snapshot)
                 && !cmd.stdin
                 && cmd.text.is_empty()),
@@ -156,12 +169,22 @@ pub fn memory(
             let id = store.snapshot(&text, days)?;
             Ok((
                 format!("Saved machine inventory #{id} for {days} days.\n{text}"),
-                json!({"id":id,"scope":"machine","text":text,"ttl_days":days}),
+                json!({"id":id,"scope":"machine","scope_type":"machine","text":text,"ttl_days":days}),
             ))
         }
-        List | Export => {
-            let entries = store.memories(scope, false, "", -1)?;
-            let data = json!({"scope":label,"scope_type":match scope{GLOBAL=>"global",MACHINE=>"machine",_=>"project"},"entries":entries});
+        List | Export | Search => {
+            let query = if cmd.action == Search {
+                let text = input(&cmd.text, cmd.stdin)?;
+                ensure!(
+                    !text.trim().is_empty() && text.len() <= 1024,
+                    "Enter 1–1024 bytes of search text"
+                );
+                text
+            } else {
+                String::new()
+            };
+            let entries = store.memories(scope, false, query.trim(), -1)?;
+            let data = json!({"scope":label,"scope_type":kind,"entries":entries});
             let summary = if cmd.action == Export {
                 serde_json::to_string_pretty(&data)?
             } else if entries.is_empty() {
@@ -189,14 +212,14 @@ pub fn memory(
             };
             Ok((
                 format!("Saved memory #{id} in {label}."),
-                json!({"id":id,"scope":label}),
+                json!({"id":id,"scope":label,"scope_type":kind}),
             ))
         }
         Delete | Clear => {
             let count = store.remove_memory(scope, cmd.id)?;
             Ok((
                 format!("Removed {count} entries from {label}."),
-                json!({"deleted":count,"scope":label}),
+                json!({"deleted":count,"scope":label,"scope_type":kind}),
             ))
         }
     }

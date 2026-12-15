@@ -15,7 +15,7 @@ printf '%s\n' "$job" > "$WORK/system.last"
 mount -t overlay overlay -o "lowerdir=$TARGET,upperdir=$job/changes,workdir=$job/overlay" "$root"
 trap 'umount "$root"' EXIT
 test "$(findmnt -nro FSTYPE --target "$root")" = overlay
-mapfile -t packages < <(python -c 'import tomllib,sys;print(*(x["name"] for x in tomllib.load(open(sys.argv[1],"rb")).values()),sep="\n")' "$SRC/packaging/components.toml")
+mapfile -t packages < <(catalog packages)
 (( ${#packages[@]} > 0 ))
 pacstrap -G -M -c -C "$WORK/pacman.conf" "$root" "${packages[@]}"
 if [[ -e "$root/etc/pacman.d/nautical.conf" ]]; then
@@ -80,15 +80,15 @@ rm -f -- "$root/var/lib/systemd/random-seed" "$root/var/lib/dbus/machine-id" \
     "$root/var/log/pacman.log" "$root/root/.bash_history"
 install -m444 /dev/null "$root/etc/machine-id"
 printf '# Managed by NetworkManager\n' > "$root/etc/resolv.conf"
-mkdir -p "$root"/{dev,sys,proc,run,boot/efi,var/lib/nautical/models,opt/nautical}
+mkdir -p "$root"/{dev,sys,proc,run,boot/efi,var/lib/nautical/models,opt/nautical,etc/nautical}
 printf 'none\n' > "$root/etc/nautical/model-profile"
 # Abort on unintended users, keys, incomplete tool packages or child mounts.
 [[ $(findmnt -nr -R -o TARGET "$root" | wc -l) == 1 ]]
 [[ ! -s "$root/etc/machine-id" && ! -e "$root/usr/bin/nautical-install" ]]
 [[ ! -d "$root/etc/pacman.d/gnupg/private-keys-v1.d" ]]
 ! grep -Eq '^(live|shipyard):' "$root/etc/passwd" || exit 1
-for bin in Hyprland sddm grub-install snapper nautical nautical-ui nautical-voice nautical-theme \
-           nautical-settings nautical-model nautical-recovery nautical-workbench nautical-host nautical-handbook; do
+mapfile -t programs < <(catalog programs)
+for bin in grub-install snapper "${programs[@]}"; do
     test -x "$root/usr/bin/$bin" || { echo "Missing $bin" >&2; exit 1; }
 done
 for k in linux linux-lts; do test -s "$root/boot/vmlinuz-$k"; done
@@ -96,6 +96,8 @@ for path in "$root"/usr/lib/modules/*/pkgbase; do
     find "$(dirname "$path")" -name 'nvidia.ko*' -print -quit | grep -q .
 done
 "${local_db[@]}" -Q > "$job/payload/packages.txt"
+catalog json > "$job/payload/profile.json"
+cmp "$job/payload/profile.json" "$root/usr/share/nautical/profile.json"
 printf 'Installed package count: %s\n' "$(wc -l < "$job/payload/packages.txt")"
 "${local_db[@]}" -Dk
 mksquashfs "$root" "$job/payload/target.sfs" -noappend -no-progress \

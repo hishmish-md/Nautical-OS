@@ -59,18 +59,34 @@ def boot(args):
     info = json.loads(subprocess.check_output(['qemu-img','info','--output=json','-f','qcow2','empty.qcow2']))
     if info.get("backing-filename") or "data-file" in info.get("format-specific",{}).get("data",{}):
         raise ValueError('Only standalone scratch images are accepted')
+    firmware = 'if=pflash,format=raw,file=vars.fd'
+    disk = 'if=none,id=testdisk,file=empty.qcow2,format=qcow2,discard=unmap'
+    if args.temporary:
+        firmware += ',snapshot=on'
+        disk += ',snapshot=on'
+    display = 'gtk,gl=off,clipboard=off,zoom-to-fit=on' if args.window else 'none'
+    if args.media_first:
+        if not args.iso:
+            raise ValueError('--media-first requires an ISO')
+        # Revisit rescue media after installing without altering the saved EFI variables.
+        firmware = f'if=pflash,format=raw,snapshot=on,file={FIRMWARE}/OVMF_VARS.4m.fd'
     argv = ['qemu-system-x86_64', '-machine', 'q35,accel=kvm', '-cpu', 'host',
             '-m', str(args.ram), '-smp', '4', '-no-reboot', '-nic', 'none',
             '-drive', f'if=pflash,format=raw,readonly=on,file={FIRMWARE}/OVMF_CODE.4m.fd',
-            '-drive', 'if=pflash,format=raw,file=vars.fd',
-            '-drive', 'if=none,id=testdisk,file=empty.qcow2,format=qcow2,discard=unmap',
-            '-device', 'virtio-blk-pci,drive=testdisk,serial=NAUTICAL-SCRATCH-01',
-            '-display', 'none', '-vga', args.graphics, '-serial', 'file:serial.log',
+            '-drive', firmware,
+            '-drive', disk,
+            '-device', 'virtio-blk-pci,drive=testdisk,serial=NAUTICAL-SCRATCH-01,bootindex=2',
+            '-name', 'Nautical', '-display', display, '-vga', args.graphics, '-serial', 'file:serial.log',
             '-device', 'qemu-xhci', '-device', 'usb-tablet',
             '-qmp', 'unix:qmp,server=on,wait=off', '-pidfile', 'guest.pid']
+    if args.speakers:
+        # Output only. Do not expose a host microphone to a guest.
+        argv += ['-audiodev', 'pa,id=playback', '-device', 'ich9-intel-hda',
+                 '-device', 'hda-output,audiodev=playback']
     if args.iso:
         iso = regular(args.iso)
-        argv += ['-drive', f'file={iso},media=cdrom,readonly=on,format=raw', '-boot', 'order=d']
+        argv += ['-drive', f'if=none,id=media,file={iso},media=cdrom,readonly=on,format=raw',
+                 '-device', 'ide-cd,bus=ide.0,drive=media,bootindex=1']
     if args.witness:
         witness = regular(args.witness)
         argv += ['-drive', f'file={witness},if=none,id=witness,format=raw,snapshot=on',
@@ -128,6 +144,10 @@ def main():
     parser.add_argument('--ram', type=int, default=5120, choices=range(3072,12289), metavar='MIB')
     parser.add_argument('--witness',type=Path,help="Optional file representing a second disk in snapshot mode")
     parser.add_argument('--graphics', choices=['std','virtio'], default='std')
+    parser.add_argument('--window', action='store_true', help='Open a local GTK viewer with no clipboard sharing')
+    parser.add_argument('--temporary', action='store_true', help='Discard guest disk and firmware changes on exit')
+    parser.add_argument('--speakers', action='store_true', help='Enable audio output through the local PulseAudio server')
+    parser.add_argument('--media-first',action='store_true',help='Use fresh temporary EFI variables for offline rescue')
     args = parser.parse_args()
     if args.action == 'init':
         init(args.directory)

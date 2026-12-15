@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Desktop, Terminal &amp; Waybar — Nautical OS Handbook</title>
+  <title>Desktop, Control Center &amp; Openbox — Nautical OS Handbook</title>
   <link rel="icon" type="image/svg+xml" href="assets/nautical-star.svg">
   <link rel="stylesheet" href="assets/handbook.css">
 </head>
@@ -34,12 +34,12 @@
     <nav id="sidebar" class="sidebar" aria-label="Handbook chapters">
       <div class="nav-group-label">Chapters</div>
       <ul class="nav-list">
-        <li><a href="index.html">Overview &amp; First-Day Checklist</a></li>
+        <li><a href="index.html">Overview &amp; First Hour</a></li>
         <li><a href="install.html">Safe UEFI Installation &amp; Encryption</a></li>
-        <li><a href="desktop.html" aria-current="page">Desktop, Terminal &amp; Waybar</a></li>
-        <li><a href="development.html">Local Development &amp; Self-Hosting</a></li>
+        <li><a href="desktop.html" aria-current="page">Desktop, Control Center &amp; Openbox</a></li>
+        <li><a href="development.html">Host, Services &amp; Local Development</a></li>
         <li><a href="packages-containers.html">Packages, Upgrades, AUR &amp; Docker</a></li>
-        <li><a href="recovery.html">Snapshots, Backups &amp; Root Audit</a></li>
+        <li><a href="recovery.html">Snapshots, Maintenance &amp; Recovery</a></li>
         <li><a href="assistant.html">Offline Assistant, Models &amp; Privacy</a></li>
         <li><a href="troubleshooting.html">Troubleshooting, NVIDIA, LTS &amp; VMs</a></li>
       </ul>
@@ -55,33 +55,42 @@
 
     <main id="main-content" class="content" tabindex="-1">
       <section class="hero">
-        <p class="hero-kicker">Chapter 2 · Daily Workflow</p>
-        <h1>Desktop, Terminal &amp; Waybar</h1>
-        <p>Navigate the Hyprland Wayland desktop, switch Light and Twilight themes, use Waybar and Kitty effectively, and open Control Center or Nautical UI settings.</p>
+        <p class="hero-kicker">Chapter 2 · Desktop Environment</p>
+        <h1>Desktop, Control Center &amp; Openbox Fallback</h1>
+        <p>Use Hyprland (default Wayland), configure opt-in preferences in Nautical Control Center (<code>nautical-settings</code>), and switch cleanly to Openbox X11 when needed.</p>
       </section>
 
-      <h2 id="sessions">Hyprland (Default) vs. Openbox X11 Session</h2>
-      <p>At the SDDM login screen, press <kbd>F1</kbd> to switch sessions or <kbd>F2</kbd> to switch users:</p>
+      <h2 id="sessions">SDDM Login, Hyprland &amp; Openbox X11</h2>
+      <p>At the SDDM login screen, press <kbd>F1</kbd> to switch sessions or <kbd>F2</kbd> to switch users. Your system locale (<code>/etc/locale.conf</code>) and installer keyboard layout (<code>/etc/nautical/keyboard.lua</code>) are inherited by both sessions:</p>
       <ul>
-        <li><strong>Hyprland (Wayland, default):</strong> Tiling compositor with frosted glass surfaces, workspaces <kbd>SUPER</kbd>+<kbd>1..9</kbd>, Fuzzel launcher (<kbd>SUPER</kbd>+<kbd>Space</kbd>), Waybar, SwayNC notifications, and Hyprlock (<kbd>SUPER</kbd>+<kbd>L</kbd>).</li>
-        <li><strong>Nautical Openbox (X11 fallback):</strong> Classic floating window manager started via <code>nautical-openbox-session</code>. Built for low-GPU virtual machines, older displays, or Wayland/GPU troubleshooting.</li>
+        <li><strong>Hyprland (Wayland, default):</strong> Native Lua configuration (<code>hyprland.lua</code>) with workspaces <kbd>SUPER</kbd>+<kbd>1..9</kbd>, Fuzzel launcher (<kbd>SUPER</kbd>+<kbd>Space</kbd>), Waybar, SwayNC notifications, and Hyprlock (<kbd>SUPER</kbd>+<kbd>L</kbd>).</li>
+        <li><strong>Nautical Fallback (Openbox X11):</strong> Selectable via <kbd>F1</kbd> at SDDM. Built for low-GPU virtual machines or Wayland/GPU troubleshooting. Includes <code>xcompmgr -n</code> compositing, <code>feh</code> wallpaper, <code>dunst</code> notifications, <code>hyprpolkitagent</code>, and a <code>tint2</code> top bar (Apps, Settings, Thunar, Terminal, Network, Shortcuts, workspaces 1–4, tray, battery, clock, Session button).</li>
       </ul>
+      <p>Openbox mirrors core Hyprland hotkeys: <kbd>SUPER</kbd>+<kbd>,</kbd> (Settings), <kbd>SUPER</kbd>+<kbd>L</kbd> (Lock via <code>i3lock</code>), <kbd>SUPER</kbd>+<kbd>V</kbd> (Clipboard), <kbd>SUPER</kbd>+<kbd>Return</kbd> / <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>T</kbd> (Terminal), <kbd>SUPER</kbd>+<kbd>Space</kbd> (Rofi), <kbd>SUPER</kbd>+<kbd>E</kbd> (Thunar), <kbd>SUPER</kbd>+<kbd>/</kbd> (Shortcuts), and <kbd>SUPER</kbd>+<kbd>Esc</kbd> (Power Menu).</p>
 
       <figure class="figure">
         <img src="assets/illustrations/desktop-anatomy.svg" alt="Diagram of the Nautical Hyprland desktop showing Waybar across the top, tiled Kitty terminal, tiled workspace window, and Nautical sidebar.">
         <figcaption>Figure 2: Nautical Hyprland layout. See the <a href="hotkeys.html">Printable One-Page Hotkeys</a> for all 29 canonical shortcuts.</figcaption>
       </figure>
 
+      <h2 id="control-center">Nautical Control Center (<code>nautical-settings</code>)</h2>
+      <p>Press <kbd>SUPER</kbd>+<kbd>,</kbd> (or run <code>nautical-settings</code>) to open the offline GTK4 Control Center (zero root privileges required):</p>
+      <ul>
+        <li><strong>Appearance &amp; Motion:</strong> Switch Light/Twilight and toggle <strong>Animations</strong>, <strong>Transparency &amp; Frosted Glass</strong>, and <strong>Reduced Motion</strong>. Saved in <code>~/.config/nautical/desktop-settings.toml</code> and applied live without overwriting unrelated user settings.</li>
+        <li><strong>Clipboard &amp; Privacy (<code>nautical-settings --page privacy</code>):</strong> Clipboard history recording is <strong>disabled by default</strong> so passwords and sensitive text are never captured automatically. When opted in, choose <strong>Session-only</strong> (default: <code>$XDG_RUNTIME_DIR/nautical/cliphist/db</code>, mode <code>0700</code>, cleared on logout/reboot) or <strong>Persistent</strong> (<code>$XDG_STATE_HOME/nautical/cliphist/db</code>, mode <code>0700</code>), optionally toggle image recording, or clear history in one click. Existing <code>~/.cache/cliphist/db</code> files are never modified; recording is managed by <code>nautical-clipboard-service</code> via exact tracked PIDs.</li>
+        <li><strong>Displays, Audio &amp; Connectivity:</strong> Launches available installed utilities—Displays (<code>nwg-displays</code> / <code>wdisplays</code> / <code>arandr</code>), Audio (<code>pavucontrol</code>), Network (<code>nm-connection-editor</code>), Bluetooth (<code>blueman-manager</code>), and Printers (<code>system-config-printer</code>).</li>
+        <li><strong>Nautical Services &amp; Support:</strong> Quick launchers for Assistant Settings (<code>nautical-ui --settings</code>, <kbd>SUPER</kbd>+<kbd>Shift</kbd>+<kbd>,</kbd>), System Recovery (<code>nautical-recovery</code>), Nautical Handbook (<code>nautical-handbook</code>), Diagnostics, and the built-in Hotkeys Cheatsheet.</li>
+      </ul>
+
       <h2 id="themes">Light &amp; Twilight Themes</h2>
-      <p>Nautical ships with <strong>Light</strong> (frosted glass, default) and <strong>Twilight</strong> (deep maritime dark). Switch live with <kbd>SUPER</kbd>+<kbd>T</kbd>, the Waybar theme button, or the CLI:</p>
+      <p>Switch themes live with <kbd>SUPER</kbd>+<kbd>T</kbd>, Control Center, the Waybar theme button, or CLI:</p>
       <pre><code>nautical-theme light
 nautical-theme twilight
 nautical-theme toggle
 nautical-theme status</code></pre>
-      <p>Your personal edits to <code>~/.config/hypr/</code>, <code>~/.config/waybar/</code>, <code>~/.config/kitty/</code>, and <code>~/.config/fuzzel/</code> are preserved—<code>nautical-theme</code> updates generated palette files under <code>~/.config/nautical/generated/</code> and respects custom token overrides in <code>~/.config/nautical/overrides.toml</code> or <code>overrides-&lt;theme&gt;.toml</code>.</p>
+      <p>User edits in <code>~/.config/hypr/</code>, <code>~/.config/waybar/</code>, <code>~/.config/kitty/</code>, and <code>~/.config/fuzzel/</code> are preserved—generated palettes live under <code>~/.config/nautical/generated/</code>, and custom token overrides belong in <code>~/.config/nautical/overrides.toml</code> or <code>overrides-&lt;theme&gt;.toml</code>.</p>
 
       <h2 id="waybar">Waybar Top Bar</h2>
-      <p>Waybar sits at the top of the Hyprland desktop and responds to left, right, and middle clicks:</p>
       <div class="table-wrap">
         <table>
           <thead>
@@ -100,12 +109,12 @@ nautical-theme status</code></pre>
             <tr>
               <td>Left</td>
               <td>Workspaces &amp; Window</td>
-              <td>Click workspace numbers 1–9 or press <kbd>SUPER</kbd>+<kbd>1..9</kbd>; <kbd>SUPER</kbd>+<kbd>Tab</kbd> cycles workspaces.</td>
+              <td>Click workspaces 1–9 or press <kbd>SUPER</kbd>+<kbd>1..9</kbd>; <kbd>SUPER</kbd>+<kbd>Tab</kbd> cycles workspaces.</td>
             </tr>
             <tr>
               <td>Center</td>
               <td>Clock</td>
-              <td>Click to toggle date/time format; hover for month calendar tooltip.</td>
+              <td>Click to toggle date/time format; hover for month calendar.</td>
             </tr>
             <tr>
               <td>Right</td>
@@ -122,29 +131,12 @@ nautical-theme status</code></pre>
       </div>
 
       <h2 id="terminal">Terminal &amp; Included CLI Tools</h2>
-      <p>Press <kbd>SUPER</kbd>+<kbd>Return</kbd> to open <strong>Kitty</strong>. In X11 or low-GPU VMs, <code>nautical-fallback-terminal</code> automatically falls back to software-rendered Kitty or <code>xterm</code>.</p>
-      <p>Preinstalled command-line utilities for daily work:</p>
-      <ul>
-        <li><code>rg</code> (ripgrep) — fast recursive text search; <code>fd</code> — intuitive file finder</li>
-        <li><code>fzf</code> — interactive fuzzy finder for files and command history</li>
-        <li><code>bat</code> — syntax-highlighted file viewer; <code>eza</code> — modern directory listing</li>
-        <li><code>zoxide</code> — smart directory jumping; <code>jq</code> — JSON inspection</li>
-        <li><code>btop</code> / <code>htop</code> — interactive CPU, memory, and process monitors; <code>fastfetch</code> — system summary</li>
-      </ul>
-
-      <h2 id="settings">Control Center, Assistant UI &amp; System Settings</h2>
-      <p>Nautical separates desktop hardware controls from assistant preferences so nothing gets cluttered:</p>
-      <ul>
-        <li><strong>Nautical Control Center:</strong> Press <kbd>SUPER</kbd>+<kbd>,</kbd> (or run <code>nautical-settings</code>) for system-level desktop settings.</li>
-        <li><strong>Nautical Assistant Settings:</strong> Press <kbd>SUPER</kbd>+<kbd>Shift</kbd>+<kbd>,</kbd> (or run <code>nautical-ui --settings</code>) for master prompt, personality style, privacy, permissions, and appearance.</li>
-        <li><strong>Assistant Windows:</strong> <kbd>SUPER</kbd>+<kbd>A</kbd> (full window), <kbd>SUPER</kbd>+<kbd>S</kbd> (compact sidebar), <kbd>SUPER</kbd>+<kbd>Shift</kbd>+<kbd>Space</kbd> (floating panel), <kbd>SUPER</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd> (diagnostics), and <kbd>SUPER</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd> (opt-in voice).</li>
-        <li><strong>Standard Desktop Utilities:</strong> <code>nm-connection-editor</code> (Network/Wi-Fi), <code>pavucontrol</code> (Audio/Mic), <code>blueman-manager</code> (Bluetooth), <code>qt6ct</code> (Qt6), and <code>nautical-shortcuts</code> (<kbd>SUPER</kbd>+<kbd>/</kbd> or <kbd>SUPER</kbd>+<kbd>F1</kbd>).</li>
-      </ul>
-      <p>Ready to start coding or self-hosting? Continue to <a href="development.html">Chapter 3: Local Development &amp; Self-Hosting</a>.</p>
+      <p>Press <kbd>SUPER</kbd>+<kbd>Return</kbd> or <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>T</kbd> to open <strong>Kitty</strong>. In X11 or low-GPU VMs, <code>nautical-fallback-terminal</code> automatically falls back to software-rendered Kitty or <code>xterm</code>.</p>
+      <p>Preinstalled CLI utilities include <code>rg</code> (ripgrep), <code>fd</code>, <code>fzf</code>, <code>bat</code>, <code>eza</code>, <code>zoxide</code>, <code>jq</code>, <code>btop</code>, <code>htop</code>, and <code>fastfetch</code>.</p>
 
       <nav class="pager" aria-label="Chapter navigation">
         <a href="install.html"><small>← Previous</small>Safe UEFI Installation &amp; Encryption</a>
-        <a href="development.html"><small>Next Chapter →</small>Local Development &amp; Self-Hosting</a>
+        <a href="development.html"><small>Next Chapter →</small>Host, Services &amp; Local Development</a>
       </nav>
       <p class="footer-note">Nautical OS Offline Handbook · Chapter 2</p>
     </main>

@@ -48,6 +48,14 @@ Options:
 - `--set-default`: Make this model the default for `nautical-model start custom`.
 - `--no-checksum`: Skip SHA-256 computation on import.
 
+### `nautical-model forget <alias>`
+
+Removes a user-imported custom model alias from `~/.config/nautical/model.toml` atomically.
+- Never unlinks, moves, or edits model files or their source directory on disk.
+- Rejects system profiles (`light`, `full`, `custom`, `none`) and unregistered aliases.
+- Rejects forgetting a currently running alias with an actionable `nautical-model stop` instruction.
+- Clears `active_custom` if the forgotten alias was the default custom model (preventing stale defaults) while leaving all other imported entries untouched.
+
 ### `nautical-model config [show | set <key> <value> | reset]`
 
 Views or modifies per-user preferences in `~/.config/nautical/model.toml`.

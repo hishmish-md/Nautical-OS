@@ -75,30 +75,55 @@ class CliTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             backup = root / "bkp"
-            backup.mkdir()
+            (backup / "empty_dir").mkdir(parents=True)
             (backup / "hypr.conf").write_text("monitor=,preferred,auto,1\n", encoding="utf-8")
             dest = root / "restored-cli"
 
             out_prev = io.StringIO()
             err_prev = io.StringIO()
             rc_prev = run_cli(
-                ["restore", "preview", "--backup", str(backup), "--select", "hypr.conf", "--dest", str(dest)],
+                [
+                    "restore",
+                    "preview",
+                    "--backup",
+                    str(backup),
+                    "--select",
+                    "hypr.conf",
+                    "--select",
+                    "empty_dir",
+                    "--dest",
+                    str(dest),
+                ],
                 stdout=out_prev,
                 stderr=err_prev,
             )
             self.assertEqual(rc_prev, 0)
             self.assertFalse(dest.exists())
+            self.assertIn("1 file(s), 1 folder(s)", out_prev.getvalue())
             self.assertIn("Preview complete", out_prev.getvalue())
 
             out_apply = io.StringIO()
             err_apply = io.StringIO()
             rc_apply = run_cli(
-                ["restore", "apply", "--backup", str(backup), "--select", "hypr.conf", "--dest", str(dest)],
+                [
+                    "restore",
+                    "apply",
+                    "--backup",
+                    str(backup),
+                    "--select",
+                    "hypr.conf",
+                    "--select",
+                    "empty_dir",
+                    "--dest",
+                    str(dest),
+                ],
                 stdout=out_apply,
                 stderr=err_apply,
             )
             self.assertEqual(rc_apply, 0)
+            self.assertTrue((dest / "empty_dir").is_dir())
             self.assertTrue((dest / "hypr.conf").is_file())
+            self.assertIn("Restored 1 file(s) and 1 folder(s)", out_apply.getvalue())
             self.assertEqual(
                 (dest / "hypr.conf").read_text(encoding="utf-8"),
                 "monitor=,preferred,auto,1\n",

@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Authenticate the finished ISO before any mount. Keep mounts private.
+set -euo pipefail
+source "$(dirname "$0")/../build/vars.sh"
+if [[ ${1:-} != --private ]]; then
+    exec unshare --mount --propagation private bash "$0" --private "$@"
+fi
+iso=$(realpath -e "${2:?Pass a signed Nautical ISO}")
+[[ -f $iso && ${iso##*/} =~ ^nautical-[0-9]+\.[0-9]+\.[0-9]+-(desktop|complete)-x86_64\.iso$ ]]
+flavour=${BASH_REMATCH[1]}
+key="$WORK/keyring/nautical.gpg"
+[[ -s $key && -s "$iso.sig" ]]
+gpgv --keyring "$key" "$iso.sig" "$iso"
+(
+    cd "$(dirname "$iso")"
+    [[ $(cat "$iso.sha256") == "$(sha256sum "${iso##*/}")" ]]
+)
+dir=$(mktemp -d "$WORK/verify.XXXXXX")
+trap 'if mountpoint -q "$dir"; then umount "$dir"; fi; rmdir "$dir"' EXIT
+mount -t iso9660 -o loop,ro,nodev,noexec,nosuid "$iso" "$dir"
+media="$dir/nautical"
+test -s "$dir/EFI/BOOT/BOOTx64.EFI" || test -s "$dir/EFI/BOOT/BOOTX64.EFI"
+cmp "$WORK/signing-fingerprint.txt" "$media/signing-fingerprint.txt"
+gpgv --keyring "$key" "$media/repo/nautical.db.sig" "$media/repo/nautical.db"
+for f in "$media/repo/"*.pkg.tar.zst; do
+    gpgv --keyring "$key" "$f.sig" "$f"
+done
+live="$media/x86_64/airootfs.sfs"
+root="$media/x86_64/target.sfs"
+unsquashfs -cat "$live" usr/lib/calamares/nautical-disk-guard | grep -Fx 'dedicated-disk-v2'
+unsquashfs -cat "$live" usr/share/pacman/keyrings/nautical.gpg | cmp - "$key"
+unsquashfs -cat "$root" usr/share/nautical/profile.json | cmp - "$media/x86_64/profile.json"
+unsquashfs -cat "$root" etc/passwd | awk -F: '$1=="live" || $1=="shipyard" {bad=1} $1=="root"{seen=1} END{exit bad || !seen}'
+python -IB "$SRC/qa/verify-payloads.py" "$media" "$flavour" "$key"
+printf 'Authenticated %s (%s bytes)\n' "${iso##*/}" "$(stat -c %s "$iso")"

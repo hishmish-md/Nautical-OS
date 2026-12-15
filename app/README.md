@@ -11,7 +11,8 @@ The GTK4 app combines a local chat window, desktop settings, onboarding, diagnos
 | `nautical-ui --float` | Floating panel, app ID `org.nautical.Float` |
 | `nautical-ui --voice` | Floating panel and an eight-second local recording |
 | `nautical-ui --diagnostics` | On-demand checks and optional user timer |
-| `nautical-ui --models` | Local model server and importer |
+| `nautical-ui --tools` | Companion apps and read-only Workbench examples |
+| `nautical-ui --models` | Local model server, importer and Complete media guide |
 | `nautical-ui --docs` | Manuals, local imports and optional online references |
 | `nautical-ui --memory` | Project notes, shared notes and project overview |
 | `nautical-ui --settings` | Prompt, style, privacy, permissions and appearance |
@@ -28,6 +29,7 @@ The main application ID is `org.nautical.Assistant`. Hyprland places the sidebar
 - Saved chat history is off initially. When enabled, the clock button reopens up to 40 saved exchanges for this project. The next question can include up to five recent exchanges, capped at 8 KiB. Use **Settings → Privacy** to clear saved messages. Keep secrets out of all prompts. Filtering common credential patterns cannot catch everything.
 - Use **Documentation** to index installed tools, import a local document, inspect sources or search the index. Only the explicit online fetch contacts a documentation host.
 - **Diagnostics** runs without inference. You can optionally save the latest report, request a local explanation, or enable the user timer `nautical-diagnostics.timer`.
+- **Tools** opens Host overview, Desktop settings, the offline Nautical handbook and Recovery in their own windows. Missing launchers show as unavailable. Developer Workbench offers copy-only terminal examples for installed tools and the development and hosting catalogs. Opening Tools runs no commands.
 - Under **Models**, start Light, Full or a previously imported custom model. Stop inference to free resources. For a plain chat model, enable **Chat only** under **Settings → Assistant**. Import a model folder or GGUF file, name it and optionally make it the default custom model. Launch options include the inference provider, context length and GPU memory fraction. **Check launch** validates without starting a service.
 - Approvals require a structured executable proposal, a valid unexpired identifier and a separate on-screen confirmation. The assistant validates the approval again. An answer, transcript or stored conversation cannot act as an approval.
 
@@ -42,6 +44,8 @@ Starting a model is always an explicit action. The setup guide reads the install
 | No bundled model | Use the offline tools or import a trusted GGUF with **GGUF file → Import**. Select the imported entry and choose **Start model** for CPU inference. |
 
 Hugging Face model folders need the optional vLLM runtime from the Nautical USB. A GGUF file can use llama-server on the CPU. The installer leaves unselected profiles off the disk. Missing or invalid payloads cannot be selected from the launch list.
+
+After a Desktop or no-model installation, expand **Models → Complete media guide** to see optional terminal commands for the original, already mounted read-only Complete ISO. The example path is `/mnt/complete`. Replace it with the actual mount root. `nautical-media list` checks signed manifests and reports sizes. An administrator can run `nautical-media add` for one component at a time and review the destination, size and confirmation prompt in an interactive terminal. Select Light, Full or GPU runtime in the guide to change the example. The app never runs these commands. After adding components, use **Refresh**, select a model and choose **Check launch**.
 
 Use **Settings → Assistant** to edit the master prompt, **Settings → Privacy** to control memory and history, and **Permissions** to inspect allowed operations and project activity. Open **Memory** in the main navigation to inspect or remove saved facts.
 

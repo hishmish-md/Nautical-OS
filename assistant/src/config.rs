@@ -124,6 +124,7 @@ fn read_optional(path: &Path, max: usize) -> Result<Option<String>> {
 pub struct Paths {
     pub config: PathBuf,
     pub data: PathBuf,
+    pub ui_state: PathBuf,
 }
 impl Paths {
     pub fn detect() -> Result<Self> {
@@ -140,7 +141,27 @@ impl Paths {
         Ok(Self {
             config: base("XDG_CONFIG_HOME", ".config"),
             data: base("XDG_DATA_HOME", ".local/share"),
+            ui_state: base("XDG_STATE_HOME", ".local/state").with_file_name("ui"),
         })
+    }
+    fn desktop_name(&self) -> Option<String> {
+        #[derive(Deserialize)]
+        struct Label {
+            assistant_name: String,
+        }
+        let path = self.config.with_file_name("ui.json");
+        if !fs::symlink_metadata(&path).ok()?.is_file() {
+            return None;
+        }
+        let name = serde_json::from_str::<Label>(&read_limited(&path, 65536).ok()?)
+            .ok()?
+            .assistant_name;
+        let name = name.trim();
+        (!name.is_empty()
+            && name.chars().count() <= 24
+            && !name.chars().any(char::is_control)
+            && !has_secret(name))
+        .then(|| model_safe(name))
     }
     pub fn instructions(&self, prefs: &Prefs) -> Result<String> {
         let master = read_optional(&self.config.join("master.md"), 16384)?
@@ -162,11 +183,69 @@ impl Paths {
             .to_owned()
         });
         Ok(format!(
-            "{}\n{}",
-            limit(&model_safe(&personality), 320),
-            limit(&model_safe(&master), 1100)
+            "Assistant display name: {:?}.\n{}\n{}",
+            self.desktop_name().as_deref().unwrap_or("Nautical"),
+            limit(&model_safe(&master), 1100),
+            limit(&model_safe(&personality), 320)
         ))
     }
+
+    // Runtime writes the effective provider-clamped length to model-state.toml.
+    // These are hints only. A missing or broken runtime must not disable offline
+    // commands. Never include the rest of a runtime file in a prompt or error.
+    fn runtime_hint(&self) -> RuntimeHint {
+        fn config(file: &Path) -> Option<toml::Value> {
+            let meta = fs::metadata(file).ok()?;
+            if !meta.is_file() || meta.len() > 65536 {
+                return None;
+            }
+            toml::from_str::<toml::Value>(&read_limited(file, 65536).ok()?).ok()
+        }
+        fn number(raw: &toml::Value) -> Option<usize> {
+            let n = usize::try_from(raw.as_integer()?).ok()?;
+            (256..=131072).contains(&n).then_some(n)
+        }
+        fn preference(file: &Path) -> Option<usize> {
+            number(config(file)?.get("preferences")?.get("context_length")?)
+        }
+        let state = env::var_os("NAUTICAL_STATE_PATH")
+            .map(PathBuf::from)
+            .or_else(|| {
+                env::var_os("XDG_RUNTIME_DIR")
+                    .filter(|s| !s.is_empty())
+                    .map(|dir| PathBuf::from(dir).join("nautical/model-state.toml"))
+            })
+            .unwrap_or_else(|| self.ui_state.with_file_name("model-state.toml"));
+        let user = env::var_os("NAUTICAL_CONFIG_PATH")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| self.config.with_file_name("model.toml"));
+        let system = env::var_os("NAUTICAL_SYSTEM_CONFIG")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("/etc/nautical/model-defaults.toml"));
+        let state = config(&state);
+        let value = |name: &str| state.as_ref()?.get(name)?.as_str();
+        RuntimeHint {
+            context: state
+                .as_ref()
+                .and_then(|s| s.get("desired_context_length"))
+                .and_then(number)
+                .or_else(|| preference(&user))
+                .or_else(|| preference(&system)),
+            target: value("desired_target")
+                .filter(|s| matches!(*s, "light" | "full" | "none" | "custom"))
+                .map(str::to_owned),
+            provider: value("active_provider")
+                .filter(|s| matches!(*s, "vllm-gpu" | "vllm-cpu" | "llama-server"))
+                .map(str::to_owned),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, serde::Serialize)]
+pub struct RuntimeHint {
+    pub context: Option<usize>,
+    pub target: Option<String>,
+    pub provider: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -180,6 +259,9 @@ pub struct Prefs {
     pub timeout_seconds: u64,
     pub chat_only: bool,
     pub max_tools: usize,
+    pub context_length: usize,
+    #[serde(skip)]
+    pub runtime: RuntimeHint,
 }
 impl Default for Prefs {
     fn default() -> Self {
@@ -192,16 +274,41 @@ impl Default for Prefs {
             timeout_seconds: 60,
             chat_only: false,
             max_tools: 5,
+            context_length: 4096,
+            runtime: RuntimeHint::default(),
         }
     }
 }
 impl Prefs {
     pub fn load(paths: &Paths) -> Result<Self> {
         let file = paths.config.join("preferences.toml");
-        let mut pref: Self = toml::from_str(&read_optional(&file, 65536)?.unwrap_or_default())
+        let values: toml::Table = toml::from_str(&read_optional(&file, 65536)?.unwrap_or_default())
             .map_err(|_| anyhow::anyhow!("Invalid preferences in {}", file.display()))?;
+        let explicit_length = values.contains_key("context_length");
+        let mut pref: Self = values
+            .try_into()
+            .map_err(|_| anyhow::anyhow!("Invalid preferences in {}", file.display()))?;
+        ensure!(
+            (256..=131072).contains(&pref.context_length),
+            "context_length must be between 256 and 131072"
+        );
+        pref.runtime = paths.runtime_hint();
+        if let Some(runtime) = pref.runtime.context {
+            pref.context_length = if explicit_length {
+                runtime.min(pref.context_length)
+            } else {
+                runtime
+            };
+        }
         if let Ok(v) = env::var("NAUTICAL_ENDPOINT") {
             pref.endpoint = v
+        } else if pref.endpoint == Self::default().endpoint
+            && let Some(port) = env::var("NAUTICAL_PORT")
+                .ok()
+                .and_then(|v| v.parse::<u16>().ok())
+                .filter(|p| *p > 0)
+        {
+            pref.endpoint = format!("http://127.0.0.1:{port}/v1");
         }
         if let Ok(v) = env::var("NAUTICAL_MODEL") {
             pref.model = v

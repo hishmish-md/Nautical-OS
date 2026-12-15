@@ -34,12 +34,12 @@
     <nav id="sidebar" class="sidebar" aria-label="Handbook chapters">
       <div class="nav-group-label">Chapters</div>
       <ul class="nav-list">
-        <li><a href="index.html">Overview &amp; First-Day Checklist</a></li>
+        <li><a href="index.html">Overview &amp; First Hour</a></li>
         <li><a href="install.html">Safe UEFI Installation &amp; Encryption</a></li>
-        <li><a href="desktop.html">Desktop, Terminal &amp; Waybar</a></li>
-        <li><a href="development.html">Local Development &amp; Self-Hosting</a></li>
+        <li><a href="desktop.html">Desktop, Control Center &amp; Openbox</a></li>
+        <li><a href="development.html">Host, Services &amp; Local Development</a></li>
         <li><a href="packages-containers.html">Packages, Upgrades, AUR &amp; Docker</a></li>
-        <li><a href="recovery.html">Snapshots, Backups &amp; Root Audit</a></li>
+        <li><a href="recovery.html">Snapshots, Maintenance &amp; Recovery</a></li>
         <li><a href="assistant.html">Offline Assistant, Models &amp; Privacy</a></li>
         <li><a href="troubleshooting.html" aria-current="page">Troubleshooting, NVIDIA, LTS &amp; VMs</a></li>
       </ul>
@@ -78,22 +78,24 @@ nautical diagnose --last --explain
 # Desktop session, /dev/dri GPU nodes, portals, and PipeWire summary
 nautical-fallback-diagnostics --print
 
-# Storage, Btrfs, ESP, Snapper, and kernel readiness
+# Host overview, storage, Btrfs, ESP, Snapper, and maintenance readiness
+nautical-host --text
 nautical-recovery status
+nautical-recovery maintenance
 
 # Previous-boot kernel and service errors
 systemctl --failed
 journalctl -b -1 -p err --no-pager | tail -n 50</code></pre>
       <p>An opt-in daily user timer can save a private quick report with no background model or automatic repair: <code>systemctl --user enable --now nautical-diagnostics.timer</code> (disable with <code>disable --now</code>).</p>
 
-      <h2 id="lts-kernel">GRUB Linux LTS &amp; Text Recovery Entry</h2>
-      <p>Every Nautical installation includes three GRUB entries:</p>
+      <h2 id="lts-kernel">Flat GRUB Menu: Linux LTS &amp; Text Recovery Entry</h2>
+      <p>Nautical uses a flat GRUB menu (<code>GRUB_DISABLE_SUBMENU=true</code>) with three direct top-level entries:</p>
       <ol>
-        <li><strong>Arch Linux (current <code>linux</code>):</strong> Default daily kernel.</li>
-        <li><strong>Arch Linux, with Linux <code>linux-lts</code>:</strong> Long-Term Support kernel (paired with <code>nvidia-open-lts</code>). Choose this if a mainline kernel update causes Wi-Fi, GPU, or suspend regressions.</li>
-        <li><strong>Linux LTS text recovery entry:</strong> Boots <code>linux-lts</code> with basic graphics directly to a regular console login prompt. Sign in with your normal user account (root login is disabled), inspect logs with <code>journalctl -b -1 -p err</code>, or run <code>nautical-recovery status</code>.</li>
+        <li><strong>Current Linux (<code>linux</code>):</strong> Default daily kernel.</li>
+        <li><strong>Linux LTS (<code>linux-lts</code>):</strong> Long-Term Support kernel (paired with <code>nvidia-open-lts</code>). Choose this if a mainline kernel update causes Wi-Fi, GPU, or suspend regressions.</li>
+        <li><strong>Nautical Linux LTS - Text recovery:</strong> Boots <code>linux-lts</code> with basic graphics directly to a regular console login prompt. Sign in with your normal user account (root login is disabled), inspect logs with <code>journalctl -b -1 -p err</code>, or run <code>nautical-recovery status</code>.</li>
       </ol>
-      <p>If the graphical session freezes while booted, press <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>F3</kbd> to switch to a text console (TTY3), sign in, and diagnose safely. Press <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>F2</kbd> (or <kbd>F1</kbd>) to return.</p>
+      <p>If the graphical session freezes while booted, press <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>F3</kbd> to switch to a text console (TTY3), sign in, and diagnose safely. Press <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>F2</kbd> (or <kbd>F1</kbd>) to return. For live-media snapshot recovery, see <a href="recovery.html#one-boot-rescue">One-Boot Recovery Clone</a> and <code>/usr/share/doc/nautical-rescue/README.md</code>.</p>
 
       <h2 id="uefi-boot-workaround">UEFI Boot Workaround (Preserved Boot Order)</h2>
       <p>Because Nautical installs GRUB with <code>--no-nvram</code> to avoid overwriting your existing OS boot entries, your computer will usually keep booting your previous OS until you choose the Nautical drive:</p>
@@ -125,9 +127,9 @@ journalctl -b -1 -p err --no-pager | tail -n 50</code></pre>
               <td>Daily desktop on hardware or VMs with working KMS/DRM (<code>/dev/dri/card*</code>).</td>
             </tr>
             <tr>
-              <td><strong>Installed Openbox</strong> (<code>nautical-openbox</code>)</td>
-              <td>X11 (<code>GDK_BACKEND=x11</code>, <code>QT_QPA_PLATFORM=xcb</code>)</td>
-              <td>Press <kbd>F1</kbd> at the SDDM login screen to select <strong>Nautical Openbox</strong> in low-GPU VMs (e.g., QEMU/VirtualBox without 3D acceleration) or when troubleshooting Wayland.</td>
+              <td><strong>Nautical Fallback (Openbox X11)</strong></td>
+              <td>X11 (<code>openbox</code> + <code>tint2</code> + <code>xcompmgr</code>)</td>
+              <td>At SDDM, press <kbd>F1</kbd> to select <strong>Nautical Fallback (Openbox X11)</strong> (and <kbd>F2</kbd> to switch users) in low-GPU VMs without 3D acceleration or when troubleshooting Wayland.</td>
             </tr>
           </tbody>
         </table>

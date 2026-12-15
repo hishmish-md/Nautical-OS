@@ -8,12 +8,16 @@ case $flavour in
     preview) echo 'Developer preview only. No install payload.' ;;
     desktop) test -s "$PAYLOAD/x86_64/target.sfs.sha256" ;;
     complete)
+        catalog profile --complete >/dev/null
         for item in x86_64/target.sfs.sha256 runtime/runtime.sfs.sha256 models/{light,full}.sha256; do
             test -s "$PAYLOAD/$item" || { echo "Missing $item" >&2; exit 1; }
         done ;;
     *) echo 'Usage image.sh [complete|desktop|preview]' >&2; exit 2 ;;
 esac
 test -f "$WORK/pacman.conf"
+if [[ $flavour != preview ]]; then
+    cmp "$PAYLOAD/x86_64/profile.json" <(catalog json)
+fi
 test -f "$LOCAL_REPO/nautical.db.sig"
 sign_init
 mkdir -p "$OUT" "$WORK/images"

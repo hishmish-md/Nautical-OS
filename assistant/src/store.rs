@@ -104,6 +104,10 @@ impl Store {
     }
 
     pub fn add_memory(&self, scope: &str, text: &str, days: Option<u32>) -> Result<i64> {
+        ensure!(
+            !self.contains_pending_code(text)?,
+            "Confirmation codes cannot be stored as notes"
+        );
         let (text, expiry) = checked(text, days)?;
         self.db.execute(
             "INSERT INTO memories (scope,text,created_at,verified_at,expires_at)
@@ -131,6 +135,10 @@ impl Store {
         Ok(id)
     }
     pub fn edit_memory(&self, scope: &str, id: i64, text: &str, days: Option<u32>) -> Result<()> {
+        ensure!(
+            !self.contains_pending_code(text)?,
+            "Confirmation codes cannot be stored as notes"
+        );
         let (text, expiry) = checked(text, days)?;
         let tx = self.db.unchecked_transaction()?;
         let n = tx.execute(
@@ -159,7 +167,7 @@ impl Store {
         )?;
         let entries=st.query_map([epoch()],|r|{
             let s:String=r.get(0)?;
-            Ok(json!({"scope":visible_scope(&s),"count":r.get::<_,i64>(1)?,"updated_at":r.get::<_,i64>(2)?}))
+            Ok(json!({"scope":visible_scope(&s),"scope_type":scope_type(&s),"count":r.get::<_,i64>(1)?,"updated_at":r.get::<_,i64>(2)?}))
         })?.collect::<rusqlite::Result<Vec<_>>>()?;
         Ok(json!({"projects":entries}))
     }
@@ -170,12 +178,26 @@ impl Store {
         query: &str,
         count: i64,
     ) -> Result<Vec<Memory>> {
+        self.ranked_memories(scope, global_too, query, count, false)
+    }
+
+    pub fn ranked_memories(
+        &self,
+        scope: &str,
+        global_too: bool,
+        query: &str,
+        count: i64,
+        include_recent: bool,
+    ) -> Result<Vec<Memory>> {
+        let terms = crate::relevance::terms(query);
         let mut st = self.db.prepare(
             "SELECT id,scope,text,created_at,verified_at,expires_at,
-            EXISTS(SELECT 1 FROM machine_snapshot WHERE memory_id=memories.id)
+            EXISTS(SELECT 1 FROM machine_snapshot WHERE memory_id=memories.id),
+            100*(instr(lower(text),lower(?4))>0) +
+                (SELECT count(*) FROM json_each(?7) WHERE instr(lower(memories.text),value)>0) AS hits
             FROM memories WHERE (scope=?1 OR scope=?2 OR scope=?6)
-            AND (expires_at IS NULL OR expires_at>?3) AND instr(lower(text),lower(?4))>0
-            ORDER BY verified_at DESC,id DESC LIMIT ?5",
+            AND (expires_at IS NULL OR expires_at>?3) AND (?8 OR hits>0)
+            ORDER BY hits DESC,verified_at DESC,id DESC LIMIT ?5",
         )?;
         let records = st
             .query_map(
@@ -185,7 +207,9 @@ impl Store {
                     epoch(),
                     query,
                     count,
-                    if global_too { MACHINE } else { scope }
+                    if global_too { MACHINE } else { scope },
+                    serde_json::to_string(&terms)?,
+                    include_recent
                 ],
                 |r| {
                     let s: String = r.get(1)?;
@@ -193,6 +217,8 @@ impl Store {
                     Ok(Memory {
                         id: r.get(0)?,
                         scope: visible_scope(&s).into(),
+                        scope_type: scope_type(&s),
+                        matched: r.get::<_, i64>(7)? > 0,
                         text: r.get(2)?,
                         created_at: r.get(3)?,
                         verified_at: r.get(4)?,
@@ -208,6 +234,23 @@ impl Store {
             )?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         Ok(records)
+    }
+
+    pub fn contains_pending_code(&self, text: &str) -> Result<bool> {
+        for candidate in text
+            .split(|c: char| !c.is_ascii_hexdigit())
+            .filter(|word| word.len() == 32)
+        {
+            let hash = digest(candidate.to_ascii_lowercase().as_bytes());
+            if self.db.query_row(
+                "SELECT EXISTS(SELECT 1 FROM pending WHERE id=?1)",
+                [hash],
+                |row| row.get::<_, bool>(0),
+            )? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     pub fn audit(&self, project: &str, action: &str, target: &str, outcome: &str) -> Result<()> {
@@ -284,6 +327,13 @@ impl Store {
             |row| row.get(0),
         )?)
     }
+    pub fn indexed_tool(&self, tool: &str) -> Result<bool> {
+        Ok(self.db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM sources WHERE tool=?1)",
+            [tool],
+            |r| r.get(0),
+        )?)
+    }
     pub fn list_sources(&self) -> Result<Vec<Value>> {
         let mut st = self.db.prepare(
             "SELECT id,tool,version,source,license,digest,imported_at,automatic
@@ -311,6 +361,18 @@ impl Store {
         tool: Option<&str>,
         version: Option<&str>,
     ) -> Result<Vec<Doc>> {
+        // A manual need not repeat the executable's name in its body.
+        if let Some(tool) = tool
+            && query.trim().eq_ignore_ascii_case(tool)
+        {
+            let mut stmt=self.db.prepare("SELECT d.doc_id,s.tool,s.version,s.source,s.license,d.heading,d.body,s.digest,s.imported_at
+                FROM documents d JOIN sources s ON d.source_id=s.id
+                WHERE s.tool=?1 AND (?2 IS NULL OR s.version=?2)
+                ORDER BY s.imported_at DESC,d.rowid LIMIT 6")?;
+            return Ok(stmt
+                .query_map(params![tool, version], doc_row)?
+                .collect::<rusqlite::Result<_>>()?);
+        }
         let fragments = query
             .split(|c: char| !c.is_alphanumeric())
             .filter(|s| !s.is_empty())
@@ -357,17 +419,33 @@ fn visible_scope(s: &str) -> &str {
         _ => s,
     }
 }
+pub fn scope_type(s: &str) -> &'static str {
+    match s {
+        GLOBAL => "global",
+        MACHINE => "machine",
+        _ => "project",
+    }
+}
 
 #[derive(Serialize)]
 pub struct Memory {
     pub id: i64,
     pub scope: String,
+    pub scope_type: &'static str,
+    #[serde(skip)]
+    pub matched: bool,
     pub text: String,
     pub created_at: i64,
     pub verified_at: i64,
     pub expires_at: Option<i64>,
     pub source: &'static str,
     pub confidence: &'static str,
+}
+impl Memory {
+    pub fn reference(&self) -> Value {
+        json!({"id":self.id,"scope":self.scope,"scope_type":self.scope_type,"source":self.source,
+            "confidence":self.confidence,"verified_at":self.verified_at,"expires_at":self.expires_at})
+    }
 }
 pub struct Source<'a> {
     pub tool: &'a str,

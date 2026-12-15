@@ -16,15 +16,21 @@ Run this program as the user who owns the local session.
 .B status
 Show local inference availability, model and user preferences.
 .TP
-.B ask [\-\-project NAME] \-\- QUESTION
+.B ask [\-\-project NAME] [\-\-shared\-history] \-\- QUESTION
 Ask the assistant a single question. Use
 .B \-\-stdin
 to keep text out of the process list, or
 .B \-\-request\-stdin
 for a JSON object containing a query and optional history.
 .TP
-.B chat [\-\-project NAME]
-Start an interactive session. Use /clear to forget session turns and /exit to leave.
+.B chat [\-\-project NAME] [\-\-shared\-history]
+Start an interactive session. Use /clear to forget temporary turns and stop
+sharing for this session. Use /exit to leave.
+.TP
+.B history status|list|enable|disable|clear [\-\-project NAME]
+Enable or disable desktop history for all projects. The command line also
+requires the shared history flag each time it reads or saves a conversation.
+List and clear act on the selected project. Disabling keeps existing records.
 .TP
 .B diagnose [\-\-quick|\-\-full|\-\-gpu|\-\-storage|\-\-docker|\-\-desktop|\-\-boot]
 Run read-only checks. With
@@ -34,6 +40,11 @@ replace the latest private report. With
 read the saved report. Use
 .B \-\-explain
 to request a local model explanation. Explanations cannot request tools.
+Docker and full reports accept
+.B \-\-project NAME
+and an optional
+.B \-\-service NAME
+to select a local Compose project and service.
 .TP
 .B operations
 List operations and effective read permissions.
@@ -41,7 +52,7 @@ List operations and effective read permissions.
 .B inspect OPERATION [JSON]
 Run one permitted read-only operation.
 .TP
-.B memory list|export|add|edit|delete|clear|overview|snapshot
+.B memory list|search|export|add|edit|delete|clear|overview|snapshot
 Inspect or manage durable notes. The default scope is the project named default.
 Choose
 .B \-\-global
@@ -58,6 +69,7 @@ Use
 to record a short machine inventory for seven days. Inspect or correct it using
 .BR "\-\-machine" .
 An edited inventory becomes a user note. No logs or serial numbers are collected.
+Search accepts a phrase after a double dash or through standard input.
 .TP
 .B docs search [\-\-tool NAME] [\-\-version VERSION] \-\- QUERY
 Search indexed documents and a matching installed manual.
@@ -112,9 +124,15 @@ User preferences, master prompt and personalities.
 .TP
 .I ~/.local/share/nautical/assistant/
 Private SQLite store and optional last report.
+.TP
+.I ~/.local/state/nautical/ui/
+Opted-in desktop conversation files, limited to forty exchanges per project.
 .SH ENVIRONMENT
-XDG_CONFIG_HOME and XDG_DATA_HOME override the default configuration and storage roots.
+XDG_CONFIG_HOME, XDG_DATA_HOME and XDG_STATE_HOME override the default roots.
 NAUTICAL_ENDPOINT and NAUTICAL_MODEL select a local HTTP endpoint and model alias.
+NAUTICAL_PORT overrides the default loopback port when using the default endpoint.
+Runtime context length comes from model-state.toml, then model.toml or the system
+defaults. The assistant's optional context_length preference can lower the budget.
 .SH EXAMPLES
 .EX
 nautical diagnose \-\-quick

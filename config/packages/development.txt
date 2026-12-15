@@ -1,0 +1,16 @@
+base-devel
+git
+git-lfs
+github-cli
+neovim
+python-pip
+python-pipx
+uv
+nodejs
+npm
+rust
+go
+gdb
+cmake
+ninja
+clang

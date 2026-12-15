@@ -1,6 +1,7 @@
 //! The only model transport is an unproxied HTTP client on a numeric loopback
 //! address. No retries against a cloud endpoint and no HTTP redirect handling.
 use crate::config::Prefs;
+use crate::window::Window;
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
 use std::{io::Read, time::Duration};
@@ -8,6 +9,9 @@ const MAX_RESPONSE: u64 = 256 * 1024;
 
 pub trait Model {
     fn generate(&self, messages: &[Value]) -> Result<String>;
+    fn window(&self) -> Window {
+        Window(4096)
+    }
 }
 pub struct LocalModel<'a> {
     prefs: &'a Prefs,
@@ -53,10 +57,14 @@ fn read(result: std::result::Result<ureq::Response, ureq::Error>) -> Result<Valu
     serde_json::from_slice(&body).context("Unexpected response from the local endpoint")
 }
 impl Model for LocalModel<'_> {
+    fn window(&self) -> Window {
+        Window(self.prefs.context_length)
+    }
     fn generate(&self, messages: &[Value]) -> Result<String> {
+        self.window().check(messages)?;
         let url = self.prefs.local_url("chat/completions")?;
         let data = json!({"model":self.prefs.model,"messages":messages,"stream":false,
-            "temperature":0.0,"max_tokens":640});
+            "temperature":0.0,"max_tokens":self.window().output()});
         let response = read(self.agent.post(&url).send_json(data))?;
         let choice = &response["choices"][0];
         ensure!(

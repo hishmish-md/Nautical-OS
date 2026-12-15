@@ -439,3 +439,202 @@ fn manual_mismatch_is_visible_to_the_next_model_turn() -> Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn named_manual_prefers_relevant_version_and_excerpt_over_noise() -> Result<()> {
+    let db = Store::temp();
+    let host = Fake::default().with("pacman -Q -- tide-pack", "tide-pack 7.2-1");
+    for (tool, version, detail) in [
+        ("tide-pack", "6.0", "outdated"),
+        ("tide-pack", "7.2", "current-option-details"),
+        ("noise", "unversioned", "unrelated"),
+    ] {
+        db.index(
+            &Source {
+                tool,
+                version,
+                origin: "fixture",
+                license: "test",
+                sha: "x",
+                automatic: false,
+            },
+            &[(
+                "Options".into(),
+                format!("{} --verify-cache {detail}", "filler ".repeat(130)),
+            )],
+        )?;
+    }
+    let prefs = Prefs::default();
+    let policy = Policy::default();
+    let ctx = guard(&db, &host, &prefs, &policy);
+    let question = query("What does the --verify-cache flag do in tide-pack?");
+    let model = Script::new(&[answer()]);
+    let (message, data) = ctx.ask(&model, "", &question)?;
+    let reqs = model.requests.borrow();
+    let first = reqs[0][1]["content"].as_str().unwrap();
+    assert!(first.contains("current-option-details"), "{first}");
+    assert!(!first.contains("outdated") && !first.contains("unrelated"));
+    assert_eq!(data["sources"].as_array().unwrap().len(), 1);
+    assert_eq!(data["references"][0]["version"], "7.2");
+    assert_eq!(data["references"][0]["doc_id"], data["sources"][0]);
+    assert!(message.contains("tide-pack 7.2"));
+    let (offline, reply) = ctx.ask(&Script::default(), "", &question)?;
+    assert!(offline.contains("current-option-details"), "{offline}");
+    assert!(!offline.contains("unrelated"));
+    assert_eq!(reply["mode"], "offline");
+    Ok(())
+}
+
+#[test]
+fn notes_keep_scope_identity_rank_matches_and_do_not_infer_new_facts() -> Result<()> {
+    let db = Store::temp();
+    let host = Fake::default();
+    db.add_memory(GLOBAL, "Editor preference is Helix", None)?;
+    db.add_memory(
+        "global",
+        "Editor preference for this project is Neovim",
+        None,
+    )?;
+    db.add_memory("blue", "Editor preference is Emacs", None)?;
+    for i in 0..25 {
+        db.add_memory("global", &format!("Other observation {i}"), None)?;
+    }
+    let prefs = Prefs {
+        retrieval: false,
+        ..Default::default()
+    };
+    let policy = Policy::default();
+    let ctx = Guard {
+        store: &db,
+        host: &host,
+        prefs: &prefs,
+        policy: &policy,
+        project: "global",
+    };
+    let model = Script::new(&[answer()]);
+    let (_, data) = ctx.ask(&model, "", &query("Which editor preference should I use?"))?;
+    let prompt = model.requests.borrow()[0][1]["content"].to_string();
+    assert!(prompt.contains("Helix") && prompt.contains("Neovim"));
+    assert!(!prompt.contains("Emacs") && !prompt.contains("Other observation"));
+    assert_eq!(data["memory_references"][0]["scope_type"], "project");
+    assert_eq!(data["memory_references"][1]["scope_type"], "global");
+    assert_eq!(data["memory_references"][1]["confidence"], "user-confirmed");
+    assert!(!data.to_string().contains("Neovim"));
+    for (scope, want, absent) in [
+        ("this project", "Neovim", "Helix"),
+        ("global", "Helix", "Neovim"),
+    ] {
+        let (message, reply) = ctx.ask(
+            &model,
+            "",
+            &query(&format!("What do you remember about {scope} editor?")),
+        )?;
+        assert!(
+            message.contains(want) && !message.contains(absent),
+            "{message}"
+        );
+        assert_eq!(reply["mode"], "observation");
+    }
+    assert_eq!(model.requests.borrow().len(), 1);
+    assert_eq!(db.memories("global", false, "", -1)?.len(), 26);
+    Ok(())
+}
+
+#[test]
+fn multi_turn_budget_preserves_current_request_and_whole_observation_pairs() -> Result<()> {
+    let db = Store::temp();
+    let host = Fake::default();
+    for i in 0..6 {
+        db.add_memory("red", &format!("Context {i} {}", "🛟".repeat(900)), None)?;
+    }
+    let prefs = Prefs {
+        context_length: 4096,
+        retrieval: false,
+        ..Default::default()
+    };
+    let policy = Policy::default();
+    let ctx = guard(&db, &host, &prefs, &policy);
+    let mut question = query("Read the context for this project. No changes please.");
+    for _ in 0..10 {
+        question.history.push(Message {
+            role: "user".into(),
+            content: "あ".repeat(900),
+        });
+        question.history.push(Message {
+            role: "assistant".into(),
+            content: "中".repeat(900),
+        });
+    }
+    let mut rounds = (0..5)
+        .map(|n| {
+            operation(
+                "retrieve",
+                "memory.lookup",
+                json!({"scope":"project","query":format!("Context {n}")}),
+            )
+        })
+        .collect::<Vec<_>>();
+    rounds.push(answer());
+    let model = Script::new(&rounds);
+    let (_, result) = ctx.ask(&model, &"λ".repeat(300), &question)?;
+    assert_eq!(result["evidence"].as_array().unwrap().len(), 5);
+    assert!(!result.to_string().contains("🛟"));
+    let requests = model.requests.borrow();
+    assert_eq!(requests.len(), 6);
+    for (i, request) in requests.iter().enumerate() {
+        Window(4096).check(request)?;
+        assert!(
+            request[1]["content"]
+                .as_str()
+                .unwrap()
+                .ends_with(&question.query)
+        );
+        assert_eq!(request.len() % 2, 0);
+        if i > 0 {
+            assert_eq!(request.last().unwrap()["role"], "tool");
+            assert!(
+                request[request.len() - 2]["content"]
+                    .as_str()
+                    .unwrap()
+                    .contains(&format!("Context {}", i - 1))
+            );
+        }
+    }
+    let over = query(&format!(
+        "Restart demo.service {} do not restart anything",
+        "⚓".repeat(3500)
+    ));
+    let (_, decline) = ctx.ask(&model, "", &over)?;
+    assert_eq!(decline["mode"], "offline");
+    assert!(decline["preview"].is_null());
+    Ok(())
+}
+
+#[test]
+fn pending_codes_never_reach_chat_or_notes_and_are_not_consumed() -> Result<()> {
+    let db = Store::temp();
+    let host = Fake::default();
+    let policy = Policy::default();
+    let prefs = Prefs::default();
+    let ctx = guard(&db, &host, &prefs, &policy);
+    let code = "abcd".repeat(8);
+    let digest = crate::config::digest(code.as_bytes());
+    db.db.execute(
+        "INSERT INTO pending VALUES(?1,'red','restart','fixture.service','fingerprint',?2)",
+        rusqlite::params![digest, epoch() + 300],
+    )?;
+    let model = Script::new(&[answer()]);
+    let (_, blocked) = ctx.ask(&model, "", &query(&format!("Approve {code}")))?;
+    assert_eq!(blocked["decision"], "decline");
+    assert!(model.requests.borrow().is_empty());
+    assert!(db.add_memory("red", &code, None).is_err());
+    let mut follow = query("What is a systemd unit?");
+    follow.history.push(Message {
+        role: "user".into(),
+        content: code.clone(),
+    });
+    ctx.ask(&model, "", &follow)?;
+    assert!(!serde_json::to_string(&model.requests.borrow()[0])?.contains(&code));
+    assert!(db.contains_pending_code(&code)?);
+    Ok(())
+}

@@ -19,7 +19,7 @@ use widgets::*;
 
 const USAGE: &str =
     "Usage: nautical-ui [--sidebar | --float | --voice | --welcome | --welcome-once |
-                    --settings | --diagnostics | --models | --memory | --docs]
+                    --settings | --diagnostics | --models | --memory | --docs | --tools]
 Without arguments, open the main assistant. Voice opens an eight-second local recording.
 Ctrl+L focuses the message, Ctrl+Space records while held, Ctrl+, opens settings.";
 
@@ -50,6 +50,7 @@ impl Mode {
 enum Page {
     Chat,
     Diagnostics,
+    Tools,
     Models,
     Docs,
     Memory,
@@ -57,9 +58,10 @@ enum Page {
     Welcome,
 }
 impl Page {
-    const ALL: [Self; 7] = [
+    const ALL: [Self; 8] = [
         Self::Chat,
         Self::Diagnostics,
+        Self::Tools,
         Self::Models,
         Self::Docs,
         Self::Memory,
@@ -74,6 +76,7 @@ impl Page {
                 "power-profile-performance-symbolic",
                 "--diagnostics",
             ),
+            Self::Tools => ("Tools", "applications-utilities-symbolic", "--tools"),
             Self::Models => ("Models", "drive-harddisk-symbolic", "--models"),
             Self::Docs => ("Documentation", "accessories-dictionary-symbolic", "--docs"),
             Self::Memory => ("Memory", "view-list-symbolic", "--memory"),
@@ -225,6 +228,24 @@ impl Ui {
             let side_scroll = scroller(&rail);
             side_scroll.set_hexpand(false);
             side_scroll.set_min_content_width(216);
+            // Keep the project selector within reach on a 600px-tall desktop.
+            // React only when the viewport crosses the threshold, never to
+            // content size changes caused by applying the tighter spacing.
+            let rail_ref = rail.downgrade();
+            side_scroll
+                .vadjustment()
+                .connect_changed(move |adjustment| {
+                    if let Some(rail) = rail_ref.upgrade() {
+                        let short = adjustment.page_size() < 600.;
+                        if short != rail.has_css_class("short") {
+                            if short {
+                                rail.add_css_class("short");
+                            } else {
+                                rail.remove_css_class("short");
+                            }
+                        }
+                    }
+                });
             shell.append(&side_scroll);
         }
         let stack = gtk::Stack::builder()

@@ -34,11 +34,19 @@ nautical prompt path
 nautical prompt show
 ```
 
-`prompt init` creates only missing files under `~/.config/nautical/assistant/`. Put the assistant's name, writing preferences and workflow guidance in `master.md`. Choose or customize `personalities/professional.md`, `conversational.md`, `educational.md`, `concise.md` or `custom.md`. The first 1,100 characters of the full master prompt and 320 of the personality are included. Keep the most important instructions near the beginning.
+`prompt init` creates only missing files under `~/.config/nautical/assistant/`. The assistant reads the display name from desktop settings. Put writing preferences and workflow guidance in `master.md`. Choose or customize `personalities/professional.md`, `conversational.md`, `educational.md`, `concise.md` or `custom.md`. Keep the most important instructions near the beginning. The prompt includes up to 1,100 characters from the master prompt and 320 from the personality, subject to available context.
 
 The [preference template](packaging/preferences.toml) contains all supported options. Set `chat_only = true` to use a plain conversational model. Chat-only mode permits plain answers and optional context, with no model-selected operations. Set `memory = false` or `retrieval = false` to omit that source. `max_tools` ranges from 1 to 8. `timeout_seconds` applies to one inference call. `NAUTICAL_ENDPOINT` and `NAUTICAL_MODEL` override the corresponding user preferences. Only loopback HTTP is accepted, including numeric IPv6 loopback. Automatic redirects and proxy routing are disabled.
 
 The caller controls local model routing. Use a trusted model server. A separate server may implement its own logging or forwarding. The CLI does not configure those policies.
+
+### Fit the selected model
+
+`nautical --json status` reports the effective `context_length`, response ceiling `max_tokens` and last recorded runtime settings under `runtime_hint`. The served alias's availability is reported separately as `ready`. With the default URL, `NAUTICAL_PORT` follows the runtime's port. An explicit `NAUTICAL_ENDPOINT` takes priority.
+
+The assistant reads the runtime's provider-adjusted context from `model-state.toml`, then falls back to `model.toml`, system defaults and finally 4,096 tokens. It follows the runtime's XDG roots and `NAUTICAL_STATE_PATH`, `NAUTICAL_CONFIG_PATH` and `NAUTICAL_SYSTEM_CONFIG` overrides. A `context_length` setting in assistant preferences can lower the budget for a custom endpoint.
+
+For byte-fallback tokenizers the client budgets one token per UTF-8 byte of message content, allows for chat formatting and reserves up to 640 response tokens. This conservative estimate can omit useful context. A custom tokenizer or template may have different overhead. The harness keeps the current question intact, drops lower-priority operation schemas, old tool pairs and optional excerpts when needed, and declines a request that cannot fit. It never sends a shortened request to the proposal service.
 
 ### What a model answer can establish
 
@@ -54,6 +62,7 @@ nautical diagnose --full
 nautical diagnose --gpu
 nautical diagnose --storage
 nautical diagnose --docker
+nautical diagnose --docker --project harbor --service web
 nautical diagnose --desktop
 nautical diagnose --boot
 nautical diagnose --quick --save
@@ -61,6 +70,10 @@ nautical diagnose --last --explain
 ```
 
 Quick checks cover memory, CPU, failed units, root space and inode availability. A full report adds package integrity and consistency, boot timing, selected firewall services, a graphics device, Hyprland and local rootless containers. Missing permissions or absent devices yield unavailable checks. A service's state alone cannot establish whether firewall rules are correct. Temperature and pressure data depend on kernel interfaces. The GPU reader reports the first NVIDIA device where possible and otherwise uses PCI metadata.
+
+Docker and full reports accept a Compose `--project` and optional `--service`. These select exact Compose labels on the current user's local rootless socket. The result shows whether Docker lists a published host port. Network addresses, credentials, environment variables and mount details are omitted. A healthy service can intentionally have no published port. The assistant never publishes one.
+
+Storage results show the actual mount point when available. Explicit storage and full reports check an existing `smartd.service` and its visible error priorities. Boot and full reports also count current-boot journal errors. Each count covers up to 20 accessible entries. These checks request priority metadata only. Journal access varies by account. An empty result cannot establish disk health or rule out boot failures.
 
 Only `--explain` sends diagnostic evidence to the local model. The explanation request has no tools. `--save` atomically replaces one private report without the generated commentary. A disabled systemd **user** timer can save a daily quick report. Enable it explicitly using `systemctl --user enable --now nautical-diagnostics.timer`. Disable it using `systemctl --user disable --now nautical-diagnostics.timer`. No background model or automatic repair is involved.
 
@@ -70,6 +83,7 @@ Only `--explain` sends diagnostic evidence to the local model. The explanation r
 nautical memory add --global -- "Prefer short instructions."
 nautical memory add --project workshop --ttl-days 30 -- "The build uses Rust."
 nautical memory list --project workshop
+nautical memory search --project workshop -- Rust
 nautical memory edit --project workshop --id 2 -- "The build uses Rust 2024."
 nautical memory export --project workshop
 nautical memory delete --project workshop --id 2
@@ -80,9 +94,29 @@ nautical memory overview
 
 Use the IDs returned on your machine. `--stdin` accepts note text for add and edit. `memory clear` permanently removes every note in the **selected** scope. It requires no additional prompt, so check the scope before calling it. `memory overview` returns project counts and update times. Write shared project relationships as explicit `--global` notes. Other projects' private notes do not enter the current conversation.
 
+Matching words take priority over recency. A general question can include one recent default per scope. Ask “What do you remember about this project?” or “What do you remember about global editor preferences?” to review matching facts directly without inference. This view shows up to 12 active records. Use `memory list` or `memory search` for a full review. Each entry includes `scope_type` so a project named `global` remains distinct from personal notes. The API's `memory_references` field identifies historical records without repeating the note bodies in the tool trace.
+
 `memory snapshot` captures selected OS, RAM, GPU and package metadata on request. It excludes logs, serial numbers, mount paths, file contents and user names. An untouched snapshot is replaced on refresh. An edited inventory becomes a user note. Default expiry is seven days. Notes record provenance, confidence, dates and optional expiration. Expired entries are excluded and removed when storage is opened. Historical notes and tool output never count as approval.
 
-Data lives in `~/.local/share/nautical/assistant/`. The private directory has mode 0700 and the SQLite database has mode 0600. XDG configuration and data overrides are respected. Storage is local and is not independently encrypted. Use disk encryption and normal account controls. Basic redaction rejects common credential and key patterns, but cannot identify every secret. Avoid entering sensitive values or indexing private logs. The CLI keeps an interactive chat only in process memory. The desktop has its own history controls.
+Data lives in `~/.local/share/nautical/assistant/`. The private directory has mode 0700 and the SQLite database has mode 0600. XDG configuration and data overrides are respected. Storage is local and is not independently encrypted. Use disk encryption and normal account controls. Basic redaction rejects common credential and key patterns, but cannot identify every secret. Avoid entering sensitive values or indexing private logs.
+
+### Continue a desktop conversation in the terminal
+
+Desktop retention defaults to off. Normal CLI conversations stay in process memory. To share, enable **Keep history** on the desktop or use `history enable`. That setting covers all desktop projects. The CLI additionally requires `--shared-history` for each shared session or turn.
+
+```sh
+nautical history status
+nautical history enable
+nautical chat --project workshop --shared-history
+nautical ask --project workshop --shared-history -- "Which option did we discuss?"
+nautical history list --project workshop
+nautical history disable
+nautical history clear --project workshop
+```
+
+The CLI and desktop use `~/.config/nautical/ui.json` and `~/.local/state/nautical/ui/chat-PROJECT.json` with the same file lock and atomic replacements. XDG state overrides apply. Each project keeps at most 40 exchanges. Up to five recent eligible exchanges within 8 KiB can enter context. A running desktop may need the project reopened to display CLI additions. Previews, observed readings and diagnostic reports stay out of saved conversations. Saved model prose can contain details from notes. Check `data.history_saved` for an opted-in CLI turn.
+
+`/clear` resets the current interactive session and stops sharing for the remainder of that session. `history disable` retains existing files. `history clear` deletes the selected project's saved transcript. Neither changes explicit memory notes. Desktop clients supply their own history through `--request-stdin`. The CLI rejects combining shared mode with a supplied conversation to prevent duplicate turns.
 
 ## Teach it a tool
 
@@ -101,6 +135,8 @@ nautical docs sources
 Installed files are read from `/usr/share/man` and conventional package documentation under `/usr/share/doc`, including gzip-compressed man pages. The indexed program is never executed. Plain text, Markdown, HTML and roff imports have a 2 MiB expanded limit. The source label, declared license, version, content digest and ingestion time travel with each result. Imported filenames serve as identifiers within a tool and version. Reimporting the same name replaces the previous sections.
 
 The model cannot choose an installed version. When resolving a manual, Nautical checks pacman's local ownership and version metadata. A package release suffix may be omitted in the matching upstream manual. An invented version is ignored. If the actual release cannot be established, version-specific results are withheld from model context. You can still review historic references explicitly with `docs search --version`. A generic or unversioned reference is supplemental evidence.
+
+Questions can name the tool anywhere in the sentence. When possible the assistant selects a matching executable's manual and centers the excerpt on a requested flag or subcommand. JSON responses retain the desktop's `sources` array of document IDs and add `references` with version, title, source, digest and import time. Use `docs read` with a returned ID to inspect the section yourself.
 
 Online manual retrieval is a separate operator command. It accepts a single public HTTPS URL from the exact documentation hosts listed in [docs.rs](src/docs.rs). Credentials, query strings, extra ports, redirects and unapproved hosts are rejected. Use the final canonical URL. No model operation can request a download. Keep any identified copyright or license information with personal references.
 

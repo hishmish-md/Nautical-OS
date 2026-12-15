@@ -10,7 +10,7 @@ Terminal=false
 Categories=System;
 Keywords=Assistant;Linux;Model;Diagnostics;Memory;Voice;Documentation;
 StartupNotify=true
-Actions=Sidebar;Float;Diagnostics;Settings;Welcome;
+Actions=Sidebar;Float;Diagnostics;Tools;Settings;Welcome;
 
 [Desktop Action Sidebar]
 Name=Open sidebar
@@ -23,6 +23,10 @@ Exec=nautical-ui --float
 [Desktop Action Diagnostics]
 Name=Run diagnostics
 Exec=nautical-ui --diagnostics
+
+[Desktop Action Tools]
+Name=System tools
+Exec=nautical-ui --tools
 
 [Desktop Action Settings]
 Name=Assistant settings

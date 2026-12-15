@@ -5,12 +5,15 @@ mod config;
 mod docs;
 mod engine;
 mod evidence;
+mod history;
 mod host;
 mod model;
 mod permissions;
 mod protocol;
 mod readings;
+mod relevance;
 mod store;
+mod window;
 
 use crate::{
     cli::{Cli, Cmd, Docs},
@@ -29,12 +32,18 @@ use std::{
     process::ExitCode,
 };
 
-fn chat(guard: &Guard<'_>, instructions: &str) -> Result<()> {
+fn chat(guard: &Guard<'_>, instructions: &str, mut shared: Option<&history::Shared>) -> Result<()> {
     ensure!(
         io::stdin().is_terminal(),
         "Interactive chat requires a terminal. Use ask --stdin for a single question"
     );
     let model = LocalModel::new(guard.prefs)?;
+    if let Some(s) = shared {
+        s.context()?;
+        println!(
+            "Sharing this project's opted-in desktop history. /clear stops sharing for this session."
+        );
+    }
     let mut question = Question {
         query: String::new(),
         history: Vec::new(),
@@ -54,15 +63,23 @@ fn chat(guard: &Guard<'_>, instructions: &str) -> Result<()> {
             "/exit" | "/quit" => break,
             "/clear" => {
                 question.history.clear();
+                shared = None;
                 continue;
             }
             "" => continue,
             _ => {}
         }
+        if let Some(s) = shared {
+            question.history = s.context()?;
+        }
         match guard.ask(&model, instructions, &question) {
             Ok((text, data)) => {
                 println!("\n{}", plain(&text));
-                if data["preview"].is_null() && data["mode"] != "offline" {
+                if let Some(s) = shared {
+                    if s.append(&question.query, &text, &data).is_err() {
+                        eprintln!("Could not save this exchange to desktop history.");
+                    }
+                } else if history::retainable(&text, &data) {
                     question.history.push(Message {
                         role: "user".into(),
                         content: config::limit(&config::model_safe(&question.query), 512),
@@ -112,6 +129,9 @@ fn run(cli: Cli) -> Result<Reply> {
         command => command,
     };
     let paths = Paths::detect()?;
+    if let Cmd::History { project, action } = command {
+        return history::Shared::new(&paths, &project.project)?.action(action);
+    }
     let policy = Policy::load()?;
     let prefs = Prefs::load(&paths)?;
     let command = match command {
@@ -126,11 +146,15 @@ fn run(cli: Cli) -> Result<Reply> {
             };
             let data = json!({"ready":ready,"endpoint":prefs.endpoint,"model":prefs.model,"personality":prefs.personality,
                 "memory":prefs.memory,"retrieval":prefs.retrieval,"chat_only":prefs.chat_only,
+                "context_length":prefs.context_length,"max_tokens":window::Window(prefs.context_length).output(),"runtime_hint":prefs.runtime,
                 "version":env!("CARGO_PKG_VERSION"),"state":state});
             return Ok((
                 format!(
-                    "Local model {} · {state}\nEndpoint {}\nOffline commands include diagnose, docs and memory.",
-                    prefs.model, prefs.endpoint
+                    "Local model {} · {state}\nEndpoint {}\nContext {} tokens · response up to {} tokens\nOffline commands include diagnose, docs and memory.",
+                    prefs.model,
+                    prefs.endpoint,
+                    prefs.context_length,
+                    window::Window(prefs.context_length).output()
                 ),
                 data,
             ));
@@ -164,7 +188,7 @@ fn run(cli: Cli) -> Result<Reply> {
     let store = Store::open(&paths.data)?;
     let project = match &command {
         Cmd::Ask(ask) => &ask.project.project,
-        Cmd::Chat(p)
+        Cmd::Chat { project: p, .. }
         | Cmd::Audit(p)
         | Cmd::Inspect { project: p, .. }
         | Cmd::Plan { project: p, .. }
@@ -180,14 +204,41 @@ fn run(cli: Cli) -> Result<Reply> {
         project,
     };
     match command {
-        Cmd::Ask(ref ask) => guard.ask(
-            &LocalModel::new(&prefs)?,
-            &paths.instructions(&prefs)?,
-            &ask.question()?,
-        ),
-        Cmd::Chat(_) => {
+        Cmd::Ask(ref ask) => {
+            let mut question = ask.question()?;
+            let shared = ask
+                .shared_history
+                .then(|| history::Shared::new(&paths, guard.project))
+                .transpose()?;
+            if let Some(s) = &shared {
+                question.history = s.context()?;
+            }
+            let (text, mut data) = guard.ask(
+                &LocalModel::new(&prefs)?,
+                &paths.instructions(&prefs)?,
+                &question,
+            )?;
+            if let Some(s) = shared {
+                match s.append(&question.query, &text, &data) {
+                    Ok(saved) => data["history_saved"] = json!(saved),
+                    Err(_) => {
+                        data["history_saved"] = json!(false);
+                        data["history_error"] =
+                            json!("Could not save this exchange to desktop history");
+                        if !cli.json {
+                            eprintln!("Could not save this exchange to desktop history.")
+                        }
+                    }
+                }
+            }
+            Ok((text, data))
+        }
+        Cmd::Chat { shared_history, .. } => {
             ensure!(!cli.json, "Use ask --request-stdin for a JSON conversation");
-            chat(&guard, &paths.instructions(&prefs)?)?;
+            let shared = shared_history
+                .then(|| history::Shared::new(&paths, guard.project))
+                .transpose()?;
+            chat(&guard, &paths.instructions(&prefs)?, shared.as_ref())?;
             Ok((String::new(), Value::Null))
         }
         Cmd::Memory(cmd) => actions::memory(cmd, &store, &prefs, &host, &policy),

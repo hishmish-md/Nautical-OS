@@ -34,12 +34,12 @@
     <nav id="sidebar" class="sidebar" aria-label="Handbook chapters">
       <div class="nav-group-label">Chapters</div>
       <ul class="nav-list">
-        <li><a href="index.html">Overview &amp; First-Day Checklist</a></li>
+        <li><a href="index.html">Overview &amp; First Hour</a></li>
         <li><a href="install.html">Safe UEFI Installation &amp; Encryption</a></li>
-        <li><a href="desktop.html">Desktop, Terminal &amp; Waybar</a></li>
-        <li><a href="development.html">Local Development &amp; Self-Hosting</a></li>
+        <li><a href="desktop.html">Desktop, Control Center &amp; Openbox</a></li>
+        <li><a href="development.html">Host, Services &amp; Local Development</a></li>
         <li><a href="packages-containers.html">Packages, Upgrades, AUR &amp; Docker</a></li>
-        <li><a href="recovery.html">Snapshots, Backups &amp; Root Audit</a></li>
+        <li><a href="recovery.html">Snapshots, Maintenance &amp; Recovery</a></li>
         <li><a href="assistant.html" aria-current="page">Offline Assistant, Models &amp; Privacy</a></li>
         <li><a href="troubleshooting.html">Troubleshooting, NVIDIA, LTS &amp; VMs</a></li>
       </ul>
@@ -86,11 +86,11 @@ nautical-ui --memory        # Project &amp; shared notes
 nautical-ui --settings      # Prompt, style, privacy &amp; permissions (SUPER + Shift + ,)
 nautical-ui --welcome       # Setup guide</code></pre>
 
-      <h2 id="profiles-headroom">Model Profiles, GGUF CPU &amp; NVIDIA Headroom Defaults</h2>
-      <p>System models live under <code>/var/lib/nautical/models/</code> and isolated runtimes under <code>/opt/nautical/runtime/</code>. Starting a model is always explicit—<strong>No-AI mode is the default</strong> at login.</p>
+      <h2 id="profiles-headroom">Profiles: Install, Switch, Unload &amp; CPU/GPU Requirements</h2>
+      <p>System models live under <code>/var/lib/nautical/models/</code> and isolated runtimes under <code>/opt/nautical/runtime/</code>. Starting a model is always explicit—<strong>No-AI mode is the default</strong> at login, and starting a different profile cleanly switches <code>nautical-model.service</code>. Idle serving automatically unloads after <strong>30 minutes</strong> via <code>nautical-model-idle.timer</code> (configurable with <code>nautical-model config set idle_unload_minutes &lt;N&gt;</code>; <code>0</code> disables auto-unload).</p>
       <ul>
-        <li><strong>NVIDIA measured headroom (vLLM CUDA):</strong> <code>nautical-model</code> queries <code>nvidia-smi</code> for total and free VRAM, reserves at least <strong>1 GiB</strong> for the desktop, caps defaults at ~<strong>5.5 GiB</strong> (<code>light</code>) and ~<strong>9.0 GiB</strong> (<code>full</code>) bounded by <code>gpu_memory_utilization</code> (default <code>0.85</code>), defaults to <code>max_num_seqs_gpu = 1</code> and <code>--enforce-eager</code>, and automatically falls back to CPU GGUF when spendable VRAM is below <strong>3.75 GiB</strong> (<code>light</code>) or <strong>7.0 GiB</strong> (<code>full</code>).</li>
-        <li><strong>GGUF CPU support (<code>llama-server</code>):</strong> Systems without an NVIDIA GPU (or with limited VRAM) run optional sibling <code>light.gguf</code> / <code>full.gguf</code> files or any trusted local <code>.gguf</code> file via <code>/usr/bin/llama-server</code> on CPU. Hugging Face model folders require the optional vLLM runtime from the Complete ISO.</li>
+        <li><strong>NVIDIA GPU (CUDA vLLM):</strong> Uses <code>/opt/nautical/runtime/gpu/bin/vllm</code> on NVIDIA GPUs only (never loads AMD into CUDA). <code>nautical-model</code> queries <code>nvidia-smi</code> for total/free VRAM, reserves at least <strong>1 GiB</strong> for the desktop, caps defaults at ~<strong>5.5 GiB</strong> (<code>light</code>) and ~<strong>9.0 GiB</strong> (<code>full</code>) bounded by <code>gpu_memory_utilization</code> (default <code>0.85</code>), defaults to <code>max_num_seqs_gpu = 1</code> and <code>--enforce-eager</code>, and automatically falls back to CPU GGUF when spendable VRAM is below <strong>3.75 GiB</strong> (<code>light</code>) or <strong>7.0 GiB</strong> (<code>full</code>).</li>
+        <li><strong>CPU GGUF (<code>llama-server</code>):</strong> Systems without an NVIDIA GPU (or with limited VRAM) run optional sibling <code>light.gguf</code> / <code>full.gguf</code> files or any trusted local <code>.gguf</code> file via <code>/usr/bin/llama-server</code> on CPU (<code>max_num_seqs_cpu = 1</code>). Hugging Face model folders require the optional vLLM runtime from the Complete ISO.</li>
         <li><strong>Stock Qwen 7B Full profile note:</strong> If the installed Full manifest declares <code>fine_tuned: false</code> (upstream Qwen 7B Instruct), enable <strong>Settings → Assistant → Chat only</strong> (or <code>chat_only = true</code> in <code>preferences.toml</code>) for plain general conversation.</li>
       </ul>
 
@@ -180,7 +180,7 @@ nautical cancel -- &lt;CODE&gt;
 nautical audit --project default</code></pre>
 
       <nav class="pager" aria-label="Chapter navigation">
-        <a href="recovery.html"><small>← Previous</small>Snapshots, Backups &amp; Root Audit</a>
+        <a href="recovery.html"><small>← Previous</small>Snapshots, Maintenance &amp; Recovery</a>
         <a href="troubleshooting.html"><small>Next Chapter →</small>Troubleshooting, NVIDIA, LTS &amp; VMs</a>
       </nav>
       <p class="footer-note">Nautical OS Offline Handbook · Chapter 6</p>

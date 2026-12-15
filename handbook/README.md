@@ -5,14 +5,14 @@ Self-contained, offline HTML user handbook, printable one-page hotkey reference,
 ## Layout
 
 - `overlay/usr/share/nautical/handbook/` — Offline HTML handbook and local assets:
-  - `index.html` — Overview, first-day checklist, role-based quick starts (novice, developer, server/self-hoster), and chapter map
+  - `index.html` — Overview, concise hands-on first hour (No Model, Light/Full, Custom GGUF), offline/opt-in defaults table, and chapter map
   - `install.html` — Dedicated empty 64-bit UEFI drive rules, disk minimums (35/80 GiB), dual-boot firmware boot menu (`--no-nvram`, `EFI/BOOT/BOOTX64.EFI`), and optional LUKS2 encryption with unencrypted `/boot`
-  - `desktop.html` — Hyprland vs. Openbox X11, Light/Twilight themes, Waybar, Kitty, Control Center (`nautical-settings`), and Nautical UI launchers
-  - `development.html` — Minimal Python, Rust, and container (`compose`) starter tutorials via `nautical-workbench`, editors, offline tool learning, and loopback-first self-hosting
+  - `desktop.html` — Hyprland Lua, Nautical Control Center (`nautical-settings`), opt-in clipboard history privacy, Waybar, Kitty, and Openbox X11 fallback (`tint2` + `xcompmgr`)
+  - `development.html` — Read-only GTK4/CLI `nautical-host` overview, minimal Python/Rust/Compose starter tutorials via `nautical-workbench`, editors, and loopback-first self-hosting
   - `packages-containers.html` — `pacman` basics, `pacman -Syu` and avoiding partial updates, opt-in AUR review (`nautical-workbench aur review`) + non-root `makepkg`, Docker root-privilege safety (service off by default), and `ufw` firewall basics
-  - `recovery.html` — Snapshots vs. backups, `nautical-recovery` GUI/CLI, and offline read-only root audit via `nautical-recovery-check`
+  - `recovery.html` — Snapshots vs. backups, read-only System Maintenance (`nautical-recovery maintenance`), offline root audit (`nautical-recovery-check`), and live-media one-boot recovery clone overview (`nautical-rescue`)
   - `assistant.html` — `nautical` CLI & `nautical-ui`, Light/Full/No-AI profiles, GGUF CPU (`llama-server`), NVIDIA measured VRAM headroom defaults, adding signed ISO payloads later via `nautical-media`, master prompt & preferences, and privacy of memory/voice
-  - `troubleshooting.html` — `nautical diagnose`, GRUB Linux LTS & LTS text recovery entry, UEFI boot workaround, VM Openbox X11 session, NVIDIA notes, audio, network, and portals
+  - `troubleshooting.html` — `nautical diagnose`, flat GRUB Linux LTS & `Nautical Linux LTS - Text recovery`, UEFI boot workaround, SDDM F1/F2 & VM Openbox X11 session, NVIDIA notes, audio, network, and portals
   - `hotkeys.html` — Printable one-page reference for all 29 canonical shortcuts plus Nautical UI controls
   - `assets/` — Local CSS matching Nautical Light/Twilight tokens, zero-dependency local search/theme JS, generated `search-index.js` & `search-index.json`, Navigation Star SVG, and 5 original SVG diagrams under `assets/illustrations/`
 - `overlay/usr/bin/nautical-handbook` — POSIX `sh` launcher using `xdg-open` (supports `--hotkeys`, `--page <name>`, `--section <id>`, `--print-path`)

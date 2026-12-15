@@ -232,7 +232,7 @@ class TestSearchIndex(unittest.TestCase):
 
         corpus = " ".join(all_text).lower()
         for required_term in (
-            "first-day checklist",
+            "first hour",
             "uefi",
             "bootx64.efi",
             "--no-nvram",
@@ -240,6 +240,10 @@ class TestSearchIndex(unittest.TestCase):
             "snapper",
             "rsync",
             "nautical-recovery-check",
+            "nautical-recovery maintenance",
+            "nautical-rescue",
+            "nautical-host",
+            "nautical-settings --page privacy",
             "pacman -syu",
             "makepkg",
             "docker",

@@ -37,6 +37,14 @@ jq
 git
 sudo
 gptfdisk
+dosfstools
+mtools
+cryptsetup
+xkeyboard-config
+e2fsprogs
+util-linux
+python-jsonschema
+python-jinja
 xorg-setxkbmap
 qemu-system-x86
 qemu-system-x86-firmware
@@ -44,4 +52,6 @@ qemu-hw-display-virtio-vga
 qemu-hw-display-virtio-gpu
 qemu-hw-display-virtio-gpu-pci
 qemu-img
+qemu-ui-gtk
+qemu-audio-pa
 edk2-ovmf

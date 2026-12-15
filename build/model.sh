@@ -35,6 +35,19 @@ for data in "$source_dir"/*; do
     esac
 done
 install -m644 "$license" "$job/$profile/LICENSE"
+# The private export uses a nested training profile. Keep that record intact
+# inside the installed metadata and expose a stable, typed runtime interface.
+metadata="$job/$profile/nautical-model.json"
+jq -e --arg role "$profile" --arg version "$V" '
+  if (.profile.id | type) != "string" then error("Missing base model ID")
+  elif .fine_tuned != false and ((.code | type) != "string" or (.data | type) != "string")
+  then error("Training code and dataset hashes are required")
+  else {
+    profile:$role, version:$version, base_model:.profile.id, fine_tuned:(.fine_tuned != false),
+    provider:.provider, precision:.precision, export_metadata:.
+  } end
+' "$metadata" > "$metadata.new"
+mv "$metadata.new" "$metadata"
 # Link only private regular assets on the same filesystem. Never modify the
 # source export and never rely on either model referencing the other.
 if [[ $(stat -c '%d:%u:%a' "$gguf") == "$(stat -c %d "$job"):0:644" ]]; then
@@ -43,6 +56,8 @@ else
     install -m644 "$gguf" "$job/$profile.gguf"
 fi
 (
+    cd "$job"
+    sha256sum "$profile.gguf" > "$profile/nautical-gguf.sha256"
     cd "$job/$profile"
     test "$(find . -type f -name '*.safetensors' | wc -l)" -gt 0
     sha256sum -- * > .sums
@@ -58,5 +73,8 @@ if [[ -d "$PAYLOAD/models/$profile" ]]; then
     mv -- "$PAYLOAD/models/$profile" "$job/previous"
 fi
 mv -- "$job/$profile" "$PAYLOAD/models/"
-for f in "$job/$profile".*; do mv -f "$f" "$PAYLOAD/models/"; done
+for f in "$job/$profile".*; do
+    # A repeat build can share its GGUF inode with the existing export.
+    [[ "$f" -ef "$PAYLOAD/models/${f##*/}" ]] || mv -f "$f" "$PAYLOAD/models/"
+done
 du -sh "$PAYLOAD/models/$profile" "$PAYLOAD/models/$profile.gguf"

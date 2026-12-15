@@ -3,7 +3,7 @@
 use crate::{
     config::{Policy, digest, limit, read_limited, sanitize},
     host::Host,
-    protocol,
+    protocol, relevance,
     store::{Doc, Source, Store},
 };
 use anyhow::{Context, Result, bail, ensure};
@@ -383,6 +383,94 @@ fn live_version(host: &dyn Host, store: &Store, policy: &Policy, tool: &str) -> 
         _ => None,
     }
 }
+
+// A natural-language question often names the executable late in the
+// sentence. Prefer an explicit option and the named tool to general words in
+// every manual. Only probe regular files in the fixed local manual trees.
+fn named_tool(store: &Store, query: &str, terms: &[String]) -> Result<Option<String>> {
+    let lower = query.to_ascii_lowercase();
+    let asks_about_usage = [
+        "how ",
+        "manual",
+        "man ",
+        "syntax",
+        "options",
+        "--",
+        "flag",
+        "document",
+        "docs ",
+        "usage",
+        "example",
+        "tool ",
+        "command ",
+        "reference",
+        "what does",
+        "explain",
+        "help ",
+    ]
+    .iter()
+    .any(|s| lower.contains(s));
+    let mut candidates = Vec::new();
+    for word in terms.iter().filter(|t| protocol::tool_name(t)) {
+        let indexed = store.indexed_tool(word)?;
+        let explicit = [
+            "using ",
+            "with ",
+            "for ",
+            "in ",
+            "man ",
+            "docs ",
+            "about ",
+            "\u{60}",
+            "/usr/bin/",
+        ]
+        .iter()
+        .any(|prefix| lower.contains(&format!("{prefix}{word}")))
+            || lower.contains(&format!("{word} -"));
+        if !indexed && ((!explicit && !asks_about_usage) || local_manual_path(word).is_none()) {
+            continue;
+        }
+        candidates.push(((explicit, indexed), word));
+    }
+    candidates.sort_by_key(|(key, _)| std::cmp::Reverse(*key));
+    Ok(candidates.first().map(|(_, word)| (*word).clone()))
+}
+
+fn version_search(
+    store: &Store,
+    tool: &str,
+    installed: Option<&str>,
+    query: &str,
+) -> Result<Vec<Doc>> {
+    let mut rows = Vec::new();
+    if let Some(current) = installed {
+        rows = store.search(query, Some(tool), Some(current))?;
+        if rows.is_empty()
+            && let Some(base) = upstream(current)
+        {
+            rows = store.search(query, Some(tool), Some(base))?;
+        }
+    }
+    if rows.is_empty() {
+        rows = store.search(query, Some(tool), Some("unversioned"))?
+    }
+    Ok(rows)
+}
+
+fn focus(rows: &mut [Doc], terms: &[String]) {
+    rows.sort_by_cached_key(|row| {
+        let haystack = format!("{} {}", row.title, row.excerpt).to_ascii_lowercase();
+        let score: usize = terms
+            .iter()
+            .filter(|t| haystack.contains(t.as_str()))
+            .map(|t| if t.starts_with('-') { 10 } else { 1 })
+            .sum();
+        std::cmp::Reverse(score)
+    });
+    for row in rows {
+        row.excerpt = relevance::excerpt(&row.excerpt, terms, 300);
+    }
+}
 /// Implicit retrieval uses the same version gate as explicit model tool calls.
 /// Operators may still inspect older releases through the separate docs CLI.
 pub fn model_context(
@@ -391,16 +479,24 @@ pub fn model_context(
     policy: &Policy,
     query: &str,
 ) -> Result<Vec<Doc>> {
-    let mut versions = std::collections::BTreeMap::new();
-    if let Some(tool) = query
-        .split_whitespace()
-        .next()
-        .filter(|t| local_manual_path(t).is_some())
-    {
-        versions.insert(tool.to_owned(), live_version(host, store, policy, tool));
+    let mut terms = relevance::terms(query);
+    if terms.is_empty() {
+        return Ok(Vec::new());
     }
+    if let Some(tool) = named_tool(store, query, &terms)? {
+        let installed = live_version(host, store, policy, &tool);
+        terms.retain(|s| s != &tool);
+        if terms.is_empty() {
+            terms.push(tool.clone())
+        }
+        let mut rows = version_search(store, &tool, installed.as_deref(), &terms.join(" "))?;
+        focus(&mut rows, &terms);
+        rows.truncate(2);
+        return Ok(rows);
+    }
+    let mut versions = std::collections::BTreeMap::new();
     let mut selected = Vec::new();
-    for row in store.search(query, None, None)? {
+    for row in store.search(&terms.join(" "), None, None)? {
         if row.version != "unversioned" {
             let current = versions
                 .entry(row.tool.clone())
@@ -415,10 +511,9 @@ pub fn model_context(
         if store.doc(&row.doc_id).is_ok() {
             selected.push(row)
         }
-        if selected.len() == 2 {
-            break;
-        }
     }
+    focus(&mut selected, &terms);
+    selected.truncate(2);
     Ok(selected)
 }
 pub fn model_doc(host: &dyn Host, store: &Store, policy: &Policy, id: &str) -> Result<Doc> {
@@ -447,28 +542,15 @@ pub fn model_search(
 ) -> Result<Value> {
     ensure!(protocol::tool_name(tool), "Invalid document tool");
     let installed = live_version(host, store, policy, tool);
-    let mut rows = Vec::new();
-    if let Some(current) = installed.as_deref() {
-        rows = store.search(query, Some(tool), Some(current))?;
-        if rows.is_empty()
-            && let Some(base) = upstream(current)
-        {
-            rows = store.search(query, Some(tool), Some(base))?;
-        }
-    }
-    if rows.is_empty() {
-        rows = store.search(query, Some(tool), Some("unversioned"))?
-    }
+    let mut rows = version_search(store, tool, installed.as_deref(), query)?;
     let check = match (claimed, installed.as_deref()) {
         (None, Some(_)) => "observed",
         (Some(v), Some(current)) if version_matches(v, current) => "matched",
         (Some(_), Some(_)) => "mismatch: ignored supplied version, searched installed version",
         _ => "unverified: version-specific results withheld",
     };
+    focus(&mut rows, &relevance::terms(query));
     rows.truncate(3);
-    for row in &mut rows {
-        row.excerpt = limit(&row.excerpt, 300)
-    }
     Ok(json!({"matches":rows,"installed_version":installed,"version_check":check,"untrusted":true}))
 }
 pub fn refresh(host: &dyn Host, store: &Store, tool: &str) -> Result<Option<String>> {
@@ -513,12 +595,10 @@ pub fn search(
         }
         // Failed auto-indexing must not prevent manually imported documents from being read.
         let _ = refresh(host, store, tool);
-    } else if let Some(guess) = query
-        .split_whitespace()
-        .next()
-        .filter(|s| protocol::tool_name(s))
+    } else if let Some(guess) =
+        named_tool(store, &format!("docs {query}"), &relevance::terms(query))?
     {
-        let _ = refresh(host, store, guess);
+        let _ = refresh(host, store, &guess);
     }
     let mut found = store.search(query, tool, ver)?;
     // Package release suffixes are often absent in user-supplied versions.

@@ -346,6 +346,7 @@ pub struct RuntimeState {
     pub started_at_epoch: Option<u64>,
     pub last_activity_epoch: Option<u64>,
     pub last_request_counter: Option<u64>,
+    pub consecutive_metrics_failures: u32,
     pub last_stop_reason: Option<String>,
 }
 

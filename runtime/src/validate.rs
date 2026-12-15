@@ -87,6 +87,8 @@ pub fn load_origin_metadata(model_path: &Path) -> Option<ModelOriginMetadata> {
         let sidecar = PathBuf::from(format!("{}.nautical-model.json", model_path.display()));
         if sidecar.is_file() {
             sidecar
+        } else if matches!(model_path.file_name().and_then(|n| n.to_str()), Some("light.gguf" | "full.gguf")) {
+            model_path.with_extension("").join("nautical-model.json")
         } else {
             return None;
         }
@@ -324,20 +326,34 @@ pub fn inspect_hf_directory(dir: &Path) -> Result<ModelInspection> {
             NauticalError::io(format!("failed to read entry in '{}'", canonical.display()), e)
         })?;
         let p = entry.path();
-        if !p.is_file() {
-            continue;
-        }
         let name = p
             .file_name()
             .and_then(|n| n.to_str())
             .unwrap_or_default();
 
-        // Security policy: disallow arbitrary Python modules inside model folders.
+        // Security policy: disallow arbitrary Python modules inside model folders (even symlinks).
         if name.ends_with(".py") {
             return Err(NauticalError::SecurityViolation(format!(
                 "model directory '{}' contains Python file '{name}'; custom remote code is disallowed",
                 canonical.display()
             )));
+        }
+
+        // Detect broken symlinks cleanly (supports valid relative symlinks via metadata follow).
+        let is_symlink = fs::symlink_metadata(&p)
+            .map(|m| m.file_type().is_symlink())
+            .unwrap_or(false);
+        if is_symlink && !p.exists() {
+            return Err(NauticalError::ModelValidation {
+                path: canonical,
+                reason: format!(
+                    "broken symlink '{name}' in model directory; verify relative symlink targets exist"
+                ),
+            });
+        }
+
+        if !p.is_file() {
+            continue;
         }
 
         if let Ok(meta) = fs::metadata(&p) {
@@ -423,6 +439,22 @@ fn detect_quantization(config: &Value) -> (Option<String>, bool) {
         .map(|s| s.to_ascii_lowercase());
 
     let Some(method_str) = method else {
+        // Handle bitsandbytes HF configs where `quant_method` is omitted and `load_in_4bit` /
+        // `load_in_8bit` / `bnb_4bit_quant_type` is declared directly.
+        let has_bnb = qcfg.get("bnb_4bit_quant_type").is_some()
+            || qcfg.get("load_in_4bit").and_then(Value::as_bool) == Some(true)
+            || qcfg.get("load_in_8bit").and_then(Value::as_bool) == Some(true);
+        if has_bnb {
+            let qtype = qcfg
+                .get("bnb_4bit_quant_type")
+                .and_then(Value::as_str)
+                .unwrap_or(if qcfg.get("load_in_8bit").and_then(Value::as_bool) == Some(true) {
+                    "8bit"
+                } else {
+                    "4bit"
+                });
+            return (Some(format!("bitsandbytes-{qtype}")), true);
+        }
         return (Some("unknown".into()), false);
     };
 

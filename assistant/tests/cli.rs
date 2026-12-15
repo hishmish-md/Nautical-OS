@@ -86,6 +86,243 @@ fn read_body(stream: &TcpStream) -> Value {
 }
 
 #[test]
+fn runtime_state_wins_and_port_override_reaches_only_the_fixture() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let cfg = root.join(".config/nautical");
+    let runtime = root.join("run/nautical");
+    std::fs::create_dir_all(&cfg).unwrap();
+    std::fs::create_dir_all(&runtime).unwrap();
+    std::fs::write(
+        cfg.join("model.toml"),
+        "[preferences]\ncontext_length=8192\n",
+    )
+    .unwrap();
+    let state = runtime.join("model-state.toml");
+    std::fs::write(
+        &state,
+        "desired_context_length=2048\ndesired_target='light'\n",
+    )
+    .unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port().to_string();
+    let server = thread::spawn(move || {
+        local_server(
+            listener,
+            vec![
+                json!({"decision":"inspect","operation":"system.information","arguments":{"fields":["arch"]},"summary":"Checking architecture."}),
+                json!({"decision":"answer","operation":null,"arguments":{},"summary":"Architecture was observed."}),
+            ],
+        )
+    });
+    let output = Command::new(env!("CARGO_BIN_EXE_nautical"))
+        .env_clear()
+        .env("HOME", root)
+        .env("PATH", "/usr/bin")
+        .env("NAUTICAL_PORT", port)
+        .env("XDG_RUNTIME_DIR", root.join("run"))
+        .args(["--json", "ask", "--", "Which architecture is in use?"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stdout)
+    );
+    let requests = server.join().unwrap();
+    for body in &requests {
+        assert_eq!(body["max_tokens"], 409);
+        let messages = body["messages"].as_array().unwrap();
+        let prompt: usize = messages
+            .iter()
+            .map(|row| row["content"].as_str().unwrap().len())
+            .sum();
+        assert!(prompt + 409 + 96 + 48 * messages.len() <= 2048);
+        assert!(
+            messages[1]["content"]
+                .as_str()
+                .unwrap()
+                .ends_with("Which architecture is in use?")
+        );
+    }
+    assert_eq!(requests[1]["messages"][3]["role"], "tool");
+    std::fs::write(&state, "desired_context_length=256\n").unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_nautical"))
+        .env_clear()
+        .env("HOME", root)
+        .env("NAUTICAL_STATE_PATH", &state)
+        .args(["--json", "ask", "--", "More than can fit in this context"])
+        .output()
+        .unwrap();
+    let reply: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(reply["data"]["mode"], "offline");
+    assert_eq!(reply["data"]["context_length"], 256);
+    assert!(reply["data"]["preview"].is_null());
+}
+
+#[test]
+fn runtime_preferences_fall_back_and_respect_a_smaller_local_cap() {
+    let home = tempfile::tempdir().unwrap();
+    let app = home.path().join(".config/nautical");
+    std::fs::create_dir_all(app.join("assistant")).unwrap();
+    let cfg = app.join("model.toml");
+    std::fs::write(&cfg, "[preferences]\ncontext_length=8192\n").unwrap();
+    let local = TcpListener::bind("127.0.0.1:0").unwrap();
+    let endpoint = format!("http://{}/v1", local.local_addr().unwrap());
+    drop(local);
+    let status = || run(home.path(), &endpoint, &["status"], "", true);
+    assert_eq!(status()["data"]["context_length"], 8192);
+    std::fs::write(
+        app.join("assistant/preferences.toml"),
+        "context_length=1024\n",
+    )
+    .unwrap();
+    assert_eq!(status()["data"]["context_length"], 1024);
+    std::fs::write(&cfg, "[preferences]\ncontext_length=512\n").unwrap();
+    assert_eq!(status()["data"]["context_length"], 512);
+}
+
+#[test]
+fn display_name_and_runtime_hint_are_whitelisted_without_private_settings() {
+    let temp = tempfile::tempdir().unwrap();
+    let cfg = temp.path().join(".config/nautical");
+    let state = temp.path().join(".local/state/nautical");
+    std::fs::create_dir_all(&cfg).unwrap();
+    std::fs::create_dir_all(&state).unwrap();
+    std::fs::write(
+        cfg.join("ui.json"),
+        r#"{"assistant_name":"Tide","project":"PrivateProject","keep_history":false}"#,
+    )
+    .unwrap();
+    std::fs::write(state.join("model-state.toml"),"desired_context_length=6144\ndesired_target='full'\nactive_provider='llama-server'\ndesired_model_path='/private/model'\n").unwrap();
+    let invoke = |args: &[&str], ok| run(temp.path(), "http://127.0.0.1:1/v1", args, "", ok);
+    let instructions = invoke(&["prompt", "show"], true).to_string();
+    assert!(instructions.contains("Tide"));
+    assert!(!instructions.contains("PrivateProject"));
+    let observed = invoke(
+        &[
+            "inspect",
+            "system.information",
+            r#"{"fields":["inference_runtime"]}"#,
+        ],
+        true,
+    );
+    let summary = observed["data"]["inference_runtime"].as_str().unwrap();
+    assert!(
+        summary.contains("full") && summary.contains("llama-server") && summary.contains("6144")
+    );
+    assert!(!summary.contains("/private/model"));
+    invoke(
+        &["memory", "add", "--global", "--", "Editor is Helix"],
+        true,
+    );
+    invoke(
+        &[
+            "memory",
+            "add",
+            "--project",
+            "global",
+            "--",
+            "Editor is Vim",
+        ],
+        true,
+    );
+    let selected = invoke(
+        &[
+            "memory",
+            "search",
+            "--project",
+            "global",
+            "--",
+            "editor preference",
+        ],
+        true,
+    );
+    assert_eq!(selected["data"]["entries"][0]["scope_type"], "project");
+    assert!(selected.to_string().contains("Vim") && !selected.to_string().contains("Helix"));
+    invoke(&["diagnose", "--quick", "--project", "project"], false);
+    invoke(&["diagnose", "--docker", "--service", "web"], false);
+    invoke(&["diagnose", "--docker", "--project", "bad/name"], false);
+}
+
+#[test]
+fn shared_history_needs_two_opt_ins_and_never_replays_other_projects() {
+    let home = tempfile::tempdir().unwrap();
+    let root = home.path().join(".local/state/nautical/ui");
+    let conf = home.path().join(".config/nautical");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::create_dir_all(&conf).unwrap();
+    let settings = conf.join("ui.json");
+    std::fs::write(
+        &settings,
+        br#"{"project":"blue","projects":["blue"],"dark":true}"#,
+    )
+    .unwrap();
+    std::fs::write(root.join("chat-red.json"),br#"[{"question":"RedQuestion","answer":"RedAnswer","when":1},{"question":"password=opaque","answer":"RejectedRow","when":2}]"#).unwrap();
+    std::fs::write(
+        root.join("chat-blue.json"),
+        br#"[{"question":"BlueQuestion","answer":"BlueAnswer","when":3}]"#,
+    )
+    .unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/v1", listener.local_addr().unwrap());
+    let invoke = |args: &[&str], input: &str, ok: bool| run(home.path(), &url, args, input, ok);
+    let shared = &["ask", "--project", "red", "--shared-history", "--stdin"];
+    invoke(shared, "No consent", false);
+    invoke(&["history", "enable", "--project", "red"], "", true);
+    invoke(&["ask", "--shared-history", "--request-stdin"], "{}", false);
+    let server = thread::spawn(move || {
+        local_server(
+            listener,
+            vec![
+                json!({"decision":"answer","operation":null,"arguments":{},"summary":"A short reply."});
+                4
+            ],
+        )
+    });
+    invoke(
+        &["ask", "--project", "red", "--", "An ephemeral turn."],
+        "",
+        true,
+    );
+    let saved = invoke(shared, "An opted-in turn", true);
+    assert_eq!(saved["data"]["history_saved"], true);
+    let rejected = invoke(shared, "A password question", true);
+    assert_eq!(rejected["data"]["history_saved"], false);
+    invoke(
+        &["ask", "--project", "red", "--request-stdin"],
+        r#"{"query":"Desktop turn","history":[{"role":"user","content":"FromDesktop"}]}"#,
+        true,
+    );
+    let received = server
+        .join()
+        .unwrap()
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>();
+    assert!(!received[0].contains("RedQuestion"));
+    assert!(received[1].contains("RedAnswer"));
+    assert!(received[2].contains("An opted-in turn"));
+    assert!(!received[3].contains("RedQuestion") && received[3].contains("FromDesktop"));
+    assert!(
+        received
+            .iter()
+            .all(|text| !text.contains("BlueAnswer") && !text.contains("RejectedRow"))
+    );
+    let state: Value = serde_json::from_slice(&std::fs::read(settings).unwrap()).unwrap();
+    assert_eq!(state["project"], "blue");
+    assert_eq!(state["projects"], json!(["blue", "red"]));
+    assert_eq!(state["dark"], true);
+    invoke(&["history", "disable"], "", true);
+    invoke(shared, "After revocation", false);
+    let result = invoke(&["history", "list", "--project", "red"], "", true);
+    assert_eq!(result["data"]["entries"].as_array().unwrap().len(), 2);
+    invoke(&["history", "clear", "--project", "red"], "", true);
+    assert!(!root.join("chat-red.json").exists());
+    assert!(root.join("chat-blue.json").exists());
+}
+
+#[test]
 fn local_model_receives_the_contract_and_actual_tool_output() {
     let home = tempfile::tempdir().unwrap();
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();

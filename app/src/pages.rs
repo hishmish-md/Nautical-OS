@@ -4,14 +4,17 @@ use std::rc::Rc;
 
 mod diagnostics;
 mod docs;
+mod media;
 mod memory;
 mod models;
 mod settings;
+mod tools;
 mod welcome;
 
 pub fn build(ui: &Rc<Ui>, p: Page) -> gtk::ScrolledWindow {
     match p {
         Page::Diagnostics => diagnostics::build(ui),
+        Page::Tools => tools::build(ui),
         Page::Models => models::build(ui),
         Page::Memory => memory::build(ui),
         Page::Docs => docs::build(ui),

@@ -1,0 +1,15 @@
+# Profiles select installed packages at build time. A desktop or complete
+# image of the standard profile always offers the no-model choice.
+[standard]
+omit = []
+groups = ["development", "hosting", "voice", "models"]
+
+# Keep development and hosting. Drop the assistant, UI, runtime and speech.
+[no-assistant]
+omit = ["assistant", "runtime"]
+groups = ["development", "hosting"]
+
+# A desktop suitable for testing independent desktop and recovery updates.
+[desktop-core]
+omit = ["assistant", "runtime", "workbench", "host"]
+groups = []

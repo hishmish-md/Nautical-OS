@@ -268,6 +268,8 @@ def configure(root, part, storage, progress):
     inside(*snapper, "create-config", "/")
     inside(*snapper, "set-config", "TIMELINE_CREATE=no", "NUMBER_CLEANUP=yes",
            "NUMBER_LIMIT=10", "NUMBER_LIMIT_IMPORTANT=3")
+    # create-config may enable the global timer even for manual snapshots.
+    command("systemctl", "--root", root, "disable", "snapper-timeline.timer")
     inside(*snapper, "create", "--description", "Nautical initial installation")
     command("sync", "-f", root, root / "boot", root / "boot/efi")
     progress(1.0)

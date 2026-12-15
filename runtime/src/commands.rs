@@ -15,18 +15,20 @@ use crate::error::{NauticalError, Result};
 use crate::http_probe::{
     check_health, check_port_open, fetch_metrics, parse_activity_metrics, HealthStatus,
 };
-use crate::paths::{RuntimePaths, LOOPBACK_HOST, SERVED_MODEL_ALIAS, SYSTEMD_SERVICE_NAME};
+use crate::paths::{
+    RuntimePaths, LOOPBACK_HOST, SERVED_MODEL_ALIAS, SYSTEMD_IDLE_TIMER_NAME, SYSTEMD_SERVICE_NAME,
+};
 use crate::provider::{
     build_launch_spec, select_provider, LaunchOverrides, LaunchSpec, ModelPayloads, ProfileKind,
     RuntimeCapabilities, SelectedLaunch,
 };
 use crate::systemd::{
-    is_systemd_user_available, query_unit_state, start_model_service, stop_model_service,
-    stop_pid_reliably, SystemdUnitState,
+    is_systemd_user_available, query_unit_state, start_model_service, stop_idle_timer,
+    stop_model_service, stop_pid_reliably, SystemdUnitState,
 };
 use crate::validate::{
     inspect_gguf_file, inspect_hf_directory, inspect_model_path, load_origin_metadata,
-    validate_custom_name, ModelInspection,
+    validate_custom_name,
 };
 
 pub fn dispatch<W: Write>(cmd: Command, paths: &RuntimePaths, out: &mut W) -> Result<()> {
@@ -44,6 +46,7 @@ pub fn dispatch<W: Write>(cmd: Command, paths: &RuntimePaths, out: &mut W) -> Re
         Command::Start(opts) => cmd_start(opts, paths, out),
         Command::Stop => cmd_stop(paths, out),
         Command::Import(opts) => cmd_import(opts, paths, out),
+        Command::Forget(alias) => cmd_forget(&alias, paths, out),
         Command::Config(action) => cmd_config(action, paths, out),
         Command::Serve => cmd_serve(paths),
         Command::IdleCheck => cmd_idle_check(paths, out),
@@ -267,6 +270,21 @@ fn cmd_status<W: Write>(paths: &RuntimePaths, out: &mut W) -> Result<()> {
         SYSTEMD_SERVICE_NAME,
         unit_state.as_str()
     );
+    let timer_state = query_unit_state(SYSTEMD_IDLE_TIMER_NAME);
+    if timer_state != SystemdUnitState::Unavailable {
+        let _ = writeln!(
+            out,
+            "idle_timer: {} ({})",
+            SYSTEMD_IDLE_TIMER_NAME,
+            timer_state.as_str()
+        );
+    }
+    if overall_state == "failed" {
+        let _ = writeln!(
+            out,
+            "diagnostic: service failed; inspect logs with 'journalctl --user -u {SYSTEMD_SERVICE_NAME} -n 50'"
+        );
+    }
 
     if let Some(p) = &state.desired_model_path {
         if is_live {
@@ -329,6 +347,13 @@ fn cmd_status<W: Write>(paths: &RuntimePaths, out: &mut W) -> Result<()> {
         let remaining_secs = threshold_secs.saturating_sub(idle_secs);
         let _ = writeln!(out, "idle_seconds: {idle_secs}");
         let _ = writeln!(out, "idle_remaining_seconds: {remaining_secs}");
+        if state.consecutive_metrics_failures > 0 {
+            let _ = writeln!(
+                out,
+                "metrics_probe_warnings: {} consecutive failure(s); idle eviction paused",
+                state.consecutive_metrics_failures
+            );
+        }
     }
 
     let _ = writeln!(
@@ -409,9 +434,19 @@ fn resolve_target_payloads(
                 .clone()
                 .or_else(|| cfg.active_custom.clone())
                 .ok_or_else(|| {
-                    NauticalError::NotFound(
-                        "no custom model imported; run 'nautical-model import <PATH>' first".into(),
-                    )
+                    if cfg.custom_models.is_empty() {
+                        NauticalError::NotFound(
+                            "no custom model imported; run 'nautical-model import <PATH>' first"
+                                .into(),
+                        )
+                    } else {
+                        let names: Vec<&str> =
+                            cfg.custom_models.keys().map(String::as_str).collect();
+                        NauticalError::NotFound(format!(
+                            "no default custom model selected (available: {}); run 'nautical-model start custom --name <alias>'",
+                            names.join(", ")
+                        ))
+                    }
                 })?;
 
             let entry = cfg.custom_models.get(&chosen_name).ok_or_else(|| {
@@ -507,11 +542,18 @@ fn cmd_start<W: Write>(opts: StartOptions, paths: &RuntimePaths, out: &mut W) ->
     let spec = build_launch_spec(&selected, paths, &cfg.preferences, &overrides)?;
 
     if opts.dry_run {
-        print_launch_plan(out, &target_label, &selected.inspection, &spec, &checksum_note);
+        print_launch_plan(
+            out,
+            &target_label,
+            &selected,
+            &spec,
+            paths,
+            &checksum_note,
+        );
         return Ok(());
     }
 
-    // Persist desired state BEFORE starting/restarting systemd service.
+    // Persist desired state and reset idle accounting BEFORE starting/restarting systemd service.
     let mut state = RuntimeState::load(paths).unwrap_or_default();
     let switching = state.desired_target.as_deref().is_some()
         && state.desired_target.as_deref() != Some(target_label.as_str());
@@ -526,6 +568,10 @@ fn cmd_start<W: Write>(opts: StartOptions, paths: &RuntimePaths, out: &mut W) ->
         .or(opts.gpu_memory_utilization);
     state.desired_cpu_threads = opts.cpu_threads;
     state.verify_checksums = verify;
+    state.started_at_epoch = None;
+    state.last_activity_epoch = None;
+    state.last_request_counter = None;
+    state.consecutive_metrics_failures = 0;
     if switching {
         state.last_stop_reason = Some("switch".into());
     }
@@ -565,22 +611,40 @@ fn cmd_start<W: Write>(opts: StartOptions, paths: &RuntimePaths, out: &mut W) ->
 fn print_launch_plan<W: Write>(
     out: &mut W,
     target_label: &str,
-    inspection: &ModelInspection,
+    selected: &SelectedLaunch,
     spec: &LaunchSpec,
+    paths: &RuntimePaths,
     checksum_note: &str,
 ) {
+    let inspection = &selected.inspection;
     let _ = writeln!(out, "mode: dry-run");
     let _ = writeln!(out, "target: {target_label}");
     let _ = writeln!(out, "provider: {}", spec.provider.as_str());
     let _ = writeln!(out, "format: {}", inspection.format.as_str());
+    let _ = writeln!(
+        out,
+        "quantization: {}",
+        inspection.quantization.as_deref().unwrap_or("none")
+    );
     let _ = writeln!(out, "origin: {}", inspection.origin_summary());
     let _ = writeln!(out, "model_path: {}", inspection.canonical_path.display());
+    let _ = writeln!(out, "bind: {}:{}", LOOPBACK_HOST, paths.port);
+    let _ = writeln!(out, "endpoint: {}", paths.endpoint_url());
+    let _ = writeln!(out, "model_alias: {SERVED_MODEL_ALIAS}");
     let _ = writeln!(out, "checksums: {checksum_note}");
     let _ = writeln!(out, "executable: {}", spec.executable.display());
     let _ = writeln!(out, "args: {}", spec.args.join(" "));
     let _ = writeln!(out, "context_length: {}", spec.effective_context_length);
     if let Some(gpu_util) = spec.effective_gpu_memory_utilization {
         let _ = writeln!(out, "gpu_memory_utilization: {gpu_util:.2}");
+    }
+    if let Some(plan) = &selected.gpu_plan {
+        if let Some(spendable) = plan.spendable_mib {
+            let _ = writeln!(out, "gpu_spendable_mib: {spendable}");
+        }
+        if let Some(budget) = plan.target_budget_mib {
+            let _ = writeln!(out, "gpu_target_budget_mib: {budget}");
+        }
     }
     for w in &spec.warnings {
         let _ = writeln!(out, "warning: {w}");
@@ -613,8 +677,79 @@ fn stop_internal(paths: &RuntimePaths, reason: &str) -> Result<()> {
     state.started_at_epoch = None;
     state.last_activity_epoch = None;
     state.last_request_counter = None;
+    state.consecutive_metrics_failures = 0;
     state.last_stop_reason = Some(reason.to_string());
     state.save(paths)?;
+    Ok(())
+}
+
+fn cmd_forget<W: Write>(raw_alias: &str, paths: &RuntimePaths, out: &mut W) -> Result<()> {
+    let alias = raw_alias.trim();
+    if alias.is_empty() {
+        return Err(NauticalError::InvalidArgs(
+            "usage: nautical-model forget <alias>".into(),
+        ));
+    }
+    if matches!(alias, "light" | "full" | "custom" | "none") {
+        return Err(NauticalError::InvalidArgs(format!(
+            "cannot forget system profile '{alias}'; 'forget' only removes user-imported aliases"
+        )));
+    }
+    let alias = validate_custom_name(alias)?;
+
+    let mut cfg = UserConfig::load(paths)?;
+    if !cfg.custom_models.contains_key(&alias) {
+        return Err(NauticalError::NotFound(format!(
+            "custom model '{alias}' is not registered; run 'nautical-model list'"
+        )));
+    }
+
+    let mut state = RuntimeState::load(paths).unwrap_or_default();
+    let unit_state = query_unit_state(SYSTEMD_SERVICE_NAME);
+    let is_live = matches!(
+        unit_state,
+        SystemdUnitState::Active | SystemdUnitState::Activating
+    ) || check_port_open(paths.port);
+
+    let expected_target = format!("custom:{alias}");
+    let target_matches = state.desired_target.as_deref() == Some(expected_target.as_str())
+        || state.desired_custom_name.as_deref() == Some(alias.as_str())
+        || (state.desired_target.as_deref() == Some("custom")
+            && cfg.active_custom.as_deref() == Some(alias.as_str()));
+
+    if is_live && target_matches {
+        return Err(NauticalError::Service(format!(
+            "cannot forget running custom model '{alias}'; stop it first with 'nautical-model stop'"
+        )));
+    }
+
+    // Remove ONLY the registry metadata atomically; never unlink or edit model files on disk.
+    let removed = cfg
+        .custom_models
+        .remove(&alias)
+        .expect("verified key exists");
+    let default_status = if cfg.active_custom.as_deref() == Some(alias.as_str()) {
+        cfg.active_custom = None;
+        "cleared"
+    } else {
+        "unchanged"
+    };
+    cfg.save(paths)?;
+
+    // Clean up stale non-running state references so no dangling pointer remains.
+    if !is_live && target_matches {
+        state.desired_target = None;
+        state.desired_custom_name = None;
+        state.desired_model_path = None;
+        state.desired_provider = None;
+        state.save(paths)?;
+    }
+
+    let _ = writeln!(out, "action: forgotten");
+    let _ = writeln!(out, "name: {alias}");
+    let _ = writeln!(out, "files_untouched: {}", removed.path.display());
+    let _ = writeln!(out, "default_custom: {default_status}");
+    let _ = writeln!(out, "config: {}", paths.user_config_path.display());
     Ok(())
 }
 
@@ -805,6 +940,7 @@ fn cmd_serve(paths: &RuntimePaths) -> Result<()> {
     state.started_at_epoch = Some(now);
     state.last_activity_epoch = Some(now);
     state.last_request_counter = None;
+    state.consecutive_metrics_failures = 0;
     if let Some(gpu_util) = spec.effective_gpu_memory_utilization {
         state.desired_gpu_memory_utilization = Some(gpu_util);
     }
@@ -851,13 +987,25 @@ fn cmd_idle_check<W: Write>(paths: &RuntimePaths, out: &mut W) -> Result<()> {
     let cfg = UserConfig::load(paths)?;
     let timeout_mins = cfg.preferences.idle_unload_minutes;
     if timeout_mins == 0 {
+        stop_idle_timer();
         let _ = writeln!(out, "idle_check: disabled");
         return Ok(());
     }
 
     let unit_state = query_unit_state(SYSTEMD_SERVICE_NAME);
+    if unit_state == SystemdUnitState::Activating {
+        let mut state = RuntimeState::load(paths).unwrap_or_default();
+        state.last_activity_epoch = Some(now_epoch_secs());
+        state.consecutive_metrics_failures = 0;
+        let _ = state.save(paths);
+        let _ = writeln!(out, "idle_check: starting (skipping idle eviction)");
+        return Ok(());
+    }
+
     let port_open = check_port_open(paths.port);
     if unit_state != SystemdUnitState::Active && !port_open {
+        // Stop idle timer so it does not spin while the service is stopped or failed.
+        stop_idle_timer();
         let _ = writeln!(out, "idle_check: inactive");
         return Ok(());
     }
@@ -866,24 +1014,83 @@ fn cmd_idle_check<W: Write>(paths: &RuntimePaths, out: &mut W) -> Result<()> {
     let now = now_epoch_secs();
     let timeout_secs = u64::from(timeout_mins) * 60;
 
-    if let Some(metrics_body) = fetch_metrics(paths.port) {
-        let metrics = parse_activity_metrics(&metrics_body);
-        let prev_counter = state.last_request_counter.unwrap_or(0);
-        let had_new_activity = metrics.active_requests > 0
-            || (state.last_request_counter.is_some()
-                && metrics.total_requests_or_tokens > prev_counter);
+    let Some(metrics_body) = fetch_metrics(paths.port) else {
+        state.consecutive_metrics_failures = state.consecutive_metrics_failures.saturating_add(1);
+        state.save(paths)?;
+        let _ = writeln!(
+            out,
+            "idle_check: metrics_unavailable (failures={}; skipping eviction)",
+            state.consecutive_metrics_failures
+        );
+        return Ok(());
+    };
 
+    let metrics = parse_activity_metrics(&metrics_body);
+    if metrics.recognized_metrics == 0 {
+        state.consecutive_metrics_failures = state.consecutive_metrics_failures.saturating_add(1);
+        state.save(paths)?;
+        let _ = writeln!(
+            out,
+            "idle_check: metrics_unrecognized (failures={}; skipping eviction)",
+            state.consecutive_metrics_failures
+        );
+        return Ok(());
+    }
+
+    state.consecutive_metrics_failures = 0;
+
+    // Never evict when any request is running, waiting, swapped, processing, or deferred.
+    if metrics.active_requests > 0 {
         state.last_request_counter = Some(metrics.total_requests_or_tokens);
-        if had_new_activity || state.last_activity_epoch.is_none() {
+        state.last_activity_epoch = Some(now);
+        state.save(paths)?;
+        let _ = writeln!(
+            out,
+            "idle_check: active (in_flight={}, counter={})",
+            metrics.active_requests, metrics.total_requests_or_tokens
+        );
+        return Ok(());
+    }
+
+    match state.last_request_counter {
+        Some(prev) if metrics.total_requests_or_tokens > prev => {
+            // Requests or tokens progressed since the last check.
+            state.last_request_counter = Some(metrics.total_requests_or_tokens);
             state.last_activity_epoch = Some(now);
             state.save(paths)?;
             let _ = writeln!(
                 out,
-                "idle_check: active (in_flight={}, counter={})",
-                metrics.active_requests, metrics.total_requests_or_tokens
+                "idle_check: active (in_flight=0, counter={})",
+                metrics.total_requests_or_tokens
             );
             return Ok(());
         }
+        Some(prev) if metrics.total_requests_or_tokens < prev => {
+            // Counter reset indicates a fresh server restart; reset baseline without evicting.
+            state.last_request_counter = Some(metrics.total_requests_or_tokens);
+            state.last_activity_epoch = Some(now);
+            state.save(paths)?;
+            let _ = writeln!(
+                out,
+                "idle_check: reset (counter restarted at {})",
+                metrics.total_requests_or_tokens
+            );
+            return Ok(());
+        }
+        None => {
+            state.last_request_counter = Some(metrics.total_requests_or_tokens);
+            if state.last_activity_epoch.is_none() {
+                state.last_activity_epoch = Some(now);
+                state.save(paths)?;
+                let _ = writeln!(
+                    out,
+                    "idle_check: initialized (counter={})",
+                    metrics.total_requests_or_tokens
+                );
+                return Ok(());
+            }
+        }
+        Some(_) => {}
     }
 
     let last = state

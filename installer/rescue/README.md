@@ -11,8 +11,8 @@ These commands assume the dedicated installed VM disk is `/dev/vda` and snapshot
 ```sh
 lsblk -o NAME,SIZE,TYPE,FSTYPE,LABEL,UUID,MOUNTPOINTS
 mkdir -p /mnt/pool /mnt/nautical
-mount -t btrfs -o ro,nologreplay,noatime,subvolid=5 /dev/vda3 /mnt/pool
-mount -t btrfs -o ro,nologreplay,noatime,subvol=/@ /dev/vda3 /mnt/nautical
+mount -t btrfs -o ro,rescue=nologreplay,noatime,subvolid=5 /dev/vda3 /mnt/pool
+mount -t btrfs -o ro,rescue=nologreplay,noatime,subvol=/@ /dev/vda3 /mnt/nautical
 mount -t ext4 -o ro,noload /dev/vda2 /mnt/nautical/boot
 mount -t vfat -o ro,umask=0077 /dev/vda1 /mnt/nautical/boot/efi
 ls -d /mnt/nautical/.snapshots/[0-9]*

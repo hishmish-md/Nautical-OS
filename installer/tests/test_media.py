@@ -1,9 +1,10 @@
 """Signed addon fixtures. No mounts, block devices or system installation paths."""
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 import hashlib
 import importlib.machinery
 import importlib.util
 import io
+import mmap
 import os
 from pathlib import Path
 import shutil
@@ -60,6 +61,7 @@ class AddonTests(unittest.TestCase):
         self.runtime.parent.mkdir(parents=True)
         self.output = io.StringIO()
         self.enterContext(redirect_stdout(self.output))
+        self.enterContext(redirect_stderr(self.output))
         self.enterContext(patch.object(self.tool, "MODELS", self.models))
         self.enterContext(patch.object(self.tool, "RUNTIME", self.runtime))
         self.enterContext(patch.object(self.tool, "trusted_key", return_value=self.keyring))
@@ -118,6 +120,236 @@ class AddonTests(unittest.TestCase):
         with self.assertRaises(FileExistsError):
             self.tool.publish(self.models / "light.gguf", self.models / "light/weights.safetensors")
         self.assertEqual((self.models / "light/weights.safetensors").read_bytes(), b"weights")
+
+    def removal_fixture(self, choice="light"):
+        self.make_model("light")
+        self.install("light")
+        self.marker = self.base / "system/etc/nautical/model-profile"
+        self.marker.parent.mkdir(parents=True)
+        self.marker.write_text(choice + "\n")
+        self.marker.chmod(0o644)
+        fake_groups = self.base / "cgroup"
+        fake_groups.mkdir()
+        (fake_groups / "cgroup.controllers").touch()
+        self.events = fake_groups / "user.slice/user-123.slice/app.slice/nautical-model.service/cgroup.events"
+        self.events.parent.mkdir(parents=True)
+        self.events.write_text("populated 0\n")
+        self.enterContext(patch.object(self.tool, "CGROUPS", fake_groups))
+        self.enterContext(patch.object(self.tool, "PROFILE", self.marker))
+        self.enterContext(patch.object(self.tool, "checked_directory", side_effect=self.fixture_directory))
+        self.choice = self.enterContext(patch.object(self.tool, "remove_confirm"))
+        # Emulate the installed mounts and ownership in an unprivileged temporary tree.
+        # The real kernel provides exclusive file leases, rename and fsync.
+        fd = os.open(self.marker.parent, self.tool.DIR_FLAGS)
+        self.addCleanup(os.close, fd)
+        self.root_mount = self.tool.mount_id(fd)
+        self.enterContext(patch.object(self.tool, "removal_mounts", return_value=self.root_mount))
+        real_stat = os.fstat
+        real_object = self.tool.trusted_object
+
+        def owned(fd):
+            attributes = list(real_stat(fd))
+            attributes[4:6] = [0, 0]
+            return os.stat_result(attributes)
+
+        def validate(path, mount, mode):
+            self.assertTrue(path.is_relative_to(self.base / "system"))
+            if path == self.marker:
+                mount = (mount[0], self.marker.parent.stat().st_dev)
+            return real_object(path, mount, mode)
+
+        self.enterContext(patch.object(os, "fstat", side_effect=owned))
+        self.enterContext(patch.object(self.tool, "trusted_object", side_effect=validate))
+
+    def test_remove_signed_profile_only(self):
+        self.removal_fixture()
+        self.make_model("full")
+        self.install("full")
+        self.runtime.mkdir()
+        (self.runtime / "binary").write_text("runtime")
+        custom = self.models / "custom"
+        custom.mkdir()
+        (custom / "named.gguf").write_text("owned by the user")
+        self.tool.remove(self.disc, "light")
+        self.choice.assert_called_once_with("REMOVE", "light")
+        self.assertEqual(self.marker.read_text(), "none\n")
+        self.assertFalse((self.models / "light").exists())
+        self.assertFalse((self.models / "light.gguf").exists())
+        self.assertEqual((self.models / "full.gguf").read_bytes(), b"alternate")
+        self.assertEqual((self.models / "full/weights.safetensors").read_bytes(), b"weights")
+        self.assertEqual((custom / "named.gguf").read_text(), "owned by the user")
+        self.assertEqual((self.runtime / "binary").read_text(), "runtime")
+        self.assertEqual(self.tool.transaction_names(), [])
+        self.install("light")
+        self.assertEqual(self.marker.read_text(), "none\n")
+
+    def test_remove_decouples_install_choice(self):
+        self.removal_fixture("full")
+        before = self.marker.stat()
+        self.tool.remove(self.disc, "light")
+        self.assertEqual(self.marker.read_text(), "full\n")
+        self.assertEqual(self.marker.stat().st_ino, before.st_ino)
+        with self.assertRaises(self.tool.Stop):
+            self.tool.remove(self.disc, "runtime")
+
+    def test_remove_full_without_changing_light(self):
+        self.removal_fixture("full")
+        self.make_model("full")
+        self.install("full")
+        self.tool.remove(self.disc, "full")
+        self.choice.assert_called_once_with("REMOVE", "full")
+        self.assertFalse((self.models / "full.gguf").exists())
+        self.assertFalse((self.models / "full").exists())
+        self.assertEqual(self.marker.read_text(), "none\n")
+        self.assertEqual((self.models / "light.gguf").read_bytes(), b"alternate")
+        self.assertTrue((self.models / "light/weights.safetensors").is_file())
+
+    def test_remove_refuses_in_use_profile_and_unknown_files(self):
+        self.removal_fixture()
+        weights = self.models / "light/weights.safetensors"
+        self.events.write_text("populated 1\n")
+        with self.assertRaisesRegex(self.tool.Stop, "Stop all local"):
+            self.tool.remove(self.disc, "light")
+        self.events.write_text("populated 0\n")
+        extra = self.models / "light/custom"
+        extra.write_text("user")
+        with self.assertRaisesRegex(self.tool.Stop, "extra item"):
+            self.tool.remove(self.disc, "light")
+        self.assertEqual(extra.read_text(), "user")
+        extra.unlink()
+        self.choice.assert_not_called()
+        with weights.open("rb"), self.assertRaisesRegex(self.tool.Stop, "in use"):
+            self.tool.remove(self.disc, "light")
+        with weights.open("rb") as reader:
+            mapped = mmap.mmap(reader.fileno(), 0, access=mmap.ACCESS_READ)
+        with mapped, self.assertRaisesRegex(self.tool.Stop, "in use"):
+            self.tool.remove(self.disc, "light")
+        self.assertEqual(self.marker.read_text(), "light\n")
+        self.assertEqual(weights.read_bytes(), b"weights")
+        self.assertEqual(self.tool.transaction_names(), [])
+
+    def test_refuse_wrong_signature_or_owner_and_cannot_change_another_profile(self):
+        self.removal_fixture()
+        signature = self.media / "models/light.sha256.sig"
+        original = signature.read_bytes()
+        signature.write_bytes(original + original)
+        with self.assertRaisesRegex(self.tool.Stop, "Signature verification failed"):
+            self.tool.remove(self.disc, "light")
+        signature.write_bytes(original)
+        wrong = self.models / "light.gguf"
+        inode = wrong.stat().st_ino
+        owned = os.fstat
+
+        def nonroot(fd):
+            entry = owned(fd)
+            if entry.st_ino != inode:
+                return entry
+            updated = list(entry)
+            updated[4] = 123
+            return os.stat_result(updated)
+
+        with patch.object(os, "fstat", side_effect=nonroot), self.assertRaisesRegex(self.tool.Stop, "ownership"):
+            self.tool.remove(self.disc, "light")
+        self.choice.assert_not_called()
+        self.assertEqual(wrong.read_bytes(), b"alternate")
+        self.assertEqual(self.marker.read_text(), "light\n")
+
+    def test_remove_refuses_changes_links_and_untrusted_modes(self):
+        self.removal_fixture()
+        weights = self.models / "light/weights.safetensors"
+        weights.chmod(0o666)
+        with self.assertRaises(self.tool.Stop):
+            self.tool.remove(self.disc, "light")
+        weights.chmod(0o644)
+        other = self.base / "outside"
+        os.link(weights, other)
+        with self.assertRaises(self.tool.Stop):
+            self.tool.remove(self.disc, "light")
+        weights.unlink()
+        weights.symlink_to(other)
+        with self.assertRaises(self.tool.Stop):
+            self.tool.remove(self.disc, "light")
+        self.assertEqual(other.read_bytes(), b"weights")
+        weights.unlink()
+        weights.write_bytes(b"altered")
+        with self.assertRaisesRegex(self.tool.Stop, "contents changed"):
+            self.tool.remove(self.disc, "light")
+        self.choice.assert_not_called()
+        self.assertEqual(self.marker.read_text(), "light\n")
+
+    def test_remove_confirmation_and_recheck(self):
+        self.removal_fixture()
+        self.choice.side_effect = self.tool.Stop("cancel")
+        with self.assertRaises(self.tool.Stop):
+            self.tool.remove(self.disc, "light")
+        self.choice.side_effect = lambda *_: (self.models / "light.gguf").write_bytes(b"mutated")
+        with self.assertRaises(self.tool.Stop):
+            self.tool.remove(self.disc, "light")
+        self.assertEqual(self.marker.read_text(), "light\n")
+        self.assertEqual(self.tool.transaction_names(), [])
+
+    def test_failed_second_move_restores_profile_and_both_locations(self):
+        self.removal_fixture()
+        original = self.tool.publish
+
+        def interpose(path, target):
+            if path == self.models / "light.gguf":
+                raise OSError("failed second move")
+            original(path, target)
+
+        with patch.object(self.tool, "publish", side_effect=interpose), self.assertRaises(OSError):
+            self.tool.remove(self.disc, "light")
+        self.assertEqual(self.tool.transaction_names(), [])
+        self.assertEqual(self.marker.read_text(), "light\n")
+        self.assertEqual((self.models / "light.gguf").read_bytes(), b"alternate")
+        self.assertEqual((self.models / "light/weights.safetensors").read_bytes(), b"weights")
+
+    def test_interrupted_private_cleanup_requires_explicit_finish(self):
+        self.removal_fixture()
+        original = Path.unlink
+
+        def interpose(path, *args, **kwargs):
+            if path.name == "weights.safetensors" and ".committed" in str(path):
+                raise OSError("simulated interruption")
+            return original(path, *args, **kwargs)
+
+        with patch.object(Path, "unlink", new=interpose), self.assertRaises(OSError):
+            self.tool.remove(self.disc, "light")
+        transaction, = self.tool.transaction_names()
+        self.assertTrue(transaction.endswith(".committed"))
+        self.assertFalse((self.models / "light").exists())
+        self.assertFalse((self.models / "light.gguf").exists())
+        self.assertEqual(self.marker.read_text(), "none\n")
+        self.tool.remove(self.disc, "light")
+        self.choice.assert_called_with("FINISH", "light")
+        self.assertEqual(self.tool.transaction_names(), [])
+
+    def test_interrupted_prepare_requires_explicit_restore(self):
+        self.removal_fixture()
+        _, entries = self.tool.description(self.disc, "light")
+        _, _, stage = self.tool.removal_state(entries, "light", "light", None)
+        stage.mkdir(mode=0o700)
+        self.marker.write_text("none\n")
+        self.tool.publish(self.models / "light", stage / "light")
+        self.tool.remove(self.disc, "light")
+        self.choice.assert_called_once_with("RESTORE", "light")
+        self.assertEqual(self.marker.read_text(), "light\n")
+        self.assertTrue((self.models / "light").is_dir())
+        self.assertTrue((self.models / "light.gguf").is_file())
+        self.assertEqual(self.tool.transaction_names(), [])
+
+    def test_remove_mounts_require_original_model_subvolume(self):
+        records = ("15 1 0:42 /@ / rw - btrfs /dev/vda3 rw\n"
+                   f"19 15 0:43 /@models {self.models} rw - btrfs /dev/vda3 rw\n")
+        with patch.object(self.tool, "mount_id", return_value="19"), \
+                patch.object(Path, "read_text", return_value=records) as read:
+            self.assertEqual(self.tool.removal_mounts(10), "15")
+            for bad in (records.replace("/@models", "/@docker"), records.replace("rw", "ro"),
+                        records.replace("vda3", "vdb3", 1), records.replace("/@ ", "/@recovery "),
+                        records + f"20 19 0:10 / {self.models}/light rw - tmpfs tmpfs rw\n"):
+                read.return_value = bad
+                with self.assertRaises(self.tool.Stop):
+                    self.tool.removal_mounts(10)
 
     def test_bad_signature_and_different_payload_rejected(self):
         text, signature = self.make_model("light")
@@ -232,6 +464,11 @@ class AddonTests(unittest.TestCase):
                 self.tool.confirm("light")
             with patch("builtins.input", return_value="ADD light"):
                 self.tool.confirm("light")
+            for verb in ("REMOVE", "RESTORE", "FINISH"):
+                with patch("builtins.input", return_value=verb + " full"), self.assertRaises(self.tool.Stop):
+                    self.tool.remove_confirm(verb, "light")
+                with patch("builtins.input", return_value=verb + " light"):
+                    self.tool.remove_confirm(verb, "light")
 
     @unittest.skipUnless(shutil.which("mksquashfs") and shutil.which("unsquashfs"), "Linux squashfs-tools")
     def test_runtime_internal_links_and_no_overwrite(self):

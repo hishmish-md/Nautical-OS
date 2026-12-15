@@ -15,46 +15,60 @@ description = "Nautical horizon GRUB theme and terminal artwork"
 depends = ["nautical-identity", "grub"]
 
 [desktop]
+programs = ["Hyprland", "sddm", "nautical-settings", "nautical-theme", "nautical-wallpaper"]
 name = "nautical-desktop"
 description = "Hyprland sessions, Openbox fallback, control center and themes"
 depends = ["nautical-art", "hyprland", "waybar", "sddm", "python-gobject", "gtk4", "python", "openbox", "librsvg", "tint2", "kitty", "fuzzel", "feh", "swaync", "hyprpaper", "network-manager-applet", "hyprlock", "hypridle", "hyprpolkitagent", "xdg-desktop-portal-hyprland", "thunar", "xorg-server", "ttf-jetbrains-mono-nerd", "inter-font"]
 
 [assistant]
+compile = true
+programs = ["nautical"]
 name = "nautical-assistant"
 description = "Local system diagnostics, typed administration and private knowledge"
 depends = ["glibc", "gcc-libs", "systemd", "man-db", "procps-ng", "pciutils", "pacman"]
 
 [runtime]
+compile = true
+programs = ["nautical-model", "nautical-media"]
 name = "nautical-model"
 description = "Loopback inference and local model manager"
 depends = ["glibc", "gcc-libs", "systemd", "llama-cpp", "python", "gnupg", "squashfs-tools"]
 
 [app]
+compile = true
+programs = ["nautical-ui", "nautical-voice"]
 name = "nautical-ui"
 description = "Nautical assistant, settings, floating chat, sidebar and voice"
 depends = ["nautical-assistant", "nautical-model", "gtk4", "adwaita-icon-theme", "libgcc", "pipewire", "espeak-ng", "whisper-cpp"]
 
 [voice]
+requires = ["app"]
 name = "nautical-voice-en"
 description = "Offline English Whisper recognition data"
 depends = ["whisper-cpp"]
 
 [workbench]
+compile = true
+programs = ["nautical-workbench"]
 name = "nautical-workbench"
 description = "Development tools, local project templates and optional AUR recipe review"
-depends = ["glibc", "gcc-libs", "curl"]
+depends = ["glibc", "gcc-libs", "curl", "docker", "rootlesskit", "slirp4netns", "fuse-overlayfs", "shadow"]
 
 [host]
+compile = true
+programs = ["nautical-host"]
 name = "nautical-host"
 description = "Local service and container status for development and hosting"
 depends = ["glibc", "gcc-libs", "systemd", "gtk4", "adwaita-icon-theme"]
 
 [recovery]
+programs = ["nautical-recovery", "nautical-recovery-check"]
 name = "nautical-recovery"
 description = "Snapshot checks, local file backup and restore"
 depends = ["python", "python-gobject", "gtk4", "rsync", "snapper", "btrfs-progs", "polkit"]
 
 [handbook]
+programs = ["nautical-handbook"]
 name = "nautical-handbook"
 description = "Offline searchable documentation and shortcut guide"
 depends = ["xdg-utils"]

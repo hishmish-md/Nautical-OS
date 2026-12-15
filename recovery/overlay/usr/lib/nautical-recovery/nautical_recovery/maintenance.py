@@ -17,6 +17,7 @@ import os
 import platform
 import re
 import shutil
+import stat
 
 from .models import CommandRunner, MountEntry, default_command_runner
 from .snapper import list_snapshots
@@ -190,19 +191,36 @@ def _sha256_regular_file(path: Path) -> tuple[Optional[str], Optional[str]]:
     except OSError as exc:
         return None, str(exc)
 
-    if os.path.islink(path) or not path.is_file():
+    if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
         return None, "not a regular file"
     if st.st_size <= 0 or st.st_size > _MAX_IMAGE_BYTES:
         return None, "unexpected file size"
 
     digest = hashlib.sha256()
     try:
-        with path.open("rb") as fh:
-            while True:
-                chunk = fh.read(1024 * 1024)
-                if not chunk:
-                    break
-                digest.update(chunk)
+        if os.name == "posix" and hasattr(os, "O_NOFOLLOW"):
+            fd = os.open(
+                path,
+                os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC | getattr(os, "O_NONBLOCK", 0),
+            )
+            try:
+                fst = os.fstat(fd)
+                if not stat.S_ISREG(fst.st_mode) or fst.st_size > _MAX_IMAGE_BYTES:
+                    return None, "not a regular file"
+                while True:
+                    chunk = os.read(fd, 1024 * 1024)
+                    if not chunk:
+                        break
+                    digest.update(chunk)
+            finally:
+                os.close(fd)
+        else:
+            with path.open("rb") as fh:
+                while True:
+                    chunk = fh.read(1024 * 1024)
+                    if not chunk:
+                        break
+                    digest.update(chunk)
     except PermissionError:
         return None, "permission denied"
     except OSError as exc:
@@ -233,7 +251,9 @@ def parse_pacman_log(
     max_tail_bytes: int = 2 * MIB,
 ) -> PacmanHistorySummary:
     """Read-only parse of /var/log/pacman.log for latest intentional update history."""
-    if not log_path.exists():
+    try:
+        st = os.lstat(log_path)
+    except FileNotFoundError:
         return PacmanHistorySummary(
             log_readable=False,
             last_full_upgrade_time=None,
@@ -247,9 +267,52 @@ def parse_pacman_log(
             status="info",
             reason=f"{log_path} not found. No pacman update history is recorded yet.",
         )
+    except PermissionError:
+        return PacmanHistorySummary(
+            log_readable=False,
+            last_full_upgrade_time=None,
+            last_full_upgrade_command=None,
+            last_transaction_time=None,
+            last_transaction_command=None,
+            upgraded_count=0,
+            installed_count=0,
+            removed_count=0,
+            recent_commands=(),
+            status="warn",
+            reason=f"Permission denied reading {log_path}.",
+        )
+    except OSError as exc:
+        return PacmanHistorySummary(
+            log_readable=False,
+            last_full_upgrade_time=None,
+            last_full_upgrade_command=None,
+            last_transaction_time=None,
+            last_transaction_command=None,
+            upgraded_count=0,
+            installed_count=0,
+            removed_count=0,
+            recent_commands=(),
+            status="warn",
+            reason=f"Could not inspect {log_path}: {exc}",
+        )
+
+    if not stat.S_ISREG(st.st_mode):
+        return PacmanHistorySummary(
+            log_readable=False,
+            last_full_upgrade_time=None,
+            last_full_upgrade_command=None,
+            last_transaction_time=None,
+            last_transaction_command=None,
+            upgraded_count=0,
+            installed_count=0,
+            removed_count=0,
+            recent_commands=(),
+            status="warn",
+            reason=f"{log_path} is not a regular file; skipped for safety.",
+        )
 
     try:
-        size = log_path.stat().st_size
+        size = st.st_size
         with log_path.open("rb") as fh:
             if size > max_tail_bytes:
                 fh.seek(size - max_tail_bytes)
@@ -627,7 +690,8 @@ def inspect_snapper_availability(
 
     conf_state = "missing"
     try:
-        if snapper_root_conf.exists():
+        cst = os.lstat(snapper_root_conf)
+        if stat.S_ISREG(cst.st_mode):
             snapper_root_conf.read_text(encoding="utf-8", errors="replace")
             conf_state = "readable"
     except PermissionError:

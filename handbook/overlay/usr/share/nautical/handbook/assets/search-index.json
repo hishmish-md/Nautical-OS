@@ -4,40 +4,32 @@
     "anchor": "",
     "pageTitle": "Nautical OS User Handbook",
     "title": "Nautical OS User Handbook",
-    "keywords": "",
-    "text": "Nautical OS · Arch Linux · Offline Edition Nautical OS User Handbook A concise, offline-first reference for installing, running, developing on, and maintaining Nautical OS—built for new Linux users, software developers, and local self-hosters."
+    "keywords": "/ t p",
+    "text": "Nautical OS · Arch Linux · Offline Edition Nautical OS User Handbook Concise offline documentation for Nautical OS. Press / to search across all chapters, t to switch Light/Twilight, or p to print."
   },
   {
     "url": "index.html",
-    "anchor": "first-day-checklist",
+    "anchor": "first-hour",
     "pageTitle": "Nautical OS User Handbook",
-    "title": "First-Day Checklist",
-    "keywords": "nautical-ui --welcome SUPER A SUPER Space SUPER Return SUPER Q SUPER T SUPER / nautical diagnose --quick nautical-recovery status nm-connection-editor sudo pacman -Syu nautical prompt init nautical-model status nautical-recovery backup",
-    "text": "Just signed in for the first time? Walk through these six quick, safe steps—no terminal experience required to start: Run the setup guide: Open nautical-ui --welcome (or press SUPER + A ) to review your theme, privacy preferences, and optional model status. You can skip local AI setup completely and still use the full desktop. Learn five essential shortcuts: SUPER + Space opens apps (Fuzzel), SUPER + Return opens Terminal (Kitty), SUPER + Q closes a window, SUPER + T toggles Light/Twilight, and SUPER + / shows all shortcuts (or print the One-Page Hotkey Sheet ). Check system & recovery health: Open a terminal and run read-only checks: nautical diagnose --quick nautical-recovery status Connect to your network & run your first full upgrade: Click the Waybar network icon (or run nm-connection-editor ), then update all packages together with sudo pacman -Syu (see Why Full Upgrades Matter ). Configure your assistant prompt or stay in No-AI mode: Run nautical prompt init if you want to personalize assistant preferences, or keep local model serving stopped ( nautical-model status ). No model starts automatically at login. Plan an external backup: Btrfs snapshots protect against bad updates on the same drive, not drive failure. Connect an external USB drive and preview a safe non-destructive backup with nautical-recovery backup (see Chapter 5 )."
+    "title": "Your First Hour: Hands-On Walkthrough",
+    "keywords": "SUPER Space SUPER D SUPER Return Ctrl Alt T SUPER , nautical-settings SUPER T SUPER / nautical-ui --welcome nautical-host --text # Or launch Nautical Host from the app menu nautical diagnose --quick nautical-recovery status nautical-recovery maintenance nautical-model status stopped (no-ai) nautical-model list nautical-model start light --dry-run nautical-model start light # Or: nautical-model start full nautical-model stop # Also auto-unloads after 30 min idle .gguf llama-server nautical-model import /path/to/model.gguf --name my-model --set-default nautical-model start custom --cpu nautical-model stop nautical docs index tar nautical docs search --tool tar -- extract nautical memory add --global -- \"Prefer concise answers.\" nautical prompt init",
+    "text": "Follow these steps after signing in to learn the desktop, inspect system state read-only, and choose your preferred AI workflow. 1. Launcher, Terminal & Settings Press SUPER + Space (or SUPER + D ) to launch apps with Fuzzel. Press SUPER + Return or Ctrl + Alt + T to open Terminal (Kitty). Press SUPER + , for Nautical Control Center ( nautical-settings ), SUPER + T to toggle Light/Twilight, and SUPER + / for shortcuts. Open nautical-ui --welcome if you want to revisit the guided setup screen. 2. Read-Only Diagnostics & Host Overview Inspect CPU, memory, failed units, Btrfs/Snapper readiness, and maintenance state without modifying anything: nautical-host --text # Or launch Nautical Host from the app menu nautical diagnose --quick nautical-recovery status nautical-recovery maintenance 3. Pick Your Model Path (No Model, Light/Full, or Custom GGUF) No model server starts automatically at login. Pick whichever path fits your hardware: No Model (default): Stay in No-AI mode ( nautical-model status reports stopped (no-ai) ). Diagnostics, local manual search, memory notes, and measured system queries work with zero RAM/VRAM overhead. Bundled Light or Full: Check installed profiles, preview the launch command, then start or stop explicitly: nautical-model list nautical-model start light --dry-run nautical-model start light # Or: nautical-model start full nautical-model stop # Also auto-unloads after 30 min idle Custom Local GGUF (CPU): Import any trusted local .gguf file without copying weights and run it on CPU with llama-server : nautical-model import /path/to/model.gguf --name my-model --set-default nautical-model start custom --cpu nautical-model stop 4. Offline Docs, Memory & Prompt Setup Index installed man pages (the indexed tool is never executed), save a short preference, and initialize your prompt files: nautical docs index tar nautical docs search --tool tar -- extract nautical memory add --global -- \"Prefer concise answers.\" nautical prompt init"
   },
   {
     "url": "index.html",
-    "anchor": "how-to-use",
+    "anchor": "offline-optin-defaults",
     "pageTitle": "Nautical OS User Handbook",
-    "title": "How to Use This Handbook",
-    "keywords": "/usr/share/nautical/handbook/ nautical-handbook nautical-handbook --hotkeys / ↑ ↓ Enter t p",
-    "text": "Everything in this handbook lives locally under /usr/share/nautical/handbook/ and requires no internet connection. Open it any time from your application launcher or terminal with nautical-handbook (or nautical-handbook --hotkeys ). Instant local search: Press / anywhere to search across all chapters. Use ↑ / ↓ and Enter to jump directly to a section. Theme matching: Press t or click Light / Twilight to match your Nautical desktop theme. Clean printing: Press p or click Print to format any chapter for paper, or open the Printable One-Page Hotkey Sheet ."
-  },
-  {
-    "url": "index.html",
-    "anchor": "start-by-role",
-    "pageTitle": "Nautical OS User Handbook",
-    "title": "Start by Role",
-    "keywords": "F1 nautical-workbench",
-    "text": "Novice New to Linux or Hyprland Start with the First-Day Checklist , review Safe UEFI Installation , print the Hotkey Sheet , and read Desktop & Waybar . You can always pick the classic Openbox X11 session at SDDM ( F1 ). Developer Projects, Templates & Containers Jump to Local Development & Self-Hosting for minimal Python, Rust, and container starter tutorials using nautical-workbench , plus Packages, AUR & Docker . Server / Self-Hoster Maintenance & Reliability Review Loopback-First Self-Hosting , Safe Upgrades , Snapshots, Backups & Offline Root Audit , and GRUB LTS & Diagnostics ."
+    "title": "Offline & Opt-In Defaults",
+    "keywords": "nautical-model start <light|full|custom> nautical-ui --models nautical-settings --page privacy nautical-ui --settings sudo systemctl start docker enable --now nautical-workbench aur opt-in systemctl --user enable --now nautical-diagnostics.timer",
+    "text": "Features that store personal history, open sockets, or access the network stay off until you explicitly enable them: Feature Default State How to Opt In Local model inference Stopped (No-AI) nautical-model start <light|full|custom> or nautical-ui --models Clipboard history Disabled nautical-settings --page privacy (session-only or persistent) Assistant chat history & wake voice Disabled nautical-ui --settings → Privacy Docker daemon Stopped & disabled sudo systemctl start docker (or enable --now ) AUR PKGBUILD review Disabled nautical-workbench aur opt-in (non-root local TTY) Daily quick diagnostics timer Disabled systemctl --user enable --now nautical-diagnostics.timer"
   },
   {
     "url": "index.html",
     "anchor": "chapters",
     "pageTitle": "Nautical OS User Handbook",
     "title": "Chapter Map",
-    "keywords": "nautical-workbench pacman -Syu makepkg nautical-recovery rsync nautical-recovery-check nautical nautical-ui nautical-model nautical-media",
-    "text": "1. Safe UEFI Installation Dedicated empty 64-bit UEFI drive rules, disk minimums, dual-boot firmware menu, and optional LUKS2. 2. Desktop, Terminal & Waybar Hyprland vs. Openbox X11, Light/Twilight themes, Waybar, Kitty, Control Center, and CLI tools. 3. Local Dev & Self-Hosting Minimal Python, Rust, and container tutorials with nautical-workbench , editors, and loopback hosting. 4. Packages, AUR & Docker pacman -Syu , avoiding partial updates, opt-in AUR review & makepkg , and Docker privilege safety. 5. Snapshots, Backups & Audit nautical-recovery GUI/CLI, Btrfs Snapper vs. rsync backups, and offline nautical-recovery-check . 6. Offline Assistant & Privacy nautical , nautical-ui , nautical-model , nautical-media ISO add-ons, memory & voice privacy. 7. Troubleshooting & Hardware Diagnostics, GRUB LTS text recovery, UEFI boot workarounds, VM Openbox X11, and NVIDIA headroom."
+    "keywords": "nautical-settings nautical-host nautical-workbench pacman -Syu makepkg nautical-recovery nautical-recovery-check nautical-rescue nautical nautical-ui nautical-model nautical-media nautical diagnose",
+    "text": "1. Safe UEFI Installation Dedicated empty internal SSD rules (35/80 GiB), no sharing an existing OS disk, SDDM/UEFI boot, and LUKS2. 2. Desktop, Control Center & Openbox Hyprland Lua, nautical-settings , opt-in clipboard privacy, Waybar, and Openbox X11 fallback. 3. Host, Services & Local Dev Read-only nautical-host overview, nautical-workbench Python/Rust/Compose starters, and loopback hosting. 4. Packages, AUR & Docker pacman -Syu , avoiding partial updates, opt-in AUR review + non-root makepkg , and Docker safety. 5. Snapshots, Maintenance & Recovery nautical-recovery maintenance & backups, nautical-recovery-check audit, and live nautical-rescue . 6. Offline Assistant & Privacy nautical , nautical-ui , nautical-model , nautical-media ISO add-ons, VRAM headroom, and privacy. 7. Troubleshooting, NVIDIA, LTS & VMs nautical diagnose , flat GRUB LTS text entry, UEFI boot order, SDDM F1/F2, and VM X11 fallback."
   },
   {
     "url": "install.html",
@@ -77,7 +69,7 @@
     "pageTitle": "Safe UEFI Installation & Encryption",
     "title": "Firmware & Dedicated-Drive Dual-Boot Support",
     "keywords": "--no-nvram EFI/BOOT/BOOTX64.EFI BootNext F8 F11 F12 Esc",
-    "text": "Nautical supports dual-booting safely by keeping operating systems on separate physical drives : Existing UEFI boot order preserved: GRUB installs with --no-nvram and places the removable/fallback UEFI loader at EFI/BOOT/BOOTX64.EFI . OS probing and BootNext manipulation are disabled. How to switch operating systems: After installation finishes, remove the USB media and open your computer's firmware boot menu (often F8 , F11 , F12 , or Esc during power-on) to select the dedicated Nautical drive. Your existing Windows, macOS, or Linux drive remains the default unless you change boot order yourself in UEFI setup. GRUB boot entries: On the Nautical drive, GRUB offers current Linux first, Linux LTS second, and a Linux LTS text recovery entry third (basic graphics and regular console login)."
+    "text": "Nautical supports dual-booting safely by keeping operating systems on separate physical drives : Existing UEFI boot order preserved: GRUB installs with --no-nvram and places the removable/fallback UEFI loader at EFI/BOOT/BOOTX64.EFI . OS probing and BootNext manipulation are disabled. How to switch operating systems: After installation finishes, remove the USB media and open your computer's firmware boot menu (often F8 , F11 , F12 , or Esc during power-on) to select the dedicated Nautical drive. Your existing Windows, macOS, or Linux drive remains the default unless you change boot order yourself in UEFI setup. GRUB boot entries: Nautical uses a flat GRUB menu (no submenu) offering current Linux first, Linux LTS second, and Nautical Linux LTS - Text recovery third (basic graphics and regular console login)."
   },
   {
     "url": "install.html",
@@ -90,106 +82,114 @@
   {
     "url": "desktop.html",
     "anchor": "",
-    "pageTitle": "Desktop, Terminal & Waybar",
-    "title": "Desktop, Terminal & Waybar",
-    "keywords": "",
-    "text": "Chapter 2 · Daily Workflow Desktop, Terminal & Waybar Navigate the Hyprland Wayland desktop, switch Light and Twilight themes, use Waybar and Kitty effectively, and open Control Center or Nautical UI settings."
+    "pageTitle": "Desktop, Control Center & Openbox",
+    "title": "Desktop, Control Center & Openbox Fallback",
+    "keywords": "nautical-settings",
+    "text": "Chapter 2 · Desktop Environment Desktop, Control Center & Openbox Fallback Use Hyprland (default Wayland), configure opt-in preferences in Nautical Control Center ( nautical-settings ), and switch cleanly to Openbox X11 when needed."
   },
   {
     "url": "desktop.html",
     "anchor": "sessions",
-    "pageTitle": "Desktop, Terminal & Waybar",
-    "title": "Hyprland (Default) vs. Openbox X11 Session",
-    "keywords": "F1 F2 SUPER 1..9 SUPER Space SUPER L nautical-openbox-session",
-    "text": "At the SDDM login screen, press F1 to switch sessions or F2 to switch users: Hyprland (Wayland, default): Tiling compositor with frosted glass surfaces, workspaces SUPER + 1..9 , Fuzzel launcher ( SUPER + Space ), Waybar, SwayNC notifications, and Hyprlock ( SUPER + L ). Nautical Openbox (X11 fallback): Classic floating window manager started via nautical-openbox-session . Built for low-GPU virtual machines, older displays, or Wayland/GPU troubleshooting. Figure 2: Nautical Hyprland layout. See the Printable One-Page Hotkeys for all 29 canonical shortcuts."
+    "pageTitle": "Desktop, Control Center & Openbox",
+    "title": "SDDM Login, Hyprland & Openbox X11",
+    "keywords": "F1 F2 /etc/locale.conf /etc/nautical/keyboard.lua hyprland.lua SUPER 1..9 SUPER Space SUPER L F1 xcompmgr -n feh dunst hyprpolkitagent tint2 SUPER , SUPER L i3lock SUPER V SUPER Return Ctrl Alt T SUPER Space SUPER E SUPER / SUPER Esc",
+    "text": "At the SDDM login screen, press F1 to switch sessions or F2 to switch users. Your system locale ( /etc/locale.conf ) and installer keyboard layout ( /etc/nautical/keyboard.lua ) are inherited by both sessions: Hyprland (Wayland, default): Native Lua configuration ( hyprland.lua ) with workspaces SUPER + 1..9 , Fuzzel launcher ( SUPER + Space ), Waybar, SwayNC notifications, and Hyprlock ( SUPER + L ). Nautical Fallback (Openbox X11): Selectable via F1 at SDDM. Built for low-GPU virtual machines or Wayland/GPU troubleshooting. Includes xcompmgr -n compositing, feh wallpaper, dunst notifications, hyprpolkitagent , and a tint2 top bar (Apps, Settings, Thunar, Terminal, Network, Shortcuts, workspaces 1–4, tray, battery, clock, Session button). Openbox mirrors core Hyprland hotkeys: SUPER + , (Settings), SUPER + L (Lock via i3lock ), SUPER + V (Clipboard), SUPER + Return / Ctrl + Alt + T (Terminal), SUPER + Space (Rofi), SUPER + E (Thunar), SUPER + / (Shortcuts), and SUPER + Esc (Power Menu). Figure 2: Nautical Hyprland layout. See the Printable One-Page Hotkeys for all 29 canonical shortcuts."
+  },
+  {
+    "url": "desktop.html",
+    "anchor": "control-center",
+    "pageTitle": "Desktop, Control Center & Openbox",
+    "title": "Nautical Control Center ( nautical-settings )",
+    "keywords": "SUPER , nautical-settings ~/.config/nautical/desktop-settings.toml nautical-settings --page privacy $XDG_RUNTIME_DIR/nautical/cliphist/db 0700 $XDG_STATE_HOME/nautical/cliphist/db 0700 ~/.cache/cliphist/db nautical-clipboard-service nwg-displays wdisplays arandr pavucontrol nm-connection-editor blueman-manager system-config-printer nautical-ui --settings SUPER Shift , nautical-recovery nautical-handbook",
+    "text": "Press SUPER + , (or run nautical-settings ) to open the offline GTK4 Control Center (zero root privileges required): Appearance & Motion: Switch Light/Twilight and toggle Animations , Transparency & Frosted Glass , and Reduced Motion . Saved in ~/.config/nautical/desktop-settings.toml and applied live without overwriting unrelated user settings. Clipboard & Privacy ( nautical-settings --page privacy ): Clipboard history recording is disabled by default so passwords and sensitive text are never captured automatically. When opted in, choose Session-only (default: $XDG_RUNTIME_DIR/nautical/cliphist/db , mode 0700 , cleared on logout/reboot) or Persistent ( $XDG_STATE_HOME/nautical/cliphist/db , mode 0700 ), optionally toggle image recording, or clear history in one click. Existing ~/.cache/cliphist/db files are never modified; recording is managed by nautical-clipboard-service via exact tracked PIDs. Displays, Audio & Connectivity: Launches available installed utilities—Displays ( nwg-displays / wdisplays / arandr ), Audio ( pavucontrol ), Network ( nm-connection-editor ), Bluetooth ( blueman-manager ), and Printers ( system-config-printer ). Nautical Services & Support: Quick launchers for Assistant Settings ( nautical-ui --settings , SUPER + Shift + , ), System Recovery ( nautical-recovery ), Nautical Handbook ( nautical-handbook ), Diagnostics, and the built-in Hotkeys Cheatsheet."
   },
   {
     "url": "desktop.html",
     "anchor": "themes",
-    "pageTitle": "Desktop, Terminal & Waybar",
+    "pageTitle": "Desktop, Control Center & Openbox",
     "title": "Light & Twilight Themes",
-    "keywords": "SUPER T nautical-theme light nautical-theme twilight nautical-theme toggle nautical-theme status ~/.config/hypr/ ~/.config/waybar/ ~/.config/kitty/ ~/.config/fuzzel/ nautical-theme ~/.config/nautical/generated/ ~/.config/nautical/overrides.toml overrides-<theme>.toml",
-    "text": "Nautical ships with Light (frosted glass, default) and Twilight (deep maritime dark). Switch live with SUPER + T , the Waybar theme button, or the CLI: nautical-theme light nautical-theme twilight nautical-theme toggle nautical-theme status Your personal edits to ~/.config/hypr/ , ~/.config/waybar/ , ~/.config/kitty/ , and ~/.config/fuzzel/ are preserved— nautical-theme updates generated palette files under ~/.config/nautical/generated/ and respects custom token overrides in ~/.config/nautical/overrides.toml or overrides-<theme>.toml ."
+    "keywords": "SUPER T nautical-theme light nautical-theme twilight nautical-theme toggle nautical-theme status ~/.config/hypr/ ~/.config/waybar/ ~/.config/kitty/ ~/.config/fuzzel/ ~/.config/nautical/generated/ ~/.config/nautical/overrides.toml overrides-<theme>.toml",
+    "text": "Switch themes live with SUPER + T , Control Center, the Waybar theme button, or CLI: nautical-theme light nautical-theme twilight nautical-theme toggle nautical-theme status User edits in ~/.config/hypr/ , ~/.config/waybar/ , ~/.config/kitty/ , and ~/.config/fuzzel/ are preserved—generated palettes live under ~/.config/nautical/generated/ , and custom token overrides belong in ~/.config/nautical/overrides.toml or overrides-<theme>.toml ."
   },
   {
     "url": "desktop.html",
     "anchor": "waybar",
-    "pageTitle": "Desktop, Terminal & Waybar",
+    "pageTitle": "Desktop, Control Center & Openbox",
     "title": "Waybar Top Bar",
     "keywords": "✦ nautical-shortcuts SUPER / SUPER 1..9 SUPER Tab nautical-clipboard SUPER V pavucontrol nm-connection-editor SUPER T SUPER N nautical-power-menu SUPER Esc",
-    "text": "Waybar sits at the top of the Hyprland desktop and responds to left, right, and middle clicks: Region Module Actions & Shortcuts Left Navigation Star ( ✦ ) Left-click: Sidebar (or Fuzzel) · Right-click: Nautical UI · Middle-click: nautical-shortcuts ( SUPER + / ) Left Workspaces & Window Click workspace numbers 1–9 or press SUPER + 1..9 ; SUPER + Tab cycles workspaces. Center Clock Click to toggle date/time format; hover for month calendar tooltip. Right Idle, Clipboard, Audio, Network Toggle idle lock; open nautical-clipboard ( SUPER + V ); click/scroll WirePlumber audio (right-click for pavucontrol ); click Network for nm-connection-editor . Right Theme, Quick Panel, Bell, Power Toggle Light/Twilight ( SUPER + T ); launch Nautical float/voice/settings; open SwayNC ( SUPER + N , right-click DND); open nautical-power-menu ( SUPER + Esc )."
+    "text": "Region Module Actions & Shortcuts Left Navigation Star ( ✦ ) Left-click: Sidebar (or Fuzzel) · Right-click: Nautical UI · Middle-click: nautical-shortcuts ( SUPER + / ) Left Workspaces & Window Click workspaces 1–9 or press SUPER + 1..9 ; SUPER + Tab cycles workspaces. Center Clock Click to toggle date/time format; hover for month calendar. Right Idle, Clipboard, Audio, Network Toggle idle lock; open nautical-clipboard ( SUPER + V ); click/scroll WirePlumber audio (right-click for pavucontrol ); click Network for nm-connection-editor . Right Theme, Quick Panel, Bell, Power Toggle Light/Twilight ( SUPER + T ); launch Nautical float/voice/settings; open SwayNC ( SUPER + N , right-click DND); open nautical-power-menu ( SUPER + Esc )."
   },
   {
     "url": "desktop.html",
     "anchor": "terminal",
-    "pageTitle": "Desktop, Terminal & Waybar",
+    "pageTitle": "Desktop, Control Center & Openbox",
     "title": "Terminal & Included CLI Tools",
-    "keywords": "SUPER Return nautical-fallback-terminal xterm rg fd fzf bat eza zoxide jq btop htop fastfetch",
-    "text": "Press SUPER + Return to open Kitty . In X11 or low-GPU VMs, nautical-fallback-terminal automatically falls back to software-rendered Kitty or xterm . Preinstalled command-line utilities for daily work: rg (ripgrep) — fast recursive text search; fd — intuitive file finder fzf — interactive fuzzy finder for files and command history bat — syntax-highlighted file viewer; eza — modern directory listing zoxide — smart directory jumping; jq — JSON inspection btop / htop — interactive CPU, memory, and process monitors; fastfetch — system summary"
-  },
-  {
-    "url": "desktop.html",
-    "anchor": "settings",
-    "pageTitle": "Desktop, Terminal & Waybar",
-    "title": "Control Center, Assistant UI & System Settings",
-    "keywords": "SUPER , nautical-settings SUPER Shift , nautical-ui --settings SUPER A SUPER S SUPER Shift Space SUPER Shift D SUPER Shift V nm-connection-editor pavucontrol blueman-manager qt6ct nautical-shortcuts SUPER / SUPER F1",
-    "text": "Nautical separates desktop hardware controls from assistant preferences so nothing gets cluttered: Nautical Control Center: Press SUPER + , (or run nautical-settings ) for system-level desktop settings. Nautical Assistant Settings: Press SUPER + Shift + , (or run nautical-ui --settings ) for master prompt, personality style, privacy, permissions, and appearance. Assistant Windows: SUPER + A (full window), SUPER + S (compact sidebar), SUPER + Shift + Space (floating panel), SUPER + Shift + D (diagnostics), and SUPER + Shift + V (opt-in voice). Standard Desktop Utilities: nm-connection-editor (Network/Wi-Fi), pavucontrol (Audio/Mic), blueman-manager (Bluetooth), qt6ct (Qt6), and nautical-shortcuts ( SUPER + / or SUPER + F1 ). Ready to start coding or self-hosting? Continue to Chapter 3: Local Development & Self-Hosting ."
+    "keywords": "SUPER Return Ctrl Alt T nautical-fallback-terminal xterm rg fd fzf bat eza zoxide jq btop htop fastfetch",
+    "text": "Press SUPER + Return or Ctrl + Alt + T to open Kitty . In X11 or low-GPU VMs, nautical-fallback-terminal automatically falls back to software-rendered Kitty or xterm . Preinstalled CLI utilities include rg (ripgrep), fd , fzf , bat , eza , zoxide , jq , btop , htop , and fastfetch ."
   },
   {
     "url": "development.html",
     "anchor": "",
-    "pageTitle": "Local Development & Self-Hosting",
-    "title": "Local Development, Workbench & Self-Hosting",
-    "keywords": "nautical-workbench",
-    "text": "Chapter 3 · Developer & Hosting Guide Local Development, Workbench & Self-Hosting Check your local toolchains offline, scaffold minimal Python, Rust, and container projects with nautical-workbench , and self-host services safely on loopback first."
+    "pageTitle": "Host, Services & Local Development",
+    "title": "Nautical Host, Services & Local Development",
+    "keywords": "nautical-host nautical-workbench",
+    "text": "Chapter 3 · Services & Developer Guide Nautical Host, Services & Local Development Inspect host health read-only with nautical-host , scaffold loopback-only Python, Rust, and container projects with nautical-workbench , and self-host safely."
+  },
+  {
+    "url": "development.html",
+    "anchor": "nautical-host",
+    "pageTitle": "Host, Services & Local Development",
+    "title": "Read-Only System Overview with Nautical Host",
+    "keywords": "nautical-host # GTK4 window (F5 / Ctrl+R refresh, F1 handbook) nautical-host --text # One-time plain-text summary active $XDG_CONFIG_HOME/nautical/theme.toml light twilight nftables ufw firewalld iptables /run/user/<uid>/docker.sock /run/docker.sock --text /usr/bin/nautical-workbench status --json /usr/bin rsync /.snapshots",
+    "text": "Open Nautical Host from the application menu for a read-only GTK4 overview of this computer, or run a one-time terminal summary (works without a graphical session and requires no AI model): nautical-host # GTK4 window (F5 / Ctrl+R refresh, F1 handbook) nautical-host --text # One-time plain-text summary Nautical Host runs no daemon, background polling, network requests, authentication prompts, or saved reports. It follows active in $XDG_CONFIG_HOME/nautical/theme.toml ( light or twilight ) and exposes six read-only panels: Overview: Short aggregate CPU sample, available memory, root space available to regular users (excluding reserved blocks), and uptime. Services: System and user failed-unit counts separately, plus a fixed list of hosting, network, development, and recovery units/timers (active state is shown distinctly from startup enablement). Firewall managers: Service activity and startup state for nftables , ufw , firewalld , and iptables when readable. Host does not read firewall rules, inspect ports, or send test traffic—service status alone does not establish effective firewall policy. Containers: Optional one-time Read counts button for accessible active local Docker ( /run/user/<uid>/docker.sock or /run/docker.sock ). Leaving the panel or refreshing discards counts; normal refresh and --text never query containers; no container is started, stopped, or modified. Developer tools: Reads /usr/bin/nautical-workbench status --json (uses /usr/bin only, excluding personal aliases). Recovery: Snapper and rsync availability, snapshot timers, and visible numbered directories in /.snapshots (metadata only, up to 4,096 entries). A visible snapshot does not prove an independent backup exists."
   },
   {
     "url": "development.html",
     "anchor": "workbench-overview",
-    "pageTitle": "Local Development & Self-Hosting",
-    "title": "Checking Your Environment with nautical-workbench",
-    "keywords": "nautical-workbench status catalog create # Inspect installed local compilers, runtimes, and read-only service states nautical-workbench status # Browse curated distro capability profiles (all defensive) nautical-workbench catalog --profile development nautical-workbench catalog --profile hosting nautical-workbench catalog --profile audit nautical-workbench 127.0.0.1",
-    "text": "nautical-workbench is a zero-dependency offline CLI for inspecting your local developer environment, browsing defensive capability profiles, and creating loopback-only starter projects. Neither status , catalog , nor create uses the network or requires root. # Inspect installed local compilers, runtimes, and read-only service states nautical-workbench status # Browse curated distro capability profiles (all defensive) nautical-workbench catalog --profile development nautical-workbench catalog --profile hosting nautical-workbench catalog --profile audit Figure 3: All nautical-workbench starter templates bind to 127.0.0.1 by default and require no elevated privileges."
+    "pageTitle": "Host, Services & Local Development",
+    "title": "Environment Checks with nautical-workbench",
+    "keywords": "nautical-workbench status catalog create nautical-workbench status nautical-workbench catalog --profile development nautical-workbench catalog --profile hosting nautical-workbench catalog --profile audit nautical-workbench 127.0.0.1",
+    "text": "nautical-workbench is a zero-dependency offline CLI. Neither status , catalog , nor create uses the network or requires root: nautical-workbench status nautical-workbench catalog --profile development nautical-workbench catalog --profile hosting nautical-workbench catalog --profile audit Figure 3: All nautical-workbench starter templates bind to 127.0.0.1 by default and require no elevated privileges."
   },
   {
     "url": "development.html",
     "anchor": "tutorial-python",
-    "pageTitle": "Local Development & Self-Hosting",
+    "pageTitle": "Host, Services & Local Development",
     "title": "Minimal Tutorial: Python Project",
-    "keywords": "~/Projects/ uv python # 1. Scaffold a new Python project directory (never overwrites existing directories) nautical-workbench create --template python ~/Projects/hello-py cd ~/Projects/hello-py # 2. Inspect generated files and create an isolated virtual environment ls -la python -m venv .venv . .venv/bin/activate # 3. Run the generated entrypoint or tests (check the template README first) cat README.md",
-    "text": "Create a self-contained Python starter under ~/Projects/ (also works with uv and python preinstalled): # 1. Scaffold a new Python project directory (never overwrites existing directories) nautical-workbench create --template python ~/Projects/hello-py cd ~/Projects/hello-py # 2. Inspect generated files and create an isolated virtual environment ls -la python -m venv .venv . .venv/bin/activate # 3. Run the generated entrypoint or tests (check the template README first) cat README.md"
+    "keywords": "nautical-workbench create --template python ~/Projects/hello-py cd ~/Projects/hello-py python -m venv .venv . .venv/bin/activate cat README.md",
+    "text": "nautical-workbench create --template python ~/Projects/hello-py cd ~/Projects/hello-py python -m venv .venv . .venv/bin/activate cat README.md"
   },
   {
     "url": "development.html",
     "anchor": "tutorial-rust",
-    "pageTitle": "Local Development & Self-Hosting",
+    "pageTitle": "Host, Services & Local Development",
     "title": "Minimal Tutorial: Rust Project",
-    "keywords": "rustc cargo # 1. Create a new Rust project directory nautical-workbench create --template rust ~/Projects/hello-rs cd ~/Projects/hello-rs # 2. Build and test completely offline (no network crates needed for stdlib starters) cargo test --offline cargo run --offline",
-    "text": "Scaffold a zero-telemetry Rust project with rustc and cargo preinstalled: # 1. Create a new Rust project directory nautical-workbench create --template rust ~/Projects/hello-rs cd ~/Projects/hello-rs # 2. Build and test completely offline (no network crates needed for stdlib starters) cargo test --offline cargo run --offline"
+    "keywords": "nautical-workbench create --template rust ~/Projects/hello-rs cd ~/Projects/hello-rs cargo test --offline cargo run --offline",
+    "text": "nautical-workbench create --template rust ~/Projects/hello-rs cd ~/Projects/hello-rs cargo test --offline cargo run --offline"
   },
   {
     "url": "development.html",
     "anchor": "tutorial-compose",
-    "pageTitle": "Local Development & Self-Hosting",
+    "pageTitle": "Host, Services & Local Development",
     "title": "Minimal Tutorial: Container Template ( compose )",
-    "keywords": "Containerfile compose.yaml --template web # 1. Generate the compose starter nautical-workbench create --template compose ~/Projects/hello-compose cd ~/Projects/hello-compose # 2. Review compose.yaml and Containerfile before running cat compose.yaml # 3a. Run with Docker (Docker service is off by default; start only when needed) sudo systemctl start docker sudo docker compose -f compose.yaml up --build # 3b. Or use rootless Podman Compose (after optional: sudo pacman -S podman podman-compose) # podman compose -f compose.yaml up --build",
-    "text": "Scaffold a hardened container starter with a non-root Containerfile and loopback-bound compose.yaml (also available: --template web for static local web apps): # 1. Generate the compose starter nautical-workbench create --template compose ~/Projects/hello-compose cd ~/Projects/hello-compose # 2. Review compose.yaml and Containerfile before running cat compose.yaml # 3a. Run with Docker (Docker service is off by default; start only when needed) sudo systemctl start docker sudo docker compose -f compose.yaml up --build # 3b. Or use rootless Podman Compose (after optional: sudo pacman -S podman podman-compose) # podman compose -f compose.yaml up --build"
+    "keywords": "--template web nautical-workbench create --template compose ~/Projects/hello-compose cd ~/Projects/hello-compose cat compose.yaml # Run with Docker (service is off by default) sudo systemctl start docker sudo docker compose -f compose.yaml up --build # Or rootless Podman Compose (after optional: sudo pacman -S podman podman-compose) # podman compose -f compose.yaml up --build",
+    "text": "Also available: --template web for static local web apps. nautical-workbench create --template compose ~/Projects/hello-compose cd ~/Projects/hello-compose cat compose.yaml # Run with Docker (service is off by default) sudo systemctl start docker sudo docker compose -f compose.yaml up --build # Or rootless Podman Compose (after optional: sudo pacman -S podman podman-compose) # podman compose -f compose.yaml up --build"
   },
   {
     "url": "development.html",
     "anchor": "editors-tools",
-    "pageTitle": "Local Development & Self-Hosting",
+    "pageTitle": "Host, Services & Local Development",
     "title": "Editors & Offline Tool Learning",
-    "keywords": "~/Projects/ nautical-recovery backup micro Ctrl S Ctrl C V Ctrl Q neovim nvim +Tutor nano # Browse local man pages man git-status man nautical-workbench # Index a local tool's manuals for offline search (never executes the tool) nautical docs index tar nautical docs search --tool tar -- extract",
-    "text": "Keep your code under ~/Projects/ so it is easy to back up with nautical-recovery backup . Three terminal editors are preinstalled: micro — Friendly terminal editor with familiar Ctrl + S (save), Ctrl + C / V , and Ctrl + Q (quit) keys. neovim — Modal developer editor; run nvim +Tutor for a built-in interactive lesson. nano — Lightweight editor for quick configuration checks. Learn tools offline using local manuals and the assistant's documentation index: # Browse local man pages man git-status man nautical-workbench # Index a local tool's manuals for offline search (never executes the tool) nautical docs index tar nautical docs search --tool tar -- extract"
+    "keywords": "micro Ctrl S Q neovim nvim +Tutor nano man <tool> nautical docs index <tool>",
+    "text": "Preinstalled terminal editors: micro (familiar Ctrl + S / Q keys), neovim (run nvim +Tutor ), and nano . Refer to included manuals via man <tool> or index them offline with nautical docs index <tool> ."
   },
   {
     "url": "development.html",
     "anchor": "self-hosting",
-    "pageTitle": "Local Development & Self-Hosting",
+    "pageTitle": "Host, Services & Local Development",
     "title": "Loopback-First Self-Hosting & Safety",
-    "keywords": "127.0.0.1 127.0.0.1:8080:8080 8080:8080 lsof -i -P -n | grep LISTEN cap_drop: [ALL] no-new-privileges:true read_only: true USER /var/run/docker.sock ufw podman podman-compose compose.yaml",
-    "text": "When developing or self-hosting local services (databases, dashboards, personal wikis, or local APIs), keep them private until you deliberately decide to expose them: Bind to loopback ( 127.0.0.1 ): Publish container ports as 127.0.0.1:8080:8080 instead of 8080:8080 so development servers are not reachable over Wi-Fi or LAN. Verify listening sockets defensively: lsof -i -P -n | grep LISTEN Harden containers: Drop Linux capabilities ( cap_drop: [ALL] ), set no-new-privileges:true , use read_only: true where possible, run as a non-root USER , and never mount /var/run/docker.sock into application containers. Firewall before LAN exposure: Enable ufw with default-deny incoming rules before opening any port on a local network (see Firewall Basics ). Prefer rootless containers when hosting long-running apps: Installing podman and podman-compose lets you run the same compose.yaml without a root daemon."
+    "keywords": "127.0.0.1 127.0.0.1:8080:8080 lsof -i -P -n | grep LISTEN cap_drop: [ALL] no-new-privileges:true read_only: true USER /var/run/docker.sock ufw",
+    "text": "Bind to loopback ( 127.0.0.1 ): Publish local container ports as 127.0.0.1:8080:8080 so development services are not exposed on Wi-Fi or LAN. Defensive socket check: lsof -i -P -n | grep LISTEN Harden containers: Drop capabilities ( cap_drop: [ALL] ), set no-new-privileges:true , use read_only: true where possible, run as a non-root USER , and never mount /var/run/docker.sock . Firewall before LAN exposure: Enable default-deny incoming rules with ufw before opening any port (see Chapter 4 )."
   },
   {
     "url": "packages-containers.html",
@@ -242,66 +242,58 @@
   {
     "url": "recovery.html",
     "anchor": "",
-    "pageTitle": "Snapshots, Backups & Root Audit",
-    "title": "Snapshots, Backups & Offline Root Audit",
-    "keywords": "rsync nautical-recovery nautical-recovery-check",
-    "text": "Chapter 5 · Data Safety & Recovery Snapshots, Backups & Offline Root Audit Combine on-disk Btrfs snapshots with off-drive rsync backups using nautical-recovery (GTK4 GUI or CLI), and audit an unbootable system read-only from live media with nautical-recovery-check ."
+    "pageTitle": "Snapshots, Maintenance & Recovery",
+    "title": "Snapshots, Maintenance & Recovery",
+    "keywords": "rsync nautical-recovery",
+    "text": "Chapter 5 · Data Safety & Recovery Snapshots, Maintenance & Recovery Inspect system maintenance read-only, combine Btrfs root snapshots with off-drive rsync backups using nautical-recovery , and understand the live-media audit and one-boot rescue tools."
   },
   {
     "url": "recovery.html",
     "anchor": "snapshots-vs-backups",
-    "pageTitle": "Snapshots, Backups & Root Audit",
+    "pageTitle": "Snapshots, Maintenance & Recovery",
     "title": "Snapshots vs. Backups",
-    "keywords": "/etc @ rsync / /usr /etc ~/Documents ~/Projects @home /boot /boot/efi @home /boot /boot/efi",
-    "text": "Figure 4: Root Btrfs snapshots protect system packages and /etc ; external backups protect personal data against drive loss. Scope Btrfs Root Snapshot ( @ ) External rsync Backup Where it lives Same internal drive as / Separate external USB drive, SSD, or NAS Protects /usr , /etc , libraries, and package database ~/Documents , ~/Projects , personal configs Covers @home , /boot , or /boot/efi ? No — @home is a separate subvolume; /boot (ext4) and /boot/efi (FAT32) are separate filesystems Back up any chosen directories independently Best for Fast rollback after a bad upgrade Drive failure, theft, or forgotten LUKS2 passphrase"
+    "keywords": "/@ /var/lib/pacman/local /@ /@home /@cache /@log /@docker /@models /boot ext4 /boot/efi vfat umask=0077",
+    "text": "Figure 4: Root Btrfs snapshots cover /@ (including /var/lib/pacman/local ); isolated subvolumes and separate boot filesystems need independent backups. Nautical uses six Btrfs subvolumes: /@ (root + package database), /@home , /@cache , /@log , /@docker , and /@models . Separate /boot ( ext4 ) and /boot/efi ( vfat , umask=0077 ) filesystems are never covered by Btrfs snapshots."
   },
   {
     "url": "recovery.html",
-    "anchor": "recovery-status",
-    "pageTitle": "Snapshots, Backups & Root Audit",
-    "title": "Inspecting Readiness with nautical-recovery",
-    "keywords": "nautical-recovery nautical-recovery status nautical-recovery status --json nautical-recovery checklist findmnt -o TARGET,SOURCE,FSTYPE,OPTIONS / /home /boot /boot/efi sudo snapper list-configs",
-    "text": "Run nautical-recovery with no arguments to open the GTK4 Recovery app, or use the console subcommands directly. Startup is strictly read-only—nothing is written until you preview and confirm: nautical-recovery status nautical-recovery status --json nautical-recovery checklist You can also verify Snapper and subvolumes directly: findmnt -o TARGET,SOURCE,FSTYPE,OPTIONS / /home /boot /boot/efi sudo snapper list-configs"
+    "anchor": "maintenance-status",
+    "pageTitle": "Snapshots, Maintenance & Recovery",
+    "title": "Read-Only Status & System Maintenance",
+    "keywords": "nautical-recovery 1024x700 pacman sudo pkexec /boot db.lck nautical-recovery status nautical-recovery maintenance nautical-recovery maintenance --json nautical-recovery checklist",
+    "text": "Launch nautical-recovery for the GTK4 interface (fits 1024x700 , accessible) or use the console helper. Both startup and the System Maintenance page are strictly read-only—they never run pacman , sudo , or pkexec , never edit /boot or GRUB, never remove db.lck , and never report pending updates without a fresh sync: nautical-recovery status nautical-recovery maintenance nautical-recovery maintenance --json nautical-recovery checklist"
   },
   {
     "url": "recovery.html",
     "anchor": "managing-snapshots",
-    "pageTitle": "Snapshots, Backups & Root Audit",
+    "pageTitle": "Snapshots, Maintenance & Recovery",
     "title": "Managing Snapper Root Snapshots",
-    "keywords": "pkexec # List existing root snapshots nautical-recovery snapshots list # Create a named root snapshot before a major change nautical-recovery snapshots create --name \"before-hyprland-upgrade\" # Summarize changed files between two snapshot numbers nautical-recovery snapshots diff 10 11 /boot /boot/efi /boot",
-    "text": "Named root snapshots always use explicit Polkit authorization ( pkexec ), never passwordless elevation: # List existing root snapshots nautical-recovery snapshots list # Create a named root snapshot before a major change nautical-recovery snapshots create --name \"before-hyprland-upgrade\" # Summarize changed files between two snapshot numbers nautical-recovery snapshots diff 10 11 Kernel & Boot Alignment Note Because /boot (ext4) and /boot/efi (FAT32) live outside the Btrfs root subvolume, restoring only a root snapshot does not roll back kernel images in /boot . Preserve matching kernel and boot files when performing a full snapshot rollback."
+    "keywords": "pkexec nautical-recovery snapshots list nautical-recovery snapshots create --name \"before-full-update\" nautical-recovery snapshots diff 10 11",
+    "text": "Named root snapshots require explicit Polkit ( pkexec ) consent: nautical-recovery snapshots list nautical-recovery snapshots create --name \"before-full-update\" nautical-recovery snapshots diff 10 11"
   },
   {
     "url": "recovery.html",
     "anchor": "external-backups",
-    "pageTitle": "Snapshots, Backups & Root Audit",
-    "title": "Safe Non-Destructive External Backups",
-    "keywords": "nautical-recovery backup --ignore-existing --delete # Step 1: Dry-run preview (read-only, writes nothing) nautical-recovery backup \\ --source ~/Documents \\ --source ~/Projects \\ --dest /run/media/$USER/BACKUP # Step 2: Execute after reviewing the preview nautical-recovery backup \\ --source ~/Documents \\ --source ~/Projects \\ --dest /run/media/$USER/BACKUP \\ --execute",
-    "text": "nautical-recovery backup runs in dry-run preview mode by default . It writes into a new timestamped subfolder on your external drive, passes --ignore-existing , and never passes --delete or overwrites existing files: # Step 1: Dry-run preview (read-only, writes nothing) nautical-recovery backup \\ --source ~/Documents \\ --source ~/Projects \\ --dest /run/media/$USER/BACKUP # Step 2: Execute after reviewing the preview nautical-recovery backup \\ --source ~/Documents \\ --source ~/Projects \\ --dest /run/media/$USER/BACKUP \\ --execute"
-  },
-  {
-    "url": "recovery.html",
-    "anchor": "restoring-files",
-    "pageTitle": "Snapshots, Backups & Root Audit",
-    "title": "Browsing & Restoring to New Paths",
-    "keywords": "# List files inside a backup folder (read-only) nautical-recovery restore list \\ --backup /run/media/$USER/BACKUP/nautical-backup-20261215-133000 # Preview restoring selected files to a NEW path nautical-recovery restore preview \\ --backup /run/media/$USER/BACKUP/nautical-backup-20261215-133000 \\ --select Documents/notes.md \\ --dest ~/Restored-Preview # Apply non-destructive restore nautical-recovery restore apply \\ --backup /run/media/$USER/BACKUP/nautical-backup-20261215-133000 \\ --select Documents/notes.md \\ --dest ~/Restored-Preview",
-    "text": "Restores copy selected files only to a new destination directory and refuse if any target file already exists: # List files inside a backup folder (read-only) nautical-recovery restore list \\ --backup /run/media/$USER/BACKUP/nautical-backup-20261215-133000 # Preview restoring selected files to a NEW path nautical-recovery restore preview \\ --backup /run/media/$USER/BACKUP/nautical-backup-20261215-133000 \\ --select Documents/notes.md \\ --dest ~/Restored-Preview # Apply non-destructive restore nautical-recovery restore apply \\ --backup /run/media/$USER/BACKUP/nautical-backup-20261215-133000 \\ --select Documents/notes.md \\ --dest ~/Restored-Preview"
+    "pageTitle": "Snapshots, Maintenance & Recovery",
+    "title": "Safe Non-Destructive External Backups & Restore",
+    "keywords": "nautical-recovery backup --ignore-existing --delete # Preview backup (read-only) nautical-recovery backup --source ~/Documents --dest /run/media/$USER/BACKUP # Execute after reviewing preview nautical-recovery backup --source ~/Documents --dest /run/media/$USER/BACKUP --execute # Browse, preview, and restore to a NEW directory nautical-recovery restore list --backup /run/media/$USER/BACKUP/<dir> nautical-recovery restore preview --backup /run/media/$USER/BACKUP/<dir> --select Documents/notes.md --dest ~/Restored-New nautical-recovery restore apply --backup /run/media/$USER/BACKUP/<dir> --select Documents/notes.md --dest ~/Restored-New",
+    "text": "nautical-recovery backup runs as a dry-run preview by default, writes into a new timestamped subfolder with --ignore-existing , and never passes --delete . Restores copy selected files only to new paths: # Preview backup (read-only) nautical-recovery backup --source ~/Documents --dest /run/media/$USER/BACKUP # Execute after reviewing preview nautical-recovery backup --source ~/Documents --dest /run/media/$USER/BACKUP --execute # Browse, preview, and restore to a NEW directory nautical-recovery restore list --backup /run/media/$USER/BACKUP/<dir> nautical-recovery restore preview --backup /run/media/$USER/BACKUP/<dir> --select Documents/notes.md --dest ~/Restored-New nautical-recovery restore apply --backup /run/media/$USER/BACKUP/<dir> --select Documents/notes.md --dest ~/Restored-New"
   },
   {
     "url": "recovery.html",
     "anchor": "offline-root-audit",
-    "pageTitle": "Snapshots, Backups & Root Audit",
+    "pageTitle": "Snapshots, Maintenance & Recovery",
     "title": "Offline Read-Only Root Audit ( nautical-recovery-check )",
-    "keywords": "/boot /boot/efi /mnt/nautical nautical-recovery-check --root /mnt/nautical nautical-recovery-check --root /mnt/nautical --json /etc/fstab linux linux-lts EFI/BOOT/BOOTX64.EFI nautical-recovery-check 0 1 2",
-    "text": "If an installed system will not boot, boot from a trusted Nautical live USB, mount the target root, /boot , and /boot/efi read-only under a path such as /mnt/nautical (no symlinks), and run the offline audit tool: nautical-recovery-check --root /mnt/nautical nautical-recovery-check --root /mnt/nautical --json What it checks (strictly read-only): System identity (Nautical on Arch base) and /etc/fstab subvolume/boot/EFI layout. Current linux and linux-lts kernel and initramfs headers, verifying each kernel against its packaged module tree by SHA-256 (including Btrfs and NVIDIA module presence). GRUB menu entries (current kernel, LTS fallback, LTS text recovery, and expected root flags). UEFI vendor and fallback ( EFI/BOOT/BOOTX64.EFI ) x86-64 headers and byte equality. LUKS2 unlock consistency, Snapper root config presence, and absence of live-only installer/autologin files. nautical-recovery-check never selects a disk, mounts a filesystem, asks for a passphrase, runs target binaries, reads home directories or private keys, or modifies any file. Exit code 0 means no failed checks; 1 means failures; 2 means invalid invocation or inaccessible root."
+    "keywords": "/boot /boot/efi nautical-recovery-check --root /mnt/nautical nautical-recovery-check --root /mnt/nautical --json fstab",
+    "text": "From a trusted live environment against an already mounted read-only Nautical root (with /boot and /boot/efi visible under that path, no symlinks): nautical-recovery-check --root /mnt/nautical nautical-recovery-check --root /mnt/nautical --json It never mounts disks, asks for passphrases, runs target binaries, reads home directories or private keys, or repairs files. It verifies system identity, fstab , SHA-256 kernel/module trees, GRUB entries, UEFI vendor vs. fallback loader bytes, LUKS2 consistency, Snapper presence, and absence of live-only files."
   },
   {
     "url": "recovery.html",
-    "anchor": "lts-fallback",
-    "pageTitle": "Snapshots, Backups & Root Audit",
-    "title": "GRUB LTS & Text Recovery Entries",
-    "keywords": "",
-    "text": "GRUB provides three entries on every Nautical installation: current Linux , Linux LTS , and Linux LTS text recovery (basic graphics and regular console login with your normal user account). See Chapter 7 for step-by-step boot recovery instructions."
+    "anchor": "one-boot-rescue",
+    "pageTitle": "Snapshots, Maintenance & Recovery",
+    "title": "Live Media One-Boot Recovery Clone ( nautical-rescue )",
+    "keywords": "nautical-rescue /@nautical-rescue-1 nautical-rescue plan nautical-rescue clone CLONE /home /usr/share/doc/nautical-rescue/README.md",
+    "text": "The live installation media also includes nautical-rescue (available only under the live boot option Nautical offline rescue (local root console) ). It prepares one temporary boot of an older local read-only Snapper snapshot in a new writable Btrfs sibling (such as /@nautical-rescue-1 ), leaving your original root as the normal default boot. Two-step workflow: nautical-rescue plan performs read-only compatibility checks first; nautical-rescue clone re-verifies and requires typing the exact CLONE phrase displayed at the console. Strict safety boundaries: Requires the exact single-device Nautical 6-subvolume layout, matching kernel/initramfs module trees across the snapshot, and at least 8 GiB free. Inside the temporary clone, /home is mounted read-only with program execution disabled, networking/SSH/Docker/Bluetooth/display services are masked, and GRUB/EFI are never modified persistently. A normal reboot returns to your original system. Follow the included live manual: Because offline mounting and LUKS2 unlocking are disk-sensitive, this handbook does not duplicate raw mount or GRUB-edit steps. Follow /usr/share/doc/nautical-rescue/README.md directly on the live media."
   },
   {
     "url": "assistant.html",
@@ -323,9 +315,9 @@
     "url": "assistant.html",
     "anchor": "profiles-headroom",
     "pageTitle": "Offline Assistant, Models & Privacy",
-    "title": "Model Profiles, GGUF CPU & NVIDIA Headroom Defaults",
-    "keywords": "/var/lib/nautical/models/ /opt/nautical/runtime/ nautical-model nvidia-smi light full gpu_memory_utilization 0.85 max_num_seqs_gpu = 1 --enforce-eager light full llama-server light.gguf full.gguf .gguf /usr/bin/llama-server fine_tuned: false chat_only = true preferences.toml # List profiles, imported models, and detected providers nautical-model list nautical-model status # Start Light or Full (auto-selects GPU or CPU GGUF), or force CPU nautical-model start light nautical-model start light --cpu nautical-model start full --gpu-memory 0.80 --context 8192 # Validate without starting a service nautical-model start light --cpu --dry-run # Import a local trusted .gguf file or HF folder (no copy; SHA-256 verified) nautical-model import /path/to/model.gguf --name my-model --set-default nautical-model start custom --cpu # Stop serving cleanly and return to No-AI mode (auto-unloads after 30m idle) nautical-model stop",
-    "text": "System models live under /var/lib/nautical/models/ and isolated runtimes under /opt/nautical/runtime/ . Starting a model is always explicit— No-AI mode is the default at login. NVIDIA measured headroom (vLLM CUDA): nautical-model queries nvidia-smi for total and free VRAM, reserves at least 1 GiB for the desktop, caps defaults at ~ 5.5 GiB ( light ) and ~ 9.0 GiB ( full ) bounded by gpu_memory_utilization (default 0.85 ), defaults to max_num_seqs_gpu = 1 and --enforce-eager , and automatically falls back to CPU GGUF when spendable VRAM is below 3.75 GiB ( light ) or 7.0 GiB ( full ). GGUF CPU support ( llama-server ): Systems without an NVIDIA GPU (or with limited VRAM) run optional sibling light.gguf / full.gguf files or any trusted local .gguf file via /usr/bin/llama-server on CPU. Hugging Face model folders require the optional vLLM runtime from the Complete ISO. Stock Qwen 7B Full profile note: If the installed Full manifest declares fine_tuned: false (upstream Qwen 7B Instruct), enable Settings → Assistant → Chat only (or chat_only = true in preferences.toml ) for plain general conversation. # List profiles, imported models, and detected providers nautical-model list nautical-model status # Start Light or Full (auto-selects GPU or CPU GGUF), or force CPU nautical-model start light nautical-model start light --cpu nautical-model start full --gpu-memory 0.80 --context 8192 # Validate without starting a service nautical-model start light --cpu --dry-run # Import a local trusted .gguf file or HF folder (no copy; SHA-256 verified) nautical-model import /path/to/model.gguf --name my-model --set-default nautical-model start custom --cpu # Stop serving cleanly and return to No-AI mode (auto-unloads after 30m idle) nautical-model stop"
+    "title": "Profiles: Install, Switch, Unload & CPU/GPU Requirements",
+    "keywords": "/var/lib/nautical/models/ /opt/nautical/runtime/ nautical-model.service nautical-model-idle.timer nautical-model config set idle_unload_minutes <N> 0 /opt/nautical/runtime/gpu/bin/vllm nautical-model nvidia-smi light full gpu_memory_utilization 0.85 max_num_seqs_gpu = 1 --enforce-eager light full llama-server light.gguf full.gguf .gguf /usr/bin/llama-server max_num_seqs_cpu = 1 fine_tuned: false chat_only = true preferences.toml # List profiles, imported models, and detected providers nautical-model list nautical-model status # Start Light or Full (auto-selects GPU or CPU GGUF), or force CPU nautical-model start light nautical-model start light --cpu nautical-model start full --gpu-memory 0.80 --context 8192 # Validate without starting a service nautical-model start light --cpu --dry-run # Import a local trusted .gguf file or HF folder (no copy; SHA-256 verified) nautical-model import /path/to/model.gguf --name my-model --set-default nautical-model start custom --cpu # Stop serving cleanly and return to No-AI mode (auto-unloads after 30m idle) nautical-model stop",
+    "text": "System models live under /var/lib/nautical/models/ and isolated runtimes under /opt/nautical/runtime/ . Starting a model is always explicit— No-AI mode is the default at login, and starting a different profile cleanly switches nautical-model.service . Idle serving automatically unloads after 30 minutes via nautical-model-idle.timer (configurable with nautical-model config set idle_unload_minutes <N> ; 0 disables auto-unload). NVIDIA GPU (CUDA vLLM): Uses /opt/nautical/runtime/gpu/bin/vllm on NVIDIA GPUs only (never loads AMD into CUDA). nautical-model queries nvidia-smi for total/free VRAM, reserves at least 1 GiB for the desktop, caps defaults at ~ 5.5 GiB ( light ) and ~ 9.0 GiB ( full ) bounded by gpu_memory_utilization (default 0.85 ), defaults to max_num_seqs_gpu = 1 and --enforce-eager , and automatically falls back to CPU GGUF when spendable VRAM is below 3.75 GiB ( light ) or 7.0 GiB ( full ). CPU GGUF ( llama-server ): Systems without an NVIDIA GPU (or with limited VRAM) run optional sibling light.gguf / full.gguf files or any trusted local .gguf file via /usr/bin/llama-server on CPU ( max_num_seqs_cpu = 1 ). Hugging Face model folders require the optional vLLM runtime from the Complete ISO. Stock Qwen 7B Full profile note: If the installed Full manifest declares fine_tuned: false (upstream Qwen 7B Instruct), enable Settings → Assistant → Chat only (or chat_only = true in preferences.toml ) for plain general conversation. # List profiles, imported models, and detected providers nautical-model list nautical-model status # Start Light or Full (auto-selects GPU or CPU GGUF), or force CPU nautical-model start light nautical-model start light --cpu nautical-model start full --gpu-memory 0.80 --context 8192 # Validate without starting a service nautical-model start light --cpu --dry-run # Import a local trusted .gguf file or HF folder (no copy; SHA-256 verified) nautical-model import /path/to/model.gguf --name my-model --set-default nautical-model start custom --cpu # Stop serving cleanly and return to No-AI mode (auto-unloads after 30m idle) nautical-model stop"
   },
   {
     "url": "assistant.html",
@@ -372,16 +364,16 @@
     "anchor": "diagnostics",
     "pageTitle": "Troubleshooting, NVIDIA, LTS & VMs",
     "title": "Built-In Read-Only Diagnostics",
-    "keywords": "# Structured system health checks (quick, full, or targeted) nautical diagnose --quick nautical diagnose --full nautical diagnose --gpu nautical diagnose --storage nautical diagnose --docker nautical diagnose --desktop nautical diagnose --boot # Save one private report and optionally explain it with a running local model nautical diagnose --quick --save nautical diagnose --last --explain # Desktop session, /dev/dri GPU nodes, portals, and PipeWire summary nautical-fallback-diagnostics --print # Storage, Btrfs, ESP, Snapper, and kernel readiness nautical-recovery status # Previous-boot kernel and service errors systemctl --failed journalctl -b -1 -p err --no-pager | tail -n 50 systemctl --user enable --now nautical-diagnostics.timer disable --now",
-    "text": "Collect observed evidence before changing any setting. None of these commands modify your system or require a running AI model: # Structured system health checks (quick, full, or targeted) nautical diagnose --quick nautical diagnose --full nautical diagnose --gpu nautical diagnose --storage nautical diagnose --docker nautical diagnose --desktop nautical diagnose --boot # Save one private report and optionally explain it with a running local model nautical diagnose --quick --save nautical diagnose --last --explain # Desktop session, /dev/dri GPU nodes, portals, and PipeWire summary nautical-fallback-diagnostics --print # Storage, Btrfs, ESP, Snapper, and kernel readiness nautical-recovery status # Previous-boot kernel and service errors systemctl --failed journalctl -b -1 -p err --no-pager | tail -n 50 An opt-in daily user timer can save a private quick report with no background model or automatic repair: systemctl --user enable --now nautical-diagnostics.timer (disable with disable --now )."
+    "keywords": "# Structured system health checks (quick, full, or targeted) nautical diagnose --quick nautical diagnose --full nautical diagnose --gpu nautical diagnose --storage nautical diagnose --docker nautical diagnose --desktop nautical diagnose --boot # Save one private report and optionally explain it with a running local model nautical diagnose --quick --save nautical diagnose --last --explain # Desktop session, /dev/dri GPU nodes, portals, and PipeWire summary nautical-fallback-diagnostics --print # Host overview, storage, Btrfs, ESP, Snapper, and maintenance readiness nautical-host --text nautical-recovery status nautical-recovery maintenance # Previous-boot kernel and service errors systemctl --failed journalctl -b -1 -p err --no-pager | tail -n 50 systemctl --user enable --now nautical-diagnostics.timer disable --now",
+    "text": "Collect observed evidence before changing any setting. None of these commands modify your system or require a running AI model: # Structured system health checks (quick, full, or targeted) nautical diagnose --quick nautical diagnose --full nautical diagnose --gpu nautical diagnose --storage nautical diagnose --docker nautical diagnose --desktop nautical diagnose --boot # Save one private report and optionally explain it with a running local model nautical diagnose --quick --save nautical diagnose --last --explain # Desktop session, /dev/dri GPU nodes, portals, and PipeWire summary nautical-fallback-diagnostics --print # Host overview, storage, Btrfs, ESP, Snapper, and maintenance readiness nautical-host --text nautical-recovery status nautical-recovery maintenance # Previous-boot kernel and service errors systemctl --failed journalctl -b -1 -p err --no-pager | tail -n 50 An opt-in daily user timer can save a private quick report with no background model or automatic repair: systemctl --user enable --now nautical-diagnostics.timer (disable with disable --now )."
   },
   {
     "url": "troubleshooting.html",
     "anchor": "lts-kernel",
     "pageTitle": "Troubleshooting, NVIDIA, LTS & VMs",
-    "title": "GRUB Linux LTS & Text Recovery Entry",
-    "keywords": "linux linux-lts nvidia-open-lts linux-lts journalctl -b -1 -p err nautical-recovery status Ctrl Alt F3 Ctrl Alt F2 F1",
-    "text": "Every Nautical installation includes three GRUB entries: Arch Linux (current linux ): Default daily kernel. Arch Linux, with Linux linux-lts : Long-Term Support kernel (paired with nvidia-open-lts ). Choose this if a mainline kernel update causes Wi-Fi, GPU, or suspend regressions. Linux LTS text recovery entry: Boots linux-lts with basic graphics directly to a regular console login prompt. Sign in with your normal user account (root login is disabled), inspect logs with journalctl -b -1 -p err , or run nautical-recovery status . If the graphical session freezes while booted, press Ctrl + Alt + F3 to switch to a text console (TTY3), sign in, and diagnose safely. Press Ctrl + Alt + F2 (or F1 ) to return."
+    "title": "Flat GRUB Menu: Linux LTS & Text Recovery Entry",
+    "keywords": "GRUB_DISABLE_SUBMENU=true linux linux-lts nvidia-open-lts linux-lts journalctl -b -1 -p err nautical-recovery status Ctrl Alt F3 Ctrl Alt F2 F1 /usr/share/doc/nautical-rescue/README.md",
+    "text": "Nautical uses a flat GRUB menu ( GRUB_DISABLE_SUBMENU=true ) with three direct top-level entries: Current Linux ( linux ): Default daily kernel. Linux LTS ( linux-lts ): Long-Term Support kernel (paired with nvidia-open-lts ). Choose this if a mainline kernel update causes Wi-Fi, GPU, or suspend regressions. Nautical Linux LTS - Text recovery: Boots linux-lts with basic graphics directly to a regular console login prompt. Sign in with your normal user account (root login is disabled), inspect logs with journalctl -b -1 -p err , or run nautical-recovery status . If the graphical session freezes while booted, press Ctrl + Alt + F3 to switch to a text console (TTY3), sign in, and diagnose safely. Press Ctrl + Alt + F2 (or F1 ) to return. For live-media snapshot recovery, see One-Boot Recovery Clone and /usr/share/doc/nautical-rescue/README.md ."
   },
   {
     "url": "troubleshooting.html",
@@ -396,8 +388,8 @@
     "anchor": "vm-x11-fallback",
     "pageTitle": "Troubleshooting, NVIDIA, LTS & VMs",
     "title": "VM X11 Session, Openbox & Live Fallback",
-    "keywords": "xterm nautical-install /dev/dri/card* nautical-openbox GDK_BACKEND=x11 QT_QPA_PLATFORM=xcb F1 nautical-fallback-terminal LIBGL_ALWAYS_SOFTWARE=1 kitty xterm",
-    "text": "Environment Display Stack When to Use Live USB Desktop Lightweight X11 / Openbox + Nautical Welcome Reliable live environment across diverse hardware and VMs for System Check, xterm , Thunar, NetworkManager, and nautical-install . Installed Hyprland (default) Wayland + Waybar + Fuzzel + SwayNC Daily desktop on hardware or VMs with working KMS/DRM ( /dev/dri/card* ). Installed Openbox ( nautical-openbox ) X11 ( GDK_BACKEND=x11 , QT_QPA_PLATFORM=xcb ) Press F1 at the SDDM login screen to select Nautical Openbox in low-GPU VMs (e.g., QEMU/VirtualBox without 3D acceleration) or when troubleshooting Wayland. Inside an X11 or VM session where Kitty cannot initialize hardware OpenGL, run nautical-fallback-terminal —it tries software-rendered Kitty ( LIBGL_ALWAYS_SOFTWARE=1 kitty ) and falls back cleanly to xterm ."
+    "keywords": "xterm nautical-install /dev/dri/card* openbox tint2 xcompmgr F1 F2 nautical-fallback-terminal LIBGL_ALWAYS_SOFTWARE=1 kitty xterm",
+    "text": "Environment Display Stack When to Use Live USB Desktop Lightweight X11 / Openbox + Nautical Welcome Reliable live environment across diverse hardware and VMs for System Check, xterm , Thunar, NetworkManager, and nautical-install . Installed Hyprland (default) Wayland + Waybar + Fuzzel + SwayNC Daily desktop on hardware or VMs with working KMS/DRM ( /dev/dri/card* ). Nautical Fallback (Openbox X11) X11 ( openbox + tint2 + xcompmgr ) At SDDM, press F1 to select Nautical Fallback (Openbox X11) (and F2 to switch users) in low-GPU VMs without 3D acceleration or when troubleshooting Wayland. Inside an X11 or VM session where Kitty cannot initialize hardware OpenGL, run nautical-fallback-terminal —it tries software-rendered Kitty ( LIBGL_ALWAYS_SOFTWARE=1 kitty ) and falls back cleanly to xterm ."
   },
   {
     "url": "troubleshooting.html",
@@ -428,8 +420,8 @@
     "anchor": "hk-apps",
     "pageTitle": "One-Page Hotkey Reference",
     "title": "Apps & Launcher",
-    "keywords": "SUPER Space D SUPER Return SUPER E SUPER / F1",
-    "text": "SUPER + Space / D Application launcher (Fuzzel) SUPER + Return Open terminal (Kitty) SUPER + E Open file manager (Thunar) SUPER + / or F1 Searchable keyboard shortcuts"
+    "keywords": "SUPER Space D SUPER Return Ctrl Alt T SUPER E SUPER / F1",
+    "text": "SUPER + Space / D Application launcher (Fuzzel) SUPER + Return / Ctrl + Alt + T Open terminal (Kitty / fallback terminal) SUPER + E Open file manager (Thunar) SUPER + / or F1 Searchable keyboard shortcuts"
   },
   {
     "url": "hotkeys.html",
@@ -468,7 +460,7 @@
     "anchor": "hk-workspaces",
     "pageTitle": "One-Page Hotkey Reference",
     "title": "Workspaces & Recovery",
-    "keywords": "SUPER 1..9 SUPER Shift 1..9 SUPER Tab Shift Tab SUPER ` F1 F2 Ctrl Alt F3 nautical-handbook nautical diagnose --quick nautical-workbench status nautical-recovery status nautical-model status / t p",
-    "text": "SUPER + 1..9 Switch to workspace 1–9 SUPER + Shift + 1..9 Move window to workspace 1–9 SUPER + Tab Next workspace ( Shift + Tab prev) SUPER + ` Toggle scratchpad workspace F1 / F2 (SDDM) Switch session (Openbox X11) / user Ctrl + Alt + F3 Open text recovery TTY CLI Essentials: nautical-handbook · nautical diagnose --quick · nautical-workbench status · nautical-recovery status · nautical-model status Handbook Keys: / Search · t Theme · p Print"
+    "keywords": "SUPER 1..9 SUPER Shift 1..9 SUPER Tab Shift Tab SUPER ` F1 F2 Ctrl Alt F3 nautical-handbook nautical-host --text nautical diagnose --quick nautical-recovery maintenance nautical-model status / t p",
+    "text": "SUPER + 1..9 Switch to workspace 1–9 SUPER + Shift + 1..9 Move window to workspace 1–9 SUPER + Tab Next workspace ( Shift + Tab prev) SUPER + ` Toggle scratchpad workspace F1 / F2 (SDDM) Switch session (Openbox X11) / user Ctrl + Alt + F3 Open text recovery TTY CLI Essentials: nautical-handbook · nautical-host --text · nautical diagnose --quick · nautical-recovery maintenance · nautical-model status Handbook Keys: / Search · t Theme · p Print"
   }
 ]

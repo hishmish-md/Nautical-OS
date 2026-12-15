@@ -20,7 +20,8 @@ HOOKS=(base systemd microcode modconf block filesystems keyboard)
 COMPRESSION=zstd
 COMPRESSION_OPTIONS=(-3 -T3)
 EOF
-mapfile -t requested < <(cat config/packages/{base,target}.txt desktop/packages.txt | sed 's/#.*//; /^[[:space:]]*$/d' | sort -u)
+mapfile -t requested < <(catalog requested)
+(( ${#requested[@]} > 0 ))
 pacstrap -G -M -c "$TARGET" "${requested[@]}"
 rm -f -- "$TARGET/etc/mkinitcpio.conf.d/00-nautical-build.conf"
 # The installer generates both images after mounting the real target volumes.

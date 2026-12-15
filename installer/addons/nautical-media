@@ -1,5 +1,5 @@
 #!/usr/bin/python -ISB
-"""List or add signed optional Nautical payloads from an already mounted Complete ISO."""
+"""List, add or remove signed optional Nautical payloads using a mounted Complete ISO."""
 import argparse
 from contextlib import contextmanager, ExitStack
 import ctypes
@@ -9,12 +9,16 @@ import json
 import os
 from pathlib import Path
 import re
+import signal
 import stat
 import subprocess
 import sys
 import tempfile
 
 MODELS = Path("/var/lib/nautical/models")
+PROFILE = Path("/etc/nautical/model-profile")
+CGROUPS = Path("/sys/fs/cgroup")
+REMOVAL_PREFIX = ".nautical-remove-"
 RUNTIME = Path("/opt/nautical/runtime")
 KEYRING = Path("/usr/share/pacman/keyrings/nautical.gpg")
 ROLES = ("light", "full", "runtime")
@@ -395,6 +399,326 @@ def install_runtime(medium, entries, stage):
     publish(payload, RUNTIME)
 
 
+@contextmanager
+def model_lock():
+    fd = os.open(MODELS, os.O_RDONLY | os.O_DIRECTORY | NOFOLLOW)
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise Stop("Another Nautical model operation is in progress.") from None
+        yield fd
+    finally:
+        os.close(fd)
+
+
+def sync_folder(path):
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | NOFOLLOW)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def transaction_names():
+    return [name for name in os.listdir(MODELS) if name.startswith(REMOVAL_PREFIX)]
+
+
+def removal_mounts(fd):
+    """Only the original Nautical root and its own separate model subvolume."""
+    entries = {}
+    for line in Path("/proc/self/mountinfo").read_text(errors="surrogateescape").splitlines():
+        before, _, after = line.partition(" - ")
+        fields, details = before.split(), after.split()
+        if len(fields) < 6 or len(details) < 3:
+            raise Stop("Unrecognized mount metadata.")
+        path = fields[4]
+        if path in ("/", str(MODELS)):
+            require(path not in entries and details[0] == "btrfs" and "rw" in fields[5].split(",")
+                    and fields[3] == ("/@" if path == "/" else "/@models"),
+                    "Removal needs the original writable Nautical root and model mounts.")
+            entries[path] = (fields[0], details[1])
+        require(not path.startswith(str(MODELS) + "/") and path != str(PROFILE)
+                and path not in ("/etc", str(PROFILE.parent)), "Unexpected nested mount.")
+    require(len(entries) == 2 and entries["/"][1] == entries[str(MODELS)][1]
+            and entries[str(MODELS)][0] == mount_id(fd),
+            "Could not verify the separate Nautical model subvolume.")
+    return entries["/"][0]
+
+
+def inactive():
+    """Check managed servers for all users without opening user configurations."""
+    require((CGROUPS / "cgroup.controllers").is_file(), "Unable to verify model service activity.")
+
+    def failed(error):
+        raise Stop("Model service activity changed. Stop local models and retry.") from error
+
+    for parent, directories, _ in os.walk(CGROUPS, onerror=failed):
+        for unit in directories:
+            if unit == "nautical-model.service" or unit.startswith("nautical-model@"):
+                lines = (Path(parent) / unit / "cgroup.events").read_text().splitlines()
+                require("populated 0" in lines, "Stop all local model servers with nautical-model stop first.")
+
+
+def identity(info):
+    return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+
+
+def trusted_object(path, mount, mode):
+    fd = os.open(path, os.O_PATH | NOFOLLOW)
+    try:
+        info = os.fstat(fd)
+        require((mount_id(fd), info.st_dev) == mount and (info.st_uid, info.st_gid) == (0, 0)
+                and stat.S_IMODE(info.st_mode) == mode
+                and ((mode == 0o644 and stat.S_ISREG(info.st_mode) and info.st_nlink == 1)
+                     or (mode in (0o700, 0o755) and stat.S_ISDIR(info.st_mode)))
+                and not os.listxattr(path, follow_symlinks=False),
+                "Unexpected model or profile ownership, permissions, metadata, link or mount.")
+        return identity(info)
+    finally:
+        os.close(fd)
+
+
+def system_profile(root_mount):
+    checked_directory(PROFILE.parent)
+    mount = (root_mount, os.stat("/").st_dev)
+    marker = trusted_object(PROFILE, mount, 0o644)
+    require(marker[2] <= 6, "Unknown installation profile.")
+    with os.fdopen(os.open(PROFILE, os.O_RDONLY | NOFOLLOW | os.O_NOATIME), "rb") as stream:
+        require(identity(os.fstat(stream.fileno())) == marker, "Installation choice changed.")
+        value = stream.read(7)
+    require(value in (b"none\n", b"light\n", b"full\n"), "Unknown installation profile.")
+    return value.decode("ascii").strip(), marker
+
+
+def set_profile(root_mount, before, after):
+    """Replace only a checked installer marker. No per-user configuration is touched."""
+    if before == after:
+        return
+    require({before, after} in ({"none", "light"}, {"none", "full"}), "Unexpected profile transition.")
+    current, previous = system_profile(root_mount)
+    require(current == before, "The installation choice changed. Nothing was overwritten.")
+    fd, temporary = tempfile.mkstemp(prefix=".nautical-choice-", dir=PROFILE.parent)
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            stream.write((after + "\n").encode("ascii"))
+            stream.flush()
+            os.fchmod(stream.fileno(), 0o644)
+            os.fsync(stream.fileno())
+        require(system_profile(root_mount) == (before, previous), "The installation choice changed.")
+        os.replace(temporary, PROFILE)
+        temporary = None
+        sync_folder(PROFILE.parent)
+    finally:
+        if temporary:
+            os.unlink(temporary)
+
+
+def removal_state(entries, role, current, mount):
+    """Use a private directory's name as a durable, atomic transaction state."""
+    fingerprint = hashlib.sha256(json.dumps(entries, sort_keys=True).encode("utf-8")).hexdigest()
+    prefix = REMOVAL_PREFIX + role + "-" + fingerprint + "-"
+    transactions = transaction_names()
+    if not transactions:
+        return "new", current, MODELS / (prefix + current + ".prepared")
+    match = re.fullmatch(re.escape(prefix) + r"(none|light|full)\.(prepared|committed)", transactions[0])
+    require(len(transactions) == 1 and match,
+            "An unfinished removal exists. Use its profile and the identical signed Complete ISO.")
+    prior, state = match.groups()
+    destination = MODELS / transactions[0]
+    trusted_object(destination, mount, 0o700)
+    resolved = "none" if prior == role else prior
+    require(current == resolved or (state == "prepared" and current == prior),
+            "The system profile changed during an interrupted removal. Inspect it before retrying.")
+    return state, prior, destination
+
+
+def inventory(entries, role, state, transaction, mount):
+    """Check the entire signed namespace, including directories. Never follow links."""
+    require(0 < len(entries) <= 256, "Unsupported number of bundled model files.")
+    directories = set()
+    sections = set()
+    for name in entries:
+        parts = components(name)
+        require(len(parts) <= 16, "Excessive nesting in signed profile.")
+        sections.add(parts[0])
+        directories.update("/".join(parts[:n]) for n in range(1, len(parts)))
+    require(not directories.intersection(entries), "A model file conflicts with a directory.")
+    reserved = {role, role + ".gguf"}
+    public = {name for name in os.listdir(MODELS) if name == role or name.startswith(role + ".")}
+    staged = set(os.listdir(transaction)) if state != "new" else set()
+    require(public <= sections <= reserved and staged <= sections and not public.intersection(staged)
+            and (not public if state == "committed" else public | staged == sections),
+            "Unexpected, missing or conflicting model items. The profile must exactly match this ISO.")
+    pending = [(MODELS, name) for name in public] + [(transaction, name) for name in staged]
+    folders, files = {}, {}
+    while pending:
+        base, name = pending.pop()
+        target = base / name
+        if name in directories:
+            info = trusted_object(target, mount, 0o755)
+            folders[name] = (target, info)
+            for item in os.listdir(target):
+                child = name + "/" + item
+                require(child in directories or child in entries,
+                        "The profile contains an extra item. Keep custom files outside bundled profiles.")
+                pending.append((base, child))
+        else:
+            require(name in entries, "Unknown file in the model directory.")
+            info = trusted_object(target, mount, 0o644)
+            _, size, checksum = entries[name]
+            require(info[2] == size, "A model file differs from its signed payload.")
+            with os.fdopen(os.open(target, os.O_RDONLY | NOFOLLOW | os.O_NOATIME), "rb") as stream:
+                require(identity(os.fstat(stream.fileno())) == info
+                        and hashlib.file_digest(stream, "sha256").hexdigest() == checksum
+                        and identity(os.fstat(stream.fileno())) == info,
+                        "Model contents changed or differ from the signed manifest.")
+            files[name] = (target, info)
+    require(state == "committed" or files.keys() == entries.keys() and folders.keys() == directories,
+            "Incomplete model profile. No files were removed.")
+    return files, folders, sections
+
+
+@contextmanager
+def exclusive_files(files):
+    """Linux write leases reject existing readers and mapped weights, including unmanaged ones."""
+    handles = {}
+    conflicts = []
+    with ExitStack() as stack:
+        previous = signal.signal(signal.SIGIO, lambda *_: conflicts.append(True))
+        stack.callback(signal.signal, signal.SIGIO, previous)
+        for name, (path, info) in files.items():
+            fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | NOFOLLOW | os.O_NOATIME)
+            stack.callback(os.close, fd)
+            require(identity(os.fstat(fd)) == info, "A model file changed before removal.")
+            try:
+                fcntl.fcntl(fd, fcntl.F_SETLEASE, fcntl.F_WRLCK)
+            except OSError as error:
+                raise Stop("The model is in use or exclusive access is unavailable. Close model readers.") from error
+            handles[name] = fd
+
+        def check():
+            require(not conflicts and all(fcntl.fcntl(fd, fcntl.F_GETLEASE) == fcntl.F_WRLCK
+                                          for fd in handles.values()),
+                    "A new model reader requested access. Stop the reader and retry.")
+
+        check()
+        yield check
+
+
+def restore_staged(stage, sections, root_mount, current, prior):
+    """A prepared transaction may only move original, verified items back."""
+    for name in sorted(sections):
+        item = stage / name
+        if item.exists():
+            publish(item, MODELS / name)
+    sync_folder(stage)
+    sync_folder(MODELS)
+    set_profile(root_mount, current, prior)
+    stage.rmdir()
+    sync_folder(MODELS)
+
+
+def finish_staged(stage, files, folders, mount, check):
+    """Delete only exact signed regular files and then only their now-empty directories."""
+    for name, (_, before) in sorted(files.items()):
+        path = stage / name
+        check()
+        # Rename of a top-level file changes ctime, but never mtime or inode.
+        require(trusted_object(path, mount, 0o644)[:4] == before[:4],
+                "A staged model file changed. Removal stopped.")
+        path.unlink()
+    for name in sorted(folders, key=lambda item: item.count("/"), reverse=True):
+        path = stage / name
+        require(trusted_object(path, mount, 0o755)[:2] == folders[name][1][:2],
+                "A staged directory changed. Removal stopped.")
+        path.rmdir()
+    stage.rmdir()
+    sync_folder(MODELS)
+
+
+def remove_confirm(verb, role):
+    require(sys.stdin.isatty() and sys.stdout.isatty(), "Removal needs an interactive terminal.")
+    required = verb + " " + role
+    require(input(f"Type {required} to confirm > ") == required, "Cancelled before making changes.")
+
+
+def remove(medium, role):
+    require(role in ("light", "full"), "Only bundled model profiles can be removed.")
+    title, entries = description(medium, role)
+    require(checked_directory(MODELS) == MODELS, "The model directory is missing.")
+    with model_lock() as fd:
+        root_mount = removal_mounts(fd)
+        mount = (mount_id(fd), os.fstat(fd).st_dev)
+        trusted_object(MODELS, mount, 0o755)
+        inactive()
+        profile = system_profile(root_mount)
+        state, prior, stage = removal_state(entries, role, profile[0], mount)
+        print("Checking installed files against the signed ISO manifest.", flush=True)
+        files, folders, sections = inventory(entries, role, state, stage, mount)
+        verb = {"new": "REMOVE", "prepared": "RESTORE", "committed": "FINISH"}[state]
+        after = "none" if prior == role else prior
+        print(f"{verb} {title}   {len(files)} verified files, {amount(sum(info[2] for _, info in files.values()))}.")
+        for section in sorted(sections):
+            print(f"Profile path  {MODELS / section}")
+        if state == "prepared":
+            print("An earlier removal was interrupted. Restore the original files without deleting them.")
+        elif state == "committed":
+            print("This profile is already detached. Finish deleting the remaining verified staged files.")
+        else:
+            print("Remove only this bundled model and its signed GGUF, if present.")
+        print(f"Installation choice after this action  {prior if state == 'prepared' else after}")
+        print("The GPU runtime, other profiles and per-user model preferences stay unchanged.")
+        remove_confirm(verb, role)
+        print("Rechecking installed contents and exclusive access.", flush=True)
+        require(description(medium, role) == (title, entries) and removal_mounts(fd) == root_mount
+                and system_profile(root_mount) == profile
+                and removal_state(entries, role, profile[0], mount) == (state, prior, stage)
+                and inventory(entries, role, state, stage, mount) == (files, folders, sections),
+                "The media, selected profile or mounted files changed. Retry after inspection.")
+        with exclusive_files(files) as check:
+            inactive()
+            require(removal_mounts(fd) == root_mount and system_profile(root_mount) == profile,
+                    "The system profile or mount changed after verification.")
+            trusted_object(MODELS, mount, 0o755)
+            check()
+            if state == "prepared":
+                restore_staged(stage, sections, root_mount, profile[0], prior)
+                print(f"Restored {title}. Run removal again only if still desired.")
+                return
+            if state == "new":
+                stage.mkdir(mode=0o700)
+                committed = stage.with_suffix(".committed")
+                expected = prior
+                try:
+                    sync_folder(MODELS)
+                    set_profile(root_mount, prior, after)
+                    expected = after
+                    for name in sorted(sections):
+                        check()
+                        publish(MODELS / name, stage / name)
+                    sync_folder(stage)
+                    sync_folder(MODELS)
+                    inactive()
+                    check()
+                    publish(stage, committed)
+                except BaseException:
+                    if stage.is_dir():
+                        require(system_profile(root_mount)[0] == expected,
+                                "The installation choice changed. Inspect the unfinished removal before retrying.")
+                        restore_staged(stage, sections, root_mount, expected, prior)
+                    raise
+                stage = committed
+                sync_folder(MODELS)
+            try:
+                finish_staged(stage, files, folders, mount, check)
+            except BaseException:
+                print("The profile is detached. Retry the same signed removal to inspect and finish.",
+                      file=sys.stderr)
+                raise
+    print(f"Removed {title}. No services started and no per-user preferences changed.")
+
+
 def confirm(role):
     require(sys.stdin.isatty() and sys.stdout.isatty(), "This action needs an interactive terminal.")
     response = input(f"Type ADD {role} to confirm > ")
@@ -403,6 +727,7 @@ def confirm(role):
 
 def add(medium, role):
     title, entries = description(medium, role)
+    original = entries
     runtime = role == "runtime"
     base = RUNTIME.parent if runtime else MODELS
     check_at = checked_directory(base)
@@ -429,8 +754,12 @@ def add(medium, role):
     confirm(role)
     checked_directory(base, create=True)
     capacity(base, sizes, count)
-    with tempfile.TemporaryDirectory(prefix=".nautical-stage-", dir=base) as scratch:
-        stage = Path(scratch)
+    with ExitStack() as stack:
+        if not runtime:
+            stack.enter_context(model_lock())
+            require(not transaction_names(), "Resolve the interrupted model removal before adding a profile.")
+            require(missing_models(original) == entries, "The installed files changed. Inspect before adding.")
+        stage = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix=".nautical-stage-", dir=base)))
         if runtime:
             install_runtime(medium, entries, stage)
         else:
@@ -460,21 +789,26 @@ def listing(medium):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     sub = parser.add_subparsers(dest="action", required=True)
-    for action in ("list", "add"):
+    for action in ("list", "add", "remove"):
         command = sub.add_parser(action, allow_abbrev=False)
         if action == "add":
             command.add_argument("role", choices=ROLES)
+        if action == "remove":
+            command.add_argument("role", choices=("light", "full"))
         command.add_argument("--media", type=Path, required=True, help="Root of the mounted Nautical ISO")
     options = parser.parse_args()
     try:
-        if options.action == "add":
-            require(os.geteuid() == 0, "Adding a payload requires administrator privileges.")
+        if options.action != "list":
+            require(os.geteuid() == 0, "Changing a payload requires administrator privileges.")
         os.umask(0o022)
         medium = Medium(options.media)
         try:
             if options.action == "list":
                 return listing(medium)
-            add(medium, options.role)
+            if options.action == "add":
+                add(medium, options.role)
+            else:
+                remove(medium, options.role)
             return 0
         finally:
             os.close(medium.fd)

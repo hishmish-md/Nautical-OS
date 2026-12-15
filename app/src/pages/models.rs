@@ -1,7 +1,7 @@
 use crate::{
     Page, Ui,
     bridge::{Job, Reply},
-    model_status::{Choice, Install, Inventory, Profile, Server, Target, field, valid_alias},
+    model_status::{Choice, Install, Inventory, Server, Target, field, valid_alias},
     widgets::*,
 };
 use gtk::{Align, glib, prelude::*};
@@ -12,7 +12,9 @@ use std::{
 
 #[derive(Clone)]
 struct Panel {
-    install: Install,
+    heading: gtk::Label,
+    setup: gtk::Label,
+    settings: gtk::Button,
     inventory: Rc<RefCell<Inventory>>,
     preferred: Rc<RefCell<Option<String>>>,
     active: Rc<Cell<bool>>,
@@ -80,6 +82,11 @@ impl Panel {
         } else {
             Inventory::default()
         };
+        let install = Install::system();
+        let guide = install.guide(&installed);
+        self.heading.set_text(guide.title);
+        self.setup.set_text(&guide.detail);
+        self.settings.set_visible(guide.show_settings);
         let mut notices = Vec::new();
         if !list.ok {
             notices.push(list.message.trim().to_owned());
@@ -88,7 +95,7 @@ impl Panel {
                 "The manager returned an unfamiliar inventory. Review the details below.".into(),
             );
         } else {
-            if let Some(name) = self.install.preferred()
+            if let Some(name) = install.preferred()
                 && !installed.choices.iter().any(|m| m.target.flag() == name)
             {
                 notices.push(format!("The selected {name} files are missing or invalid. Check the installation media."));
@@ -99,7 +106,7 @@ impl Panel {
             }
             if installed.choices.is_empty() {
                 notices.push(
-                    "No usable model is registered yet. Import one below to enable Start model."
+                    "No usable model yet. Import a local file below or follow the Complete media guide."
                         .into(),
                 );
             }
@@ -111,7 +118,7 @@ impl Panel {
         let wanted = explicit
             .as_deref()
             .or(if server.active() { active } else { None })
-            .or(self.install.preferred());
+            .or(install.preferred());
         let index = installed.preferred(wanted);
         let names: Vec<_> = installed.choices.iter().map(Choice::label).collect();
         let refs: Vec<_> = names.iter().map(String::as_str).collect();
@@ -156,7 +163,7 @@ fn selection_changed(
         (true, false) => "This GGUF needs llama-server. Install it before starting the model.",
         (false, true) => "The manager checks compatibility and available memory before starting.",
         (false, false) => {
-            "Hugging Face models need the optional vLLM runtime from your Nautical USB."
+            "Hugging Face models need vLLM. See the Complete media guide for the optional runtime."
         }
     });
 }
@@ -225,13 +232,14 @@ pub(super) fn build(ui: &Rc<Ui>) -> gtk::ScrolledWindow {
     heading.append(&state);
     heading.append(&refresh);
     service.append(&heading);
-    service.append(&label(install.setup(), "muted"));
-    if install.profile == Profile::Full && install.fine_tuned == Some(false) {
-        let settings = button("Open assistant settings", "");
-        settings.set_halign(Align::Start);
-        ui.click(&settings, |u| u.goto(Page::Settings));
-        service.append(&settings);
-    }
+    let setup = label(install.setup(), "muted");
+    service.append(&setup);
+    service.append(&super::media::guide());
+    let settings = button("Open assistant settings", "");
+    settings.set_halign(Align::Start);
+    settings.set_visible(false);
+    ui.click(&settings, |u| u.goto(Page::Settings));
+    service.append(&settings);
     let server = row(8);
     let detail = label("Checking the local server…", "");
     detail.set_hexpand(true);
@@ -301,7 +309,9 @@ pub(super) fn build(ui: &Rc<Ui>) -> gtk::ScrolledWindow {
     let preferred = Rc::new(RefCell::new(None));
     let active = Rc::new(Cell::new(false));
     let panel = Panel {
-        install,
+        heading: title_text,
+        setup,
+        settings,
         inventory: inventory.clone(),
         preferred: preferred.clone(),
         active: active.clone(),
@@ -436,7 +446,7 @@ fn import_panel(
     let custom = card();
     custom.append(&title(
         "Import an existing model",
-        "Choose a trusted GGUF file to run on CPU. Hugging Face folders need the optional vLLM runtime from your Nautical USB.",
+        "Choose a trusted GGUF file for CPU use. Hugging Face folders need the optional vLLM runtime.",
     ));
     let fields = column(8);
     let location = row(8);

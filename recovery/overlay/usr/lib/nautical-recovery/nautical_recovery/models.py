@@ -210,13 +210,14 @@ class BackupEntry:
 
 @dataclass(frozen=True)
 class RestoreItem:
-    """Single file mapping for a non-destructive restore to a new path."""
+    """Single file or directory mapping for a non-destructive restore to a new path."""
 
     relative_path: str
     source_path: Path
     target_path: Path
     size_bytes: int
     is_dir: bool = False
+    mode: int = 0
 
 
 @dataclass(frozen=True)
@@ -228,6 +229,15 @@ class RestorePlan:
     items: tuple[RestoreItem, ...]
     total_bytes: int
     conflicts: tuple[str, ...] = field(default_factory=tuple)
+    unsupported: tuple[str, ...] = field(default_factory=tuple)
+
+    @property
+    def file_count(self) -> int:
+        return sum(1 for item in self.items if not item.is_dir)
+
+    @property
+    def dir_count(self) -> int:
+        return sum(1 for item in self.items if item.is_dir)
 
     @property
     def is_safe(self) -> bool:
@@ -243,3 +253,6 @@ class RestoreResult:
     restored_paths: tuple[Path, ...]
     skipped_paths: tuple[Path, ...]
     errors: tuple[str, ...]
+    restored_files: tuple[Path, ...] = field(default_factory=tuple)
+    restored_dirs: tuple[Path, ...] = field(default_factory=tuple)
+    unsupported: tuple[str, ...] = field(default_factory=tuple)

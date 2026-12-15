@@ -265,7 +265,12 @@ pub fn verify_directory_manifest(dir: &Path) -> Result<Option<usize>> {
 
 /// Verifies an optional sibling `<file>.sha256` manifest for a standalone `.gguf` file.
 pub fn verify_gguf_sidecar(gguf_path: &Path) -> Result<Option<usize>> {
-    let sidecar = Path::new(&format!("{}.sha256", gguf_path.display())).to_path_buf();
+    let mut sidecar = Path::new(&format!("{}.sha256", gguf_path.display())).to_path_buf();
+    let name = gguf_path.file_name().and_then(|s| s.to_str()).unwrap_or_default();
+    if !sidecar.is_file() && matches!(name, "light.gguf" | "full.gguf") {
+        // Signed media permits exactly one directory plus one GGUF per profile.
+        sidecar = gguf_path.with_extension("").join("nautical-gguf.sha256");
+    }
     if !sidecar.is_file() {
         return Ok(None);
     }
@@ -276,6 +281,11 @@ pub fn verify_gguf_sidecar(gguf_path: &Path) -> Result<Option<usize>> {
         )
     })?;
     let expected = parse_sha256sums(&content)?;
+    if expected.len() != 1 || !expected.contains_key(name) {
+        return Err(NauticalError::ChecksumError(
+            "the GGUF checksum must identify exactly the selected model".into(),
+        ));
+    }
     let parent = gguf_path.parent().unwrap_or_else(|| Path::new("."));
     verify_checksum_map(parent, &expected)?;
     Ok(Some(expected.len()))
