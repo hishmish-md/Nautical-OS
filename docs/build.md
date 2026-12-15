@@ -27,7 +27,7 @@ Confirm that `shipyard` can read the source tree and the verified packaging inpu
 export NAUTICAL_REVISION=$(git get-tar-commit-id < /path/to/source.tar)
 ```
 
-A clean Git checkout can record its own commit. Other source trees are marked `unversioned` unless you set the revision explicitly.
+A clean Git checkout can record its own commit. Other source trees are marked `unversioned` unless you set the revision explicitly. For a specific private build, match the authenticated `verified.json` revision and set `NAUTICAL_PKGREL` to its `pkgrel`. Preview 10 uses `10`. The source ID and release number identify the code and project packages. Exact Arch versions also depend on the mirrors and cached inputs. Compare the resulting package list with the original manifest.
 
 ## Select installed features
 
@@ -63,10 +63,14 @@ Once a protected Calamares package has been built, a trusted local rebuild can s
 Prepare a matched BNB4 model directory and GGUF file for each tier using the [private training workflow](../training/README.md). Never package optimizer state, arbitrary model code, a tokenizer from a different model or unapproved data. Keep the original license with each export. The example assumes the verified exports live outside the source checkout.
 
 ```bash
-bash build/model.sh light /exports/light/bnb4 /exports/light/model.gguf /exports/light/LICENSE
-bash build/model.sh full  /exports/full/bnb4  /exports/full/model.gguf  /exports/full/LICENSE
+bash build/model.sh light /exports/light/bnb4 /exports/light/light.gguf /exports/light/LICENSE
+bash build/model.sh full  /exports/full/bnb4  /exports/full/full.gguf  /exports/full/LICENSE
 bash build/release.sh both
 ```
+
+Treat each export directory as a verified [pair](../training/EXPORT.md). Retain the original pair and its independently stored receipt digest privately. The signer adapts metadata and adds a checksum for the CPU model. An installed model directory cannot replace the original export.
+
+Compare `$NAUTICAL_WORK/payload/nautical/runtime/requirements.txt` with `packaging/runtime/gpu-requirements.txt` before reusing a runtime. Use a fresh builder and workspace if they differ or the original environment is uncertain. The preview 10 source archive predates the automatic lock comparison.
 
 Use `complete` instead of `both` to build only the larger medium. The first Complete build installs the [locked vLLM environment](../packaging/runtime/gpu-requirements.txt) in its fixed prefix and creates a signed SquashFS runtime. The two model directories have separate signed manifests. Complete retains No model as a valid selection. Use the same build workspace and signer across the two editions for offline add-ons to work.
 

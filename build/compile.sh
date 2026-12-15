@@ -9,7 +9,13 @@ userhome=$(getent passwd "$BUILD_USER" | cut -d: -f6)
 project="$userhome/nautical"
 install -dm755 -o "$BUILD_USER" "$project"
 if (( $# == 0 )); then
-    mapfile -t compiled < <(catalog compile)
+    # Keep catalog failures distinct from a valid profile with no Rust crates.
+    selected=$(catalog compile)
+    if [[ -z $selected ]]; then
+        echo "No Rust modules selected for $NAUTICAL_PROFILE"
+        exit 0
+    fi
+    mapfile -t compiled <<< "$selected"
     set -- "${compiled[@]}"
 fi
 for module in "$@"; do

@@ -130,7 +130,13 @@ def main():
         print(json.dumps(release, indent=2))
     else:
         data = release[args.field]
-        print("\n".join(data) if isinstance(data, list) else data)
+        # Each line is one item consumed by mapfile in the build scripts.
+        # An empty list must yield zero lines, including for desktop-core.
+        if isinstance(data, list):
+            for item in data:
+                print(item)
+        else:
+            print(data)
 
 
 if __name__ == "__main__":

@@ -27,6 +27,13 @@ if [[ $mode != desktop ]]; then
         done
     done
     if [[ ! -s "$PAYLOAD/runtime/runtime.sfs" ]]; then bash build/gpu-runtime.sh; fi
+    # A valid signature alone can also describe an earlier dependency set.
+    lock=$PAYLOAD/runtime/requirements.txt
+    if [[ ! -f "$lock" || -L "$lock" ]] ||
+       ! cmp -s "$SRC/packaging/runtime/gpu-requirements.txt" "$lock"; then
+        echo "Runtime dependency lock mismatch. Rebuild on a clean builder with these pins." >&2
+        exit 1
+    fi
 fi
 if catalog modules | grep -x voice >/dev/null && [[ ! -s $ASSETS/ggml-base.en.bin || ! -s $ASSETS/WHISPER-LICENSE ]]; then
     bash build/voice.sh
