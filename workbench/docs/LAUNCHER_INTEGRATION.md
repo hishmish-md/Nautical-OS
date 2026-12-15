@@ -25,7 +25,7 @@ Properties:
 
 ## 2. Interactive Terminal Actions (`kitty` / `xterm`)
 Commands that display human-readable output or require a local TTY (especially
-`aur review`) **must** be launched inside a local terminal emulator so the user
+`aur review` and `aur diff`) **must** be launched inside a local terminal emulator so the user
 can read the full output and safety warnings.
 
 Example desktop/launcher command lines:
@@ -61,6 +61,5 @@ Example desktop/launcher command lines:
 
 ## 3. Launcher Safety Rules
 - Never invoke `nautical-workbench` via `sudo`, `pkexec`, or `polkit`.
-- Never pass `--opt-in` automatically on the user's behalf; let the user opt in
-  explicitly after reading the untrusted-code warning.
-- Never parse `aur review` output to auto-run `makepkg` or `pacman`.
+- Let the user choose `--opt-in` and `--save`. Never supply a confirmation for them.
+- Never parse review or comparison output to trigger a build or installation.

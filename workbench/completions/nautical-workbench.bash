@@ -44,10 +44,12 @@ _nautical_workbench() {
             ;;
         aur)
             if [[ ${COMP_CWORD} -eq 2 ]]; then
-                COMPREPLY=( $(compgen -W "status opt-in opt-out review help" -- "${cur}") )
+                COMPREPLY=( $(compgen -W "status opt-in opt-out review diff help" -- "${cur}") )
             elif [[ "${COMP_WORDS[2]}" == "status" ]]; then
                 COMPREPLY=( $(compgen -W "--json" -- "${cur}") )
             elif [[ "${COMP_WORDS[2]}" == "review" ]]; then
+                COMPREPLY=( $(compgen -W "--opt-in --save --help" -- "${cur}") )
+            elif [[ "${COMP_WORDS[2]}" == "diff" ]]; then
                 COMPREPLY=( $(compgen -W "--opt-in --help" -- "${cur}") )
             fi
             ;;

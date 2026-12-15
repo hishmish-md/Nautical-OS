@@ -28,7 +28,10 @@ fn cli_binary_help_status_and_catalog_work_offline() {
     assert!(help_text.contains("nautical-workbench"));
     assert!(help_text.contains("aur status|opt-in|opt-out|review"));
 
-    let status = Command::new(bin).args(["status", "--json"]).output().unwrap();
+    let status = Command::new(bin)
+        .args(["status", "--json"])
+        .output()
+        .unwrap();
     assert!(status.status.success());
     let status_json = String::from_utf8_lossy(&status.stdout);
     assert!(status_json.contains("\"offline\": true"));
@@ -51,13 +54,23 @@ fn cli_binary_help_status_and_catalog_work_offline() {
 fn cli_binary_blocks_aur_review_without_local_tty() {
     let bin = env!("CARGO_BIN_EXE_nautical-workbench");
     // Command::output() uses pipes (not a TTY), so `aur review` MUST refuse.
-    let out = Command::new(bin)
-        .args(["aur", "review", "--opt-in", "ripgrep-git"])
-        .output()
-        .unwrap();
-    assert!(!out.status.success());
-    let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(stderr.contains("local TTY") || stderr.contains("BLOCKED"));
+    let empty = unique_temp_dir("aur_blocked");
+    for args in [
+        vec!["aur", "review", "--opt-in", "ripgrep-git"],
+        vec!["aur", "review", "--opt-in", "--save", "ripgrep-git"],
+        vec!["aur", "diff", "--opt-in", "ripgrep-git"],
+        vec!["aur", "opt-in"],
+    ] {
+        let out = Command::new(bin)
+            .env("XDG_CONFIG_HOME", &empty)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(!out.status.success());
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(stderr.contains("local TTY") || stderr.contains("BLOCKED"));
+        assert!(!empty.exists());
+    }
 }
 
 #[test]
@@ -122,9 +135,10 @@ fn aur_opt_in_state_and_fixture_review_work_safely() {
     aur::opt_in(&ctx).unwrap();
     assert!(aur::is_opted_in_at(&state_file));
 
-    let clean_fixture =
-        fs::read(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/sample_pkgbuild.txt"))
-            .unwrap();
+    let clean_fixture = fs::read(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/sample_pkgbuild.txt"),
+    )
+    .unwrap();
     let report = aur::review_with_fetcher(&ctx, "nautical-example", false, |url| {
         assert_eq!(
             url,
@@ -139,14 +153,20 @@ fn aur_opt_in_state_and_fixture_review_work_safely() {
     assert!(report.contains("pkgname=nautical-example"));
 
     let mut malicious_fixture = fs::read(
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/malicious_control_chars.txt"),
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/malicious_control_chars.txt"),
     )
     .unwrap();
     malicious_fixture.extend_from_slice("\x1b[31mSPOOF\x1b[0m\r# fake\u{202E}\n".as_bytes());
 
     let mal_report =
-        aur::review_with_fetcher(&ctx, "spoofed-pkg", false, |_| Ok(malicious_fixture.clone()))
-            .unwrap();
+        aur::review_with_fetcher(
+            &ctx,
+            "spoofed-pkg",
+            false,
+            |_| Ok(malicious_fixture.clone()),
+        )
+        .unwrap();
     assert!(mal_report.contains("Neutralized"));
     assert!(mal_report.contains("ADVISORY PATTERNS DETECTED"));
     assert!(mal_report.contains("pipes data directly into `sh`"));
@@ -190,7 +210,8 @@ fn cli_docker_status_preflight_and_unit_file_meet_rootless_contract() {
 
     let unit_path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("systemd/user/docker.service");
     let unit = fs::read_to_string(unit_path).unwrap();
-    assert!(unit.contains("ExecStart=/usr/lib/nautical/dockerd-rootless.sh --host=unix://%t/docker.sock"));
+    assert!(unit
+        .contains("ExecStart=/usr/lib/nautical/dockerd-rootless.sh --host=unix://%t/docker.sock"));
     assert!(unit.contains("Delegate=yes"));
     assert!(unit.contains("Type=notify"));
     assert!(unit.contains("NotifyAccess=all"));

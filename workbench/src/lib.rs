@@ -69,6 +69,14 @@ pub fn execute(cmd: Command) -> Result<String, String> {
             let ctx = AurContext::detect();
             aur::review_pkg(&ctx, &package, opt_in_flag)
         }
+        Command::AurSave {
+            package,
+            opt_in_flag,
+        } => aur::save_review(&AurContext::detect(), &package, opt_in_flag),
+        Command::AurDiff {
+            package,
+            opt_in_flag,
+        } => aur::diff_pkg(&AurContext::detect(), &package, opt_in_flag),
         Command::DockerStatus { json } => {
             let env = RealDockerEnv::new();
             let report = docker::collect_status(&env);

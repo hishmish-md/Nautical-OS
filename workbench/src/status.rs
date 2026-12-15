@@ -349,7 +349,7 @@ pub fn render_text(report: &StatusReport) -> String {
         report
             .aur_state_path
             .as_ref()
-            .map(|p| p.display().to_string())
+            .map(|p| aur::display_path(p))
             .unwrap_or_else(|| "unavailable".to_string())
     ));
     out.push_str(&format!(

@@ -2,7 +2,7 @@
 
 Portable, zero-dependency Rust CLI for Nautical Arch Linux providing offline
 environment checks, curated distro capability profiles, loopback-only starter
-templates, and a strictly guarded, opt-in read-only AUR PKGBUILD reviewer.
+templates and opt-in AUR recipe review.
 
 ## Design Guarantees
 - **Zero external crate dependencies**: builds and tests completely offline
@@ -19,11 +19,9 @@ templates, and a strictly guarded, opt-in read-only AUR PKGBUILD reviewer.
   user socket `/run/user/<uid>/docker.sock`, explicit `DOCKER_HOST`, fail-safe on
   custom unit overrides). Never touches the system daemon, `docker` group, config
   files, Docker contexts, or firewall.
-- **Strict opt-in AUR review**: `aur review <pkg>` is non-root only, local-TTY
-  only, opt-in only, validates package names strictly, fetches only
-  `https://aur.archlinux.org/cgit/aur.git/plain/PKGBUILD?h=<pkg>` via
-  `curl --disable` with no redirects and size/time bounds, neutralizes control
-  characters, and never executes or installs downloaded code.
+- **AUR review** requires an ordinary user in a local terminal. Each opted-in
+  request fetches one PKGBUILD from aur.archlinux.org over HTTPS. Workbench
+  escapes terminal controls and never runs, builds or installs recipes.
 - **No offensive tools**: the `audit` profile is strictly defensive.
 
 ## Commands
@@ -40,8 +38,17 @@ nautical-workbench docker verify [--json]
 nautical-workbench aur status [--json]
 nautical-workbench aur opt-in
 nautical-workbench aur opt-out
-nautical-workbench aur review [--opt-in] <pkg>
+nautical-workbench aur review [--opt-in] [--save] <pkg>
+nautical-workbench aur diff [--opt-in] <pkg>
 ```
+
+## Compare an AUR recipe
+
+Run `nautical-workbench aur review --opt-in --save example` with the package
+base name in place of `example`. Read the text, then type `SAVE example` to
+keep a private, non-executable comparison copy. Press Enter to cancel.
+Later, run `nautical-workbench aur diff --opt-in example`. A match covers only
+the PKGBUILD text. Workbench never replaces an existing copy.
 
 ## Build, Test, and Install
 ```sh

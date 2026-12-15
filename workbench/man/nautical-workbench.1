@@ -30,12 +30,16 @@ nautical-workbench \- offline-first developer, hosting, defensive audit, and opt
 .br
 .B nautical-workbench aur review
 .RB [ \-\-opt-in ]
+.RB [ \-\-save ]
+.I pkg
+.br
+.B nautical-workbench aur diff
+.RB [ \-\-opt-in ]
 .I pkg
 .SH DESCRIPTION
 .B nautical-workbench
 provides local, offline-first developer workflows, curated distro capability
-profiles, loopback-only starter templates, and a strictly guarded, opt-in
-read-only AUR PKGBUILD reviewer for Nautical Arch Linux.
+profiles, loopback-only starter templates and opt-in AUR PKGBUILD review.
 .PP
 By default,
 .B nautical-workbench
@@ -127,17 +131,17 @@ is attached to a local TTY.
 .B aur opt-in
 Record explicit per-user opt-in at
 .IR $XDG_CONFIG_HOME/nautical-workbench/aur-opt-in
-(refused for root).
+(requires a regular user in a local terminal).
 .TP
 .B aur opt-out
-Remove the per-user AUR opt-in file.
+Remove the per-user opt-in marker. Saved comparisons remain in place.
 .TP
-.B aur review \fR[\fB\-\-opt-in\fR] \fIpkg\fR
+.B aur review \fR[\fB\-\-opt-in\fR] [\fB\-\-save\fR] \fIpkg\fR
 Fetch and display the AUR
 .B PKGBUILD
 for
 .I pkg
-in read-only mode. Refused unless:
+as escaped text. Both review and diff require the following conditions.
 .RS
 .IP 1. 3
 The caller is non-root (UID != 0).
@@ -165,7 +169,22 @@ with
 .BR \-\-disable
 (ignoring user curlrc), HTTPS-only, TLS 1.2+, zero redirects, and strict time
 and size bounds. Control characters and Unicode BiDi overrides are rendered
-harmlessly. Downloaded recipes are never executed or installed.
+harmlessly. Each request accepts up to 256 KiB and 16,384 lines of UTF-8.
+Downloaded recipes are never executed or installed.
+.IP
+With
+.BR \-\-save ,
+review the displayed text and type
+.B SAVE
+followed by a space and the exact package base name.
+Press Enter alone to cancel. Workbench saves the escaped text from this
+request without replacing any existing file.
+.TP
+.B aur diff \fR[\fB\-\-opt-in\fR] \fIpkg\fR
+Check the local baseline, fetch one recipe and compare lines.
+Minus identifies the saved line number and plus identifies the fetched line number.
+Large changes appear as a single replacement block.
+An unchanged recipe grants no approval and says nothing about other files.
 .SH SECURITY CONSIDERATIONS
 .SS Docker Privilege Warning
 .B dockerd
@@ -193,9 +212,15 @@ URLs, checksums, and PGP keys.
 .I $XDG_CONFIG_HOME/nautical-workbench/aur-opt-in
 Per-user manual opt-in marker file (defaults to
 .IR ~/.config/nautical-workbench/aur-opt-in ).
+.TP
+.I $XDG_CONFIG_HOME/nautical-workbench/aur-baselines/pkg.txt
+Private escaped comparison copy on Linux (file 0600, directory 0700).
+The configuration root defaults to
+.IR ~/.config .
+Move the old file aside yourself before saving a new baseline.
 .SH EXIT STATUS
 Returns 0 on success and non-zero on invalid arguments, refused safety checks,
-or runtime errors.
+or runtime errors. A successful comparison returns 0 whether or not the text changed.
 .SH SEE ALSO
 .BR makepkg (8),
 .BR pacman (8),

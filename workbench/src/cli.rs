@@ -25,6 +25,14 @@ pub enum Command {
         package: String,
         opt_in_flag: bool,
     },
+    AurSave {
+        package: String,
+        opt_in_flag: bool,
+    },
+    AurDiff {
+        package: String,
+        opt_in_flag: bool,
+    },
     DockerStatus {
         json: bool,
     },
@@ -98,7 +106,10 @@ fn parse_catalog(args: &[String]) -> Result<Command, String> {
             "--profile" | "-p" => {
                 idx += 1;
                 let Some(val) = args.get(idx) else {
-                    return Err("missing value for `--profile` (expected: development, hosting, audit)".to_string());
+                    return Err(
+                        "missing value for `--profile` (expected: development, hosting, audit)"
+                            .to_string(),
+                    );
                 };
                 profile = Some(ProfileKind::parse(val).ok_or_else(|| {
                     format!("unknown profile '{val}' (expected: development, hosting, audit)")
@@ -196,57 +207,63 @@ fn parse_aur(args: &[String]) -> Result<Command, String> {
             for a in &args[1..] {
                 match a.as_str() {
                     "--json" => json = true,
-                    other => {
-                        return Err(format!("unexpected argument '{other}' for `aur status`"));
-                    }
+                    _ => return Err("Expected `aur status [--json]`.".into()),
                 }
             }
             Ok(Command::AurStatus { json })
         }
         "opt-in" => {
             if args.len() > 1 {
-                return Err(format!("unexpected argument '{}' for `aur opt-in`", args[1]));
+                return Err("Unexpected argument for `aur opt-in`.".into());
             }
             Ok(Command::AurOptIn)
         }
         "opt-out" => {
             if args.len() > 1 {
-                return Err(format!("unexpected argument '{}' for `aur opt-out`", args[1]));
+                return Err("Unexpected argument for `aur opt-out`.".into());
             }
             Ok(Command::AurOptOut)
         }
-        "review" => {
+        action @ ("review" | "diff") => {
             let mut opt_in_flag = false;
+            let mut save = false;
             let mut package: Option<String> = None;
             for a in &args[1..] {
                 match a.as_str() {
-                    "--opt-in" => opt_in_flag = true,
+                    "--opt-in" if !opt_in_flag => opt_in_flag = true,
+                    "--save" if action == "review" && !save => save = true,
                     "-h" | "--help" => return Ok(Command::Help(Some("aur".to_string()))),
                     other if other.starts_with('-') => {
-                        return Err(format!(
-                            "unexpected flag '{other}' for `aur review`. Usage: nautical-workbench aur review [--opt-in] <pkg>"
-                        ));
+                        return Err(format!("Unexpected or repeated flag for `aur {action}`. See `nautical-workbench help aur`."));
                     }
                     pkg => {
                         if package.is_some() {
-                            return Err(format!("unexpected extra package argument '{pkg}'"));
+                            return Err("Supply one AUR package base name.".into());
                         }
                         package = Some(pkg.to_string());
                     }
                 }
             }
-            let package = package.ok_or_else(|| {
-                "missing <pkg> argument. Usage: nautical-workbench aur review [--opt-in] <pkg>"
-                    .to_string()
-            })?;
-            Ok(Command::AurReview {
-                package,
-                opt_in_flag,
+            let package = package.ok_or("Supply one AUR package base name.")?;
+            crate::aur::validate_package_name(&package)?;
+            Ok(if action == "diff" {
+                Command::AurDiff {
+                    package,
+                    opt_in_flag,
+                }
+            } else if save {
+                Command::AurSave {
+                    package,
+                    opt_in_flag,
+                }
+            } else {
+                Command::AurReview {
+                    package,
+                    opt_in_flag,
+                }
             })
         }
-        other => Err(format!(
-            "unknown `aur` action '{other}' (expected: status, opt-in, opt-out, review)"
-        )),
+        _ => Err("Unknown AUR action. Choose status, opt-in, opt-out, review or diff.".into()),
     }
 }
 
@@ -355,23 +372,23 @@ EXPLICIT DOCKER_HOST USAGE:
 "
         .to_string(),
         Some("aur") => "\
-nautical-workbench aur — Manual, opt-in, read-only AUR PKGBUILD review helper
+nautical-workbench aur — Inspect and compare untrusted PKGBUILD text
 
 USAGE:
   nautical-workbench aur status [--json]
   nautical-workbench aur opt-in
   nautical-workbench aur opt-out
-  nautical-workbench aur review [--opt-in] <pkg>
+  nautical-workbench aur review [--opt-in] [--save] <pkg>
+  nautical-workbench aur diff [--opt-in] <pkg>
 
-SECURITY REQUIREMENTS FOR `aur review`:
-  1. Must run as a non-root user (refused for root / UID 0)
-  2. Must be explicitly opted in via `aur opt-in` or `--opt-in`
-  3. Must run inside an interactive local TTY (refused in pipes/SSH/daemons)
-  4. Package name is strictly validated against Arch PKGBUILD naming rules
-  5. Fetches ONLY https://aur.archlinux.org/cgit/aur.git/plain/PKGBUILD?h=<pkg>
-     using `curl --disable` (no user config), HTTPS-only, no redirects,
-     bounded size and timeout
-  6. Renders control characters harmlessly; NEVER executes or installs code
+Use a local terminal as a regular user. Pass --opt-in for one request or
+use aur opt-in to remember consent. Both review and diff fetch one recipe
+from aur.archlinux.org over HTTPS. No redirects. Limit 256 KiB and 20 s.
+Review prints escaped text. With --save, type SAVE <pkg> after reading it
+to create a private comparison copy. An existing copy is never replaced.
+Diff shows removed (-) and added (+) lines. Opt-out leaves copies in
+$XDG_CONFIG_HOME/nautical-workbench/aur-baselines/ (default under ~/.config).
+No command executes, builds, installs or approves a recipe.
 "
         .to_string(),
         _ => "\
@@ -386,14 +403,14 @@ COMMANDS:
   catalog [--profile dev|hosting|audit] [--json]  Show curated distro profiles
   create --template rust|python|web|compose|host-demo <dir>  Create local starter in empty dir
   docker status|preflight|start|stop|verify       Opt-in rootless Docker user manager
-  aur status|opt-in|opt-out|review <pkg>          Manual opt-in AUR PKGBUILD review
+  aur status|opt-in|opt-out|review|diff           Opt-in AUR review and comparison
   version                                         Show version
 
 PRINCIPLES:
   - No administrative or network actions by default
   - No telemetry, no offensive tools, no fake results
   - Loopback-only (127.0.0.1) starter templates
-  - Manual, non-root, local-TTY-only read-only AUR review
+  - Manual AUR review for regular users in a local terminal
 "
         .to_string(),
     }
@@ -458,6 +475,35 @@ mod tests {
                 directory: "my-demo".to_string()
             }
         );
+    }
+
+    #[test]
+    fn aur_baseline_flags_are_explicit_and_bounded() {
+        assert_eq!(
+            parse_args(["aur", "review", "demo", "--save", "--opt-in"]).unwrap(),
+            Command::AurSave {
+                package: "demo".into(),
+                opt_in_flag: true
+            }
+        );
+        assert_eq!(
+            parse_args(["aur", "diff", "--opt-in", "demo"]).unwrap(),
+            Command::AurDiff {
+                package: "demo".into(),
+                opt_in_flag: true
+            }
+        );
+        for args in [
+            vec!["aur", "diff", "demo", "--save"],
+            vec!["aur", "review", "--save", "--save", "demo"],
+            vec!["aur", "review", "demo", "--save", "file"],
+            vec!["aur", "diff", "demo", "--opt-in", "--opt-in"],
+            vec!["aur", "review", "../demo"],
+            vec!["aur", "review", "--save"],
+            vec!["aur", "diff", "demo", "--force"],
+        ] {
+            assert!(parse_args(args).is_err());
+        }
     }
 
     #[test]

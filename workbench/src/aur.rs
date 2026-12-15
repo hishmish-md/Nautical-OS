@@ -1,5 +1,4 @@
 use std::env;
-use std::fs;
 use std::io::{self, IsTerminal, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -7,6 +6,12 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::json;
 
+mod baseline;
+mod storage;
+pub use baseline::{diff_pkg, save_review};
+
+const SOURCE: &str = "https://aur.archlinux.org/cgit/aur.git/plain/PKGBUILD?h=";
+const MAX_LINES: usize = 16_384;
 pub const MAX_PKGBUILD_BYTES: usize = 256 * 1024; // 256 KiB hard cap
 pub const CURL_CONNECT_TIMEOUT_SECS: &str = "10";
 pub const CURL_MAX_TIME_SECS: &str = "20";
@@ -20,22 +25,42 @@ pub struct AurContext {
 
 impl AurContext {
     pub fn detect() -> Self {
-        let state_file = state_file_path().unwrap_or_else(|_| PathBuf::from(".aur-opt-in"));
+        // Never use an opt-in marker from an untrusted project working directory.
         Self {
             is_root: detect_is_root(),
             is_local_tty: detect_is_local_tty(),
-            state_file,
+            state_file: state_file_path().unwrap_or_default(),
         }
+    }
+
+    fn require_local_user(&self) -> Result<(), String> {
+        if self.is_root || !self.is_local_tty {
+            return Err("BLOCKED. Use a local TTY as a regular user. Root, pipes and SSH sessions cannot review AUR recipes.".into());
+        }
+        Ok(())
+    }
+
+    fn request_url(&self, pkg: &str, one_shot: bool) -> Result<String, String> {
+        self.require_local_user()?;
+        if !one_shot && !is_opted_in_at(&self.state_file) {
+            return Err("BLOCKED. Add `--opt-in` for one request or enable `nautical-workbench aur opt-in`.".into());
+        }
+        build_pkgbuild_url(pkg)
     }
 }
 
 #[cfg(unix)]
-fn detect_is_root() -> bool {
+fn effective_uid() -> u32 {
     extern "C" {
         fn geteuid() -> u32;
     }
-    // SAFETY: `geteuid` is a standard POSIX syscall with no pointer arguments or side effects.
-    unsafe { geteuid() == 0 }
+    // SAFETY: POSIX geteuid has no arguments or side effects.
+    unsafe { geteuid() }
+}
+
+#[cfg(unix)]
+fn detect_is_root() -> bool {
+    effective_uid() == 0
 }
 
 #[cfg(not(unix))]
@@ -52,83 +77,69 @@ fn detect_is_local_tty() -> bool {
 }
 
 pub fn state_file_path() -> Result<PathBuf, String> {
-    if let Some(xdg) = env::var_os("XDG_CONFIG_HOME") {
-        if !xdg.is_empty() {
-            return Ok(PathBuf::from(xdg)
-                .join("nautical-workbench")
-                .join("aur-opt-in"));
-        }
+    let root = env::var_os("XDG_CONFIG_HOME")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| {
+            env::var_os("HOME")
+                .filter(|v| !v.is_empty())
+                .map(|p| PathBuf::from(p).join(".config"))
+        })
+        .or_else(|| {
+            env::var_os("APPDATA")
+                .filter(|_| cfg!(windows))
+                .map(PathBuf::from)
+        })
+        .filter(|p| {
+            p.is_absolute() && !p.components().any(|c| c == std::path::Component::ParentDir)
+        })
+        .ok_or("Choose an absolute XDG_CONFIG_HOME or HOME directory for AUR settings.")?;
+    Ok(root.join("nautical-workbench").join("aur-opt-in"))
+}
+
+pub(super) fn display_path(path: &Path) -> String {
+    if path.as_os_str().is_empty() {
+        return "unavailable".into();
     }
-    if let Some(home) = env::var_os("HOME") {
-        if !home.is_empty() {
-            return Ok(PathBuf::from(home)
-                .join(".config")
-                .join("nautical-workbench")
-                .join("aur-opt-in"));
-        }
-    }
-    if let Some(appdata) = env::var_os("APPDATA") {
-        if !appdata.is_empty() {
-            return Ok(PathBuf::from(appdata)
-                .join("nautical-workbench")
-                .join("aur-opt-in"));
-        }
-    }
-    Err("could not determine per-user config directory (set XDG_CONFIG_HOME or HOME)".to_string())
+    path.to_string_lossy().escape_default().to_string()
 }
 
 pub fn is_opted_in_at(path: &Path) -> bool {
-    match fs::read_to_string(path) {
-        Ok(contents) => contents
-            .lines()
-            .any(|line| line.trim() == "opted_in=true"),
-        Err(_) => false,
-    }
+    matches!(storage::read(path, false, 4096), Ok(Some(data)) if known_marker(&data))
+}
+
+const OPT_IN_PREFIX: &str = "# Nautical Workbench manual AUR opt-in state\nopted_in=true\nacknowledged_untrusted_code=true\ntimestamp_unix=";
+
+fn known_marker(data: &[u8]) -> bool {
+    std::str::from_utf8(data)
+        .ok()
+        .and_then(|s| s.strip_prefix(OPT_IN_PREFIX))
+        .and_then(|s| s.strip_suffix('\n'))
+        .is_some_and(|s| s.parse::<u64>().is_ok())
 }
 
 pub fn opt_in(ctx: &AurContext) -> Result<String, String> {
-    if ctx.is_root {
-        return Err(
-            "refusing `aur opt-in` as root: AUR review and makepkg must only be used by a non-root user."
-                .to_string(),
-        );
+    ctx.require_local_user()?;
+    if is_opted_in_at(&ctx.state_file) {
+        return Ok("AUR review is already enabled for this account.\n".into());
     }
-
-    if let Some(parent) = ctx.state_file.parent() {
-        fs::create_dir_all(parent)
-            .map_err(|e| format!("failed to create config directory '{}': {e}", parent.display()))?;
-    }
-
     let ts = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
-
-    let payload = format!(
-        "# Nautical Workbench manual AUR opt-in state\nopted_in=true\nacknowledged_untrusted_code=true\ntimestamp_unix={ts}\n"
-    );
-    fs::write(&ctx.state_file, payload)
-        .map_err(|e| format!("failed to write '{}': {e}", ctx.state_file.display()))?;
-
+        .unwrap_or_default()
+        .as_secs();
+    let payload = format!("{OPT_IN_PREFIX}{ts}\n");
+    storage::publish(&ctx.state_file, false, payload.as_bytes())?;
     Ok(format!(
-        "Recorded manual AUR opt-in at {}.\n\
-         WARNING: AUR packages are untrusted, community-maintained build scripts.\n\
-         `nautical-workbench aur review <pkg>` ONLY fetches and displays the PKGBUILD\n\
-         for manual inspection; it never executes or installs downloaded code.\n",
-        ctx.state_file.display()
+        "Recorded manual AUR opt-in at {}.\nCommunity PKGBUILDs are untrusted code. Only review and diff fetch text. Neither executes it.\n",
+        display_path(&ctx.state_file)
     ))
 }
 
 pub fn opt_out(ctx: &AurContext) -> Result<String, String> {
-    if ctx.state_file.exists() {
-        fs::remove_file(&ctx.state_file)
-            .map_err(|e| format!("failed to remove '{}': {e}", ctx.state_file.display()))?;
-        Ok(format!(
-            "Removed AUR opt-in state at {}. AUR review is now disabled.\n",
-            ctx.state_file.display()
-        ))
+    if storage::remove_opt_in(&ctx.state_file)? {
+        Ok("AUR opt-in removed. Local review baselines remain private.\n".into())
     } else {
-        Ok("AUR opt-in is already disabled.\n".to_string())
+        Ok("AUR opt-in is already disabled.\n".into())
     }
 }
 
@@ -152,10 +163,22 @@ pub fn render_aur_status(ctx: &AurContext, as_json: bool) -> String {
              Privilege:      {}\n\
              Local TTY:      {}\n\
              Review allowed: {}\n",
-            if opted_in { "enabled" } else { "disabled (default)" },
-            ctx.state_file.display(),
-            if ctx.is_root { "root (BLOCKED)" } else { "non-root (ok)" },
-            if ctx.is_local_tty { "yes (ok)" } else { "no (BLOCKED)" },
+            if opted_in {
+                "enabled"
+            } else {
+                "disabled (default)"
+            },
+            display_path(&ctx.state_file),
+            if ctx.is_root {
+                "root (BLOCKED)"
+            } else {
+                "non-root (ok)"
+            },
+            if ctx.is_local_tty {
+                "yes (ok)"
+            } else {
+                "no (BLOCKED)"
+            },
             if opted_in && !ctx.is_root && ctx.is_local_tty {
                 "yes"
             } else {
@@ -171,45 +194,24 @@ pub fn render_aur_status(ctx: &AurContext, as_json: bool) -> String {
 /// - Allowed characters: `[a-z0-9@._+-]`
 /// - Disallows `..` sequences and any URL/shell metacharacters
 pub fn validate_package_name(name: &str) -> Result<(), String> {
-    if name.is_empty() {
-        return Err("invalid AUR package name: must not be empty".to_string());
-    }
-    if name.len() > 64 {
-        return Err(format!(
-            "invalid AUR package name '{name}': exceeds 64 characters"
-        ));
-    }
-    if name.contains("..") {
-        return Err(format!(
-            "invalid AUR package name '{name}': '..' is not allowed"
-        ));
-    }
-    let bytes = name.as_bytes();
-    let first = bytes[0];
-    if !(first.is_ascii_lowercase() || first.is_ascii_digit()) {
-        return Err(format!(
-            "invalid AUR package name '{name}': must start with a lowercase letter or digit [a-z0-9]"
-        ));
-    }
-    for &b in bytes {
-        let valid = b.is_ascii_lowercase()
-            || b.is_ascii_digit()
-            || matches!(b, b'@' | b'.' | b'_' | b'+' | b'-');
-        if !valid {
-            return Err(format!(
-                "invalid AUR package name '{name}': contains disallowed character '{}' (allowed: [a-z0-9@._+-])",
-                char::from(b).escape_default()
-            ));
-        }
+    if name.is_empty()
+        || name.len() > 64
+        || name.contains("..")
+        || !(name.as_bytes()[0].is_ascii_lowercase() || name.as_bytes()[0].is_ascii_digit())
+        || !name.bytes().all(|b| {
+            b.is_ascii_lowercase()
+                || b.is_ascii_digit()
+                || matches!(b, b'@' | b'.' | b'_' | b'+' | b'-')
+        })
+    {
+        return Err("Invalid AUR name. Use 1–64 lowercase letters, digits or @._+-, start with a letter or digit and avoid consecutive dots.".into());
     }
     Ok(())
 }
 
 pub fn build_pkgbuild_url(name: &str) -> Result<String, String> {
     validate_package_name(name)?;
-    Ok(format!(
-        "https://aur.archlinux.org/cgit/aur.git/plain/PKGBUILD?h={name}"
-    ))
+    Ok(format!("{SOURCE}{name}"))
 }
 
 /// Builds hardened `curl` arguments:
@@ -219,6 +221,9 @@ pub fn build_pkgbuild_url(name: &str) -> Result<String, String> {
 pub fn build_curl_args(url: &str) -> Vec<String> {
     vec![
         "--disable".to_string(),
+        "--globoff".to_string(),
+        "--noproxy".to_string(),
+        "*".to_string(),
         "--proto".to_string(),
         "=https".to_string(),
         "--proto-redir".to_string(),
@@ -228,7 +233,8 @@ pub fn build_curl_args(url: &str) -> Vec<String> {
         "--tlsv1.2".to_string(),
         "--fail".to_string(),
         "--silent".to_string(),
-        "--show-error".to_string(),
+        "--write-out".to_string(),
+        "\n%{http_code}".to_string(),
         "--connect-timeout".to_string(),
         CURL_CONNECT_TIMEOUT_SECS.to_string(),
         "--max-time".to_string(),
@@ -240,96 +246,100 @@ pub fn build_curl_args(url: &str) -> Vec<String> {
     ]
 }
 
-pub fn fetch_pkgbuild_with_curl(url: &str) -> Result<Vec<u8>, String> {
-    let args = build_curl_args(url);
-    let mut child = Command::new("curl")
-        .args(&args)
+fn fetch_pkgbuild_with_curl(url: &str) -> Result<Vec<u8>, String> {
+    validate_package_name(url.strip_prefix(SOURCE).ok_or("Unknown AUR endpoint.")?)?;
+    let mut child = Command::new("/usr/bin/curl")
+        .args(build_curl_args(url))
+        .env_clear()
+        .env("LANG", "C")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
+        .stderr(Stdio::null())
         .spawn()
-        .map_err(|e| format!("failed to launch `curl`: {e}"))?;
+        .map_err(|_| "Could not start /usr/bin/curl.")?;
 
+    // Include the 4-byte HTTP status trailer plus one byte to detect excess input.
     let mut buf = Vec::new();
-    let mut truncated = false;
-    if let Some(stdout) = child.stdout.take() {
-        let mut limited = stdout.take((MAX_PKGBUILD_BYTES + 1) as u64);
-        limited
-            .read_to_end(&mut buf)
-            .map_err(|e| format!("failed reading PKGBUILD from curl: {e}"))?;
-        if buf.len() > MAX_PKGBUILD_BYTES {
-            truncated = true;
-            let _ = child.kill();
-        }
+    let result = child
+        .stdout
+        .take()
+        .expect("piped stdout")
+        .take((MAX_PKGBUILD_BYTES + 5) as u64)
+        .read_to_end(&mut buf);
+    if result.is_err() || buf.len() > MAX_PKGBUILD_BYTES + 4 {
+        let _ = child.kill();
     }
-
-    let mut err_buf = String::new();
-    if let Some(mut stderr) = child.stderr.take() {
-        let _ = stderr.read_to_string(&mut err_buf);
-    }
-
     let status = child
         .wait()
-        .map_err(|e| format!("failed waiting for `curl`: {e}"))?;
-
-    if truncated {
-        return Err(format!(
-            "refused PKGBUILD: response exceeded maximum allowed size of {} bytes",
-            MAX_PKGBUILD_BYTES
-        ));
+        .map_err(|_| "Could not wait for the AUR request.")?;
+    if result.is_err() || !status.success() {
+        return Err(
+            "AUR download failed. Check the package base name, connection and 256 KiB limit."
+                .into(),
+        );
     }
-
-    if !status.success() {
-        let detail = err_buf.trim();
-        return Err(format!(
-            "curl failed to fetch PKGBUILD from {url}: {}",
-            if detail.is_empty() {
-                format!("exit status {status}")
-            } else {
-                detail.to_string()
-            }
-        ));
-    }
-
-    Ok(buf)
+    decode_response(buf)
 }
 
-/// Renders all ASCII/Unicode control characters and BiDi overrides harmlessly
-/// so untrusted PKGBUILDs cannot inject terminal escape sequences or spoof lines.
+fn decode_response(mut data: Vec<u8>) -> Result<Vec<u8>, String> {
+    // curl --fail alone does not reject 3xx response bodies.
+    if data.len() > MAX_PKGBUILD_BYTES + 4 || !data.ends_with(b"\n200") {
+        return Err(
+            "AUR response rejected. Only a direct HTTP 200 response up to 256 KiB is accepted."
+                .into(),
+        );
+    }
+    data.truncate(data.len() - 4);
+    Ok(data)
+}
+
+/// Preserve newline boundaries. Escape even literal backslashes so an actual
+/// escape character remains distinguishable from a printed sequence such as \x1b.
 pub fn sanitize_for_terminal(raw: &[u8]) -> (String, usize) {
+    use std::fmt::Write;
     let text = String::from_utf8_lossy(raw);
     let mut out = String::with_capacity(text.len());
-    let mut neutralized = 0usize;
-
+    let mut neutralized = 0;
     for ch in text.chars() {
         match ch {
-            '\n' | '\t' => out.push(ch),
-            c if (c as u32) < 0x20 || c == '\x7f' => {
-                use std::fmt::Write;
+            '\\' => out.push_str("\\\\"),
+            '\n' | ' '..='~' => out.push(ch),
+            c if c.is_ascii() => {
                 let _ = write!(out, "\\x{:02x}", c as u32);
                 neutralized += 1;
             }
-            c if ('\u{0080}'..='\u{009f}').contains(&c) || is_bidi_control(c) => {
-                use std::fmt::Write;
+            c => {
                 let _ = write!(out, "\\u{{{:04x}}}", c as u32);
                 neutralized += 1;
             }
-            c => out.push(c),
         }
     }
-
     (out, neutralized)
 }
 
-fn is_bidi_control(c: char) -> bool {
-    matches!(
-        c,
-        '\u{061C}'
-            | '\u{200E}'
-            | '\u{200F}'
-            | '\u{202A}'..='\u{202E}'
-            | '\u{2066}'..='\u{2069}'
-    )
+struct Recipe {
+    text: String,
+    neutralized: usize,
+}
+
+fn retrieve<F>(url: &str, fetcher: F) -> Result<Recipe, String>
+where
+    F: FnOnce(&str) -> Result<Vec<u8>, String>,
+{
+    let data = fetcher(url)?;
+    if data.len() > MAX_PKGBUILD_BYTES {
+        return Err("PKGBUILD exceeds 256 KiB.".into());
+    }
+    let text = std::str::from_utf8(&data).map_err(|_| "Expected UTF-8 PKGBUILD text.")?;
+    if text.trim().is_empty()
+        || text.trim_start().starts_with('<')
+        || text.contains('\0')
+        || text.split_inclusive('\n').count() > MAX_LINES
+    {
+        return Err("Expected a nonempty text recipe with at most 16,384 lines. HTML and binary responses are refused.".into());
+    }
+    let (text, neutralized) = sanitize_for_terminal(&data);
+    Ok(Recipe { text, neutralized })
 }
 
 /// Read-only advisory check for common high-risk shell patterns in PKGBUILDs.
@@ -347,8 +357,14 @@ pub fn scan_suspicious_indicators(sanitized: &str) -> Vec<String> {
         ("chmod +s", "sets SUID/SGID permission bit"),
         ("base64 -d", "decodes embedded base64 payload"),
         ("eval ", "uses shell `eval`"),
-        ("'skip'", "contains `SKIP` checksum entry (verify source integrity manually)"),
-        ("\"skip\"", "contains `SKIP` checksum entry (verify source integrity manually)"),
+        (
+            "'skip'",
+            "contains `SKIP` checksum entry (verify source integrity manually)",
+        ),
+        (
+            "\"skip\"",
+            "contains `SKIP` checksum entry (verify source integrity manually)",
+        ),
         ("http://", "references plaintext `http://` URL"),
     ];
 
@@ -373,100 +389,46 @@ pub fn review_with_fetcher<F>(
 where
     F: FnOnce(&str) -> Result<Vec<u8>, String>,
 {
-    if ctx.is_root {
-        return Err(
-            "BLOCKED: `aur review` is refused for root (UID 0). Run as a normal non-root user."
-                .to_string(),
-        );
-    }
+    let url = ctx.request_url(pkg, opt_in_flag)?;
+    let recipe = retrieve(&url, fetcher)?;
+    Ok(render_review(pkg, &url, &recipe))
+}
 
-    if !ctx.is_local_tty {
-        return Err(
-            "BLOCKED: `aur review` is only allowed in an interactive local TTY (not pipes, daemons, or SSH sessions). Open a local terminal (e.g., kitty or xterm) and run the command directly."
-                .to_string(),
-        );
-    }
-
-    let opted_in = opt_in_flag || is_opted_in_at(&ctx.state_file);
-    if !opted_in {
-        return Err(format!(
-            "BLOCKED: AUR support is opt-in only.\n\
-             Enable per-user opt-in with `nautical-workbench aur opt-in` (writes {}) or pass `--opt-in` explicitly.",
-            ctx.state_file.display()
-        ));
-    }
-
-    let url = build_pkgbuild_url(pkg)?;
-    let raw = fetcher(&url)?;
-    if raw.len() > MAX_PKGBUILD_BYTES {
-        return Err(format!(
-            "refused PKGBUILD: response exceeded maximum allowed size of {} bytes",
-            MAX_PKGBUILD_BYTES
-        ));
-    }
-
-    let (sanitized, neutralized_count) = sanitize_for_terminal(&raw);
-    let advisories = scan_suspicious_indicators(&sanitized);
-
-    let mut out = String::new();
-    out.push_str("========================================================================\n");
-    out.push_str("UNTRUSTED CODE WARNING — AUR PKGBUILD READ-ONLY REVIEW\n");
-    out.push_str("========================================================================\n");
-    out.push_str(&format!("Package: {pkg}\n"));
-    out.push_str(&format!("Source:  {url}\n"));
-    out.push_str("Action:  READ-ONLY inspection (nothing was executed or installed)\n");
-    out.push_str(
-        "Risk:    AUR PKGBUILDs are arbitrary bash scripts submitted by third parties.\n\
-         Running `makepkg` executes `prepare()`, `build()`, `check()`, and `package()`\n\
-         with your user privileges. Malicious recipes can steal credentials or tamper\n\
-         with your files. Always verify before building.\n",
+fn heading(pkg: &str, url: &str, recipe: &Recipe) -> String {
+    let mut out = format!(
+        "UNTRUSTED CODE WARNING — AUR PKGBUILD\nPackage  {pkg}\nSource   {url}\n\
+         Community code can change your files. Workbench never executes or installs it.\n\
+         Backslashes are doubled. Control and non-ASCII characters appear as escapes.\n"
     );
-
-    if neutralized_count > 0 {
+    if recipe.neutralized > 0 {
         out.push_str(&format!(
-            "\n[!] SECURITY NOTICE: Neutralized {neutralized_count} control/escape/BiDi character(s) for safe terminal display.\n"
+            "Neutralized {} control or non-ASCII characters in the fetched text.\n",
+            recipe.neutralized
         ));
     }
-
-    if !advisories.is_empty() {
-        out.push_str("\n[!] ADVISORY PATTERNS DETECTED (manual verification required):\n");
-        for note in &advisories {
-            out.push_str(&format!("    - {note}\n"));
+    let notes = scan_suspicious_indicators(&recipe.text);
+    if !notes.is_empty() {
+        out.push_str("\nADVISORY PATTERNS DETECTED\n");
+        for note in notes {
+            out.push_str(&format!("  - {note}\n"));
         }
     }
+    out
+}
 
+fn render_review(pkg: &str, url: &str, recipe: &Recipe) -> String {
+    let mut out = heading(pkg, url, recipe);
     out.push_str("\n--- BEGIN SANITIZED PKGBUILD ---\n");
-    for (idx, line) in sanitized.lines().enumerate() {
-        out.push_str(&format!("{:>4} | {line}\n", idx + 1));
+    for (idx, line) in recipe.text.lines().enumerate() {
+        out.push_str(&format!("{:>5} | {line}\n", idx + 1));
     }
-    out.push_str("--- END SANITIZED PKGBUILD ---\n\n");
-
-    out.push_str("Manual Verification & Safe Build Checklist (non-root only):\n");
-    out.push_str(&format!(
-        "  1. Clone the AUR git repository into a clean working directory:\n\
-         \x20    git clone https://aur.archlinux.org/{pkg}.git && cd {pkg}\n"
-    ));
-    out.push_str(
-        "  2. Inspect full git history, maintainers, and recent diffs:\n\
-         \x20    git log -p -n 5\n\
-         \x20    diff -u PKGBUILD <(git show HEAD~1:PKGBUILD)  # compare against prior revision\n",
-    );
-    out.push_str(
-        "  3. Inspect ALL files in the repo (including *.install scripts, patches, and .SRCINFO):\n\
-         \x20    ls -la && cat .SRCINFO\n",
-    );
-    out.push_str(
-        "  4. Verify upstream `url=`, `source=()`, `sha256sums=`/`b2sums=`, and `validpgpkeys=`\n\
-         \x20    against the official upstream project release.\n",
-    );
-    out.push_str(
-        "  5. Only after you trust the recipe and upstream sources, build as a NON-ROOT user:\n\
-         \x20    makepkg -s\n\
-         \x20    tar -tf *.pkg.tar.*   # inspect packaged files before installing\n\
-         \x20    sudo pacman -U <reviewed-package>.pkg.tar.zst\n",
-    );
-
-    Ok(out)
+    if !recipe.text.ends_with('\n') {
+        out.push_str("      | [No final newline]\n");
+    }
+    out.push_str("--- END SANITIZED PKGBUILD ---\n\n\
+        Review repository history (git log -p -n 5), patches, install hooks and upstream signatures.\n\
+        Even makepkg -s executes recipe code. This display cannot establish trust.\n");
+    out
 }
 
 #[cfg(test)]
@@ -509,11 +471,28 @@ mod tests {
         assert!(args.windows(2).any(|w| w == ["--proto", "=https"]));
         assert!(args.windows(2).any(|w| w == ["--max-redirs", "0"]));
         assert!(!args.iter().any(|a| a == "-L" || a == "--location"));
+        assert!(args.windows(2).any(|w| w == ["--noproxy", "*"]));
+        assert!(args
+            .windows(2)
+            .any(|w| w == ["--write-out", "\n%{http_code}"]));
+        assert_eq!(
+            decode_response(b"recipe\n\n200".to_vec()).unwrap(),
+            b"recipe\n"
+        );
+        for response in [
+            b"body\n302".to_vec(),
+            b"body\n404".to_vec(),
+            b"missing".to_vec(),
+            vec![b'a'; MAX_PKGBUILD_BYTES + 5],
+        ] {
+            assert!(decode_response(response).is_err());
+        }
     }
 
     #[test]
     fn sanitizes_ansi_cr_and_bidi_controls() {
-        let malicious = "pkgname=evil\r# harmless\n\x1b[31mred\x1b[0m\u{202E}txt.exe\x07\n".as_bytes();
+        let malicious =
+            "pkgname=evil\r# harmless\n\x1b[31mred\x1b[0m\u{202E}txt.exe\x07\n".as_bytes();
         let (clean, count) = sanitize_for_terminal(malicious);
         assert!(count >= 5);
         assert!(!clean.contains('\x1b'));
@@ -527,8 +506,7 @@ mod tests {
 
     #[test]
     fn enforces_root_tty_and_opt_in_guards() {
-        let base_state = env::temp_dir().join("nautical_workbench_nonexistent_optin_test");
-        let _ = fs::remove_file(&base_state);
+        let base_state = PathBuf::new();
 
         let root_ctx = AurContext {
             is_root: true,

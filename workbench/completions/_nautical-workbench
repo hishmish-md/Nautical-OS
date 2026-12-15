@@ -8,7 +8,7 @@ _nautical-workbench() {
         'catalog:Curated development, hosting, and defensive audit profiles'
         'create:Scaffold a local loopback-only starter project in an empty directory'
         'docker:Opt-in user-session rootless Docker manager'
-        'aur:Manual opt-in read-only AUR PKGBUILD review helper'
+        'aur:Inspect and compare untrusted AUR recipes'
         'version:Show version'
     )
 
@@ -54,9 +54,12 @@ _nautical-workbench() {
                     'status[Show AUR opt-in and TTY status]' \
                     'opt-in[Record per-user AUR opt-in]' \
                     'opt-out[Remove per-user AUR opt-in]' \
-                    'review[Fetch and display a PKGBUILD for manual review]'
+                    'review[Fetch one PKGBUILD for review]' \
+                    'diff[Compare a fetched recipe with the private baseline]'
             elif [[ "${words[3]}" == "review" ]]; then
-                _arguments '--opt-in[Explicit one-shot opt-in]' '--help[Show help]' '1:aur package name:'
+                _arguments '--opt-in[Allow this request]' '--save[Offer to create a private baseline]' '--help[Show help]'
+            elif [[ "${words[3]}" == "diff" ]]; then
+                _arguments '--opt-in[Allow this request]' '--help[Show help]'
             elif [[ "${words[3]}" == "status" ]]; then
                 _arguments '--json[Output JSON]'
             fi
