@@ -168,7 +168,10 @@ pub(super) fn build(ui: &Rc<Ui>) -> gtk::ScrolledWindow {
     );
     appearance.append(&glass);
     appearance.append(&motion);
-    appearance.append(&label("Ctrl+L   Focus the message\nCtrl+N   New chat\nCtrl+Space   Hold to dictate\nCtrl+,   Open settings", "muted"));
+    appearance.append(&label(
+        "Ctrl+L   Focus the message\nCtrl+N   New chat\nAlt+Shift+A   Hold to dictate (Super+Shift+A globally in Hyprland)\nCtrl+,   Open settings",
+        "muted",
+    ));
     tabs.add_titled(&appearance, Some("desktop"), "Appearance");
     let access = card();
     access.append(&title("Permissions and activity", "The assistant can only request registered operations. Review each change before approving it."));
@@ -219,6 +222,33 @@ pub(super) fn build(ui: &Rc<Ui>) -> gtk::ScrolledWindow {
     access.append(&actions);
     access.append(&result);
     tabs.add_titled(&access, Some("permissions"), "Permissions");
+    let about = card();
+    about.append(&title(
+        &format!("Nautical OS Assistant {}", env!("CARGO_PKG_VERSION")),
+        "Deep Space Minimal · Local-first Arch desktop and typed system assistant.",
+    ));
+    let about_div = gtk::Separator::new(gtk::Orientation::Horizontal);
+    about_div.add_css_class("divider");
+    about.append(&about_div);
+    about.append(&title(
+        "Starfield Wallpaper Attribution (heic1215a)",
+        "Hubble image of MACS J0717 with mass overlay — Source: https://esahubble.org/images/heic1215a/",
+    ));
+    let hubble_credit = label(
+        "Credit: NASA, ESA, Harald Ebeling (University of Hawaii at Manoa) & Jean-Paul Kneib (LAM) — Source: ESA/Hubble\n\
+         License: CC BY 4.0 (https://esahubble.org/copyright/; 2012 Wikimedia Commons mirror notes CC BY 3.0 Unported).\n\
+         Modifications: Center-cropped 7 px horizontally and Lanczos-scaled from 4000×2246 to 3840×2160 (and 1920×1080 for GRUB). No ESA, NASA, or Hubble endorsement is implied.",
+        "muted",
+    );
+    hubble_credit.set_selectable(true);
+    about.append(&hubble_credit);
+    about.append(&label(
+        "Light wallpaper: Original Nautical OS pale-blue/silver daylight artwork.\n\
+         Typography, icons & cursors: IBM Plex Sans & Arabic (OFL-1.1), CaskaydiaCove Nerd Font (OFL-1.1), Papirus Icon Theme (GPL-3.0-or-later), papirus-folders (MIT), Bibata-Modern-Ice (GPL-3.0-or-later).\n\
+         Full notices: /usr/share/licenses/nautical-identity/CREDITS.md",
+        "muted",
+    ));
+    tabs.add_titled(&about, Some("about"), "About");
     let controls = row(8);
     let spacer = column(0);
     spacer.set_hexpand(true);

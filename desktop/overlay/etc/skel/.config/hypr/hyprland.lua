@@ -321,7 +321,7 @@ hl.bind(mod .. " + S", hl.dsp.exec_cmd("nautical-launch-ui --sidebar"))
 hl.bind(mod .. " + SHIFT + Space", hl.dsp.exec_cmd("nautical-launch-ui --float"))
 hl.bind(mod .. " + SHIFT + Comma", hl.dsp.exec_cmd("nautical-launch-ui --settings"))
 hl.bind(mod .. " + SHIFT + D", hl.dsp.exec_cmd("nautical-launch-ui --diagnostics"))
-hl.bind(mod .. " + SHIFT + V", hl.dsp.exec_cmd("nautical-launch-ui --voice"))
+hl.bind(mod .. " + SHIFT + A", hl.dsp.exec_cmd("nautical-launch-ui --voice"))
 
 -- Screenshots
 hl.bind("Print", hl.dsp.exec_cmd("nautical-screenshot region"))

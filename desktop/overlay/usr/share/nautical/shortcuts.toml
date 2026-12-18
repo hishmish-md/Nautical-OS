@@ -53,8 +53,8 @@ description = "Open Nautical Diagnostics"
 
 [[shortcut]]
 category = "Nautical UI"
-keys = "SUPER + Shift + V"
-description = "Trigger Nautical Voice"
+keys = "SUPER + Shift + A"
+description = "Trigger Nautical Voice (global; hold Alt + Shift + A inside chat)"
 
 [[shortcut]]
 category = "Desktop"

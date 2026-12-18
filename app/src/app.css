@@ -4,7 +4,7 @@ window.nautical {
     background: @base;
     border-color: @edge;
     box-shadow: 0 0 0 1px @edge;
-    font-family: "Inter", "Adwaita Sans", "Cantarell", sans-serif;
+    font-family: "IBM Plex Sans", "IBM Plex Sans Arabic", "Inter", sans-serif;
     font-size: 14px;
 }
 window.nautical headerbar {
@@ -102,9 +102,29 @@ window.nautical headerbar windowcontrols button:hover {
 .nautical .banner-subtitle {font-size: 14px; color: #e1edff; font-weight: 460;}
 .nautical .card, .nautical .suggestion, .nautical .prompt, .nautical .reply {
     background: @surface; color: @ink;
-    border: 1px solid @edge; border-radius: 15px;
-    padding: 18px;
-    box-shadow: 0 2px 5px rgba(20,43,76,0.025);
+    border: 1px solid @edge; border-radius: 10px;
+    padding: 16px;
+    box-shadow: none;
+}
+.nautical .approval-card {
+    background: @amber_bg;
+    color: @ink;
+    border: 2px solid @amber;
+    border-radius: 10px;
+    padding: 16px;
+}
+.nautical .approval-card.high-risk {
+    background: @coral_bg;
+    border-color: @coral;
+}
+.nautical .approval-badge {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.9px;
+    color: @amber;
+}
+.nautical .approval-card.high-risk .approval-badge {
+    color: @coral;
 }
 .nautical button.suggestion {padding: 15px 16px; font-weight: 450;}
 .nautical button.suggestion:hover {background: @hover; border-color: @strong;}
@@ -132,7 +152,7 @@ window.nautical headerbar windowcontrols button:hover {
 .nautical .project-name {font-size: 14px; font-weight: 620;}
 .nautical .compact-card {padding: 11px 12px; border-radius: 12px;}
 .nautical .pill {padding: 4px 9px; border-radius: 8px; color: @accent; background: @selected; font-size: 12px; font-weight: 600;}
-.nautical .mono {font-family: "JetBrains Mono", monospace; font-size: 13px;}
+.nautical .mono {font-family: "CaskaydiaCove Nerd Font", "JetBrainsMono Nerd Font", monospace; font-size: 13px;}
 .nautical .snippet {
     padding: 9px 13px 14px;
     border: 1px solid @edge;

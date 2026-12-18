@@ -90,7 +90,7 @@ The installer requires an empty target. An existing Nautical installation also c
 
 In SDDM, press **F1** to cycle sessions, **F2** to switch accounts and **Enter** to sign in. Choose **Hyprland** for the main desktop, or **Nautical Fallback (Openbox X11)** for virtual graphics compatibility. A fresh VM normally favors Openbox. The prepared preview starts with Hyprland selected.
 
-The installed desktop starts in Light. **Super + T** switches to Twilight. **Super + ,** opens Settings, where **Appearance** offers an optional schedule. **Super + /** shows the active session's shortcuts. If Windows intercepts a shortcut, use the panel or desktop menu.
+The installed desktop starts in Twilight (Deep Space Minimal). **Super + T** switches to Light. **Super + ,** opens Settings, where **Appearance** offers an optional schedule. **Super + /** shows the active session's shortcuts. If Windows intercepts a shortcut, use the panel or desktop menu.
 
 Run `nautical diagnose --quick` for a deterministic health report. Open **Nautical Handbook** from the launcher, or run `nautical-handbook` for an offline guide. The [hardware checker](../qa/hardware/README.md) separates detected components from features that need a physical test.
 

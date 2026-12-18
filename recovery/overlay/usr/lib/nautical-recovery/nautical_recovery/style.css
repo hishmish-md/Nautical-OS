@@ -1,16 +1,17 @@
 /* Nautical Recovery — White & Blue Twilight Theme (GTK4) */
 
 window.nautical-window {
-    background-color: #f3f6fb;
-    color: #16243b;
+    background-color: #f3f6fa;
+    color: #0e1726;
+    font-family: "IBM Plex Sans", "IBM Plex Sans Arabic", "Inter", sans-serif;
 }
 
 headerbar.nautical-header {
-    background: linear-gradient(135deg, #12233d 0%, #1d3b66 60%, #274f86 100%);
-    color: #ffffff;
-    border-bottom: 1px solid #0e1c31;
+    background: linear-gradient(135deg, #080d16 0%, #0f1726 60%, #1d3557 100%);
+    color: #e6eef8;
+    border-bottom: 1px solid #1e2b42;
     padding: 6px 12px;
-    box-shadow: 0 2px 10px rgba(15, 29, 52, 0.16);
+    box-shadow: 0 2px 10px rgba(8, 13, 22, 0.22);
 }
 
 headerbar.nautical-header label {

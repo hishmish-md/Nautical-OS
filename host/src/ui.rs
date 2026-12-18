@@ -99,13 +99,13 @@ fn dark_theme(path: &Path) -> Option<bool> {
 fn stylesheet(night: bool) -> String {
     let colors = if night {
         [
-            "#0E1C30", "#152A43", "#EDF4FF", "#ADC2DB", "#294462", "#557598", "#203956", "#213F66",
-            "#A7C8FB", "#C9DBFF", "#0C2038", "#9FE3D7", "#143D45", "#F5BD9C", "#483341",
+            "#080D16", "#0F1726", "#E6EEF8", "#8B9BB4", "#1E2B42", "#2E405E", "#162135", "#162945",
+            "#8EC5FF", "#B5DAFF", "#080D16", "#34D399", "#12322A", "#F59E0B", "#261B0A",
         ]
     } else {
         [
-            "#F5F8FC", "#FFFFFF", "#192D48", "#536882", "#DCE6F1", "#AEC2DE", "#EDF3FB", "#E3EDF9",
-            "#345F99", "#244E85", "#FFFFFF", "#14665B", "#DFF3EF", "#963D27", "#FCEAE0",
+            "#F3F6FA", "#FFFFFF", "#0E1726", "#4F607A", "#D2DCEB", "#ADC1DB", "#EEF3FA", "#DCEBFA",
+            "#1D63B8", "#164E93", "#FFFFFF", "#0D9488", "#DFF3EF", "#D97706", "#FEF6E7",
         ]
     };
     let keys = [

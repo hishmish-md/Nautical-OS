@@ -6,7 +6,7 @@ groups = [["nautical", "hyprland"], ["shortcuts", "keybindings", "hotkeys", "key
 avoid = ["change", "customize", "edit", "conflict", "openbox", "broken"]
 example = "What are the main Nautical keyboard shortcuts?"
 body = '''
-In Hyprland, press Super + / for the shortcut sheet. Super + A opens the assistant, Super + S opens its sidebar, and Super + Shift + Space brings up floating chat. Use Super + Enter for a terminal, Super + Space for the launcher, and Super + T to switch between Light and Twilight.'''
+In Hyprland, press Super + / for the shortcut sheet. Super + A opens the assistant, Super + S opens its sidebar, Super + Shift + Space brings up floating chat, Super + Shift + A triggers voice, and Super + Shift + D opens diagnostics. Use Super + Enter for a terminal, Super + Space for the launcher, and Super + T to switch between Twilight and Light.'''
 
 [[topic]]
 id = "nautical-models"
@@ -86,7 +86,7 @@ groups = [["nautical", "assistant"], ["voice", "microphone", "dictate", "dictati
 avoid = ["repair", "driver", "language", "translate", "fix", "broken", "speaker", "output"]
 example = "How do I dictate a question to the Nautical assistant?"
 body = '''
-Use the microphone control to record a short English question through the default input. Local speech recognition produces an editable draft. Check names and options before sending. The helper passes audio through memory. If the input is missing, check the selected microphone and its level in the desktop audio settings.'''
+Press Super + Shift + A anywhere in Hyprland, hold Alt + Shift + A inside chat, or click the microphone control to record a short English question through the default input. Local speech recognition produces an editable draft. Check names and options before sending. The helper passes audio through memory. If the input is missing, check the selected microphone and its level in the desktop audio settings.'''
 
 [[topic]]
 id = "nautical-backup"

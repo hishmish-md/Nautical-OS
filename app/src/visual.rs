@@ -44,9 +44,9 @@ pub fn emblem(size: i32) -> DrawingArea {
         c.scale(w as f64 / 40., w as f64 / 40.);
         rounded(c, 40., 40., 12.);
         let g = LinearGradient::new(0., 38., 36., 0.);
-        stop(&g, 0., 0x1c3b71, 1.);
-        stop(&g, 0.65, 0x446ea8, 1.);
-        stop(&g, 1., 0x75a5d9, 1.);
+        stop(&g, 0., 0x0f1726, 1.);
+        stop(&g, 0.58, 0x3b82f6, 1.);
+        stop(&g, 1., 0x8ec5ff, 1.);
         let _ = c.set_source(g);
         let _ = c.fill();
         source(c, 0xffffff, 1.);
@@ -70,9 +70,9 @@ fn scene(c: &Context, w: f64, h: f64, night: bool) {
     let s = (w * 0.086).min(h * 0.237);
     let sky = LinearGradient::new(0., 0., 0., b + 2.);
     let colors = if night {
-        [0x07152e, 0x273d71, 0x6c76a4, 0xc8a2ae]
+        [0x080d16, 0x0f1726, 0x1a3154, 0x3b82f6]
     } else {
-        [0x224776, 0x527eb5, 0x98b8e3, 0xffdac3]
+        [0x1d63b8, 0x3b82f6, 0x8ec5ff, 0xe8eff7]
     };
     for (y, color) in [0., 0.54, 0.84, 1.].into_iter().zip(colors) {
         stop(&sky, y, color, 1.)

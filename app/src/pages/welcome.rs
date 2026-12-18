@@ -51,7 +51,7 @@ pub(super) fn build(ui: &Rc<Ui>) -> gtk::ScrolledWindow {
     welcome.append(&actions);
     let bottom = row(12);
     let text = label(
-        "Hold Ctrl+Space to dictate a draft. You review it before sending.",
+        "Hold Alt+Shift+A to dictate a draft (or press Super+Shift+A anywhere in Hyprland). You review it before sending.",
         "muted",
     );
     text.set_hexpand(true);

@@ -117,7 +117,7 @@ Press **Ctrl+,** for Settings. Choose **Save settings** after editing.
 | Assistant | Edit the master prompt and style. Put key instructions in the first 1,100 characters. Instructions cannot grant permissions. |
 | Privacy | **Use saved memory** and **Use indexed documentation** start on. Switch either off to omit that context. Existing records remain. |
 | History | **Save chat history** starts off. This setting applies to all projects. Turning it off keeps existing transcripts. **Clear this project’s chat history** removes its transcript and keeps notes. |
-| Voice | Hold **Ctrl+Space** to dictate a draft. **Esc** cancels. **Show local wake listening** starts off and listening requires a manual start. |
+| Voice | Press **Super+Shift+A** anywhere in Hyprland, or hold **Alt+Shift+A** inside chat to dictate a draft (**Esc** cancels; Openbox also accepts **Super+Shift+A**). **Show local wake listening** starts off and listening requires a manual start. |
 | Diagnostics | **Scheduled checks** start off. Choose **Disable** to stop daily quick reports from replacing your baseline. **Explain with the local model** or `--explain` requests a separate explanation without tools. |
 | Idle unloading | `nautical-model config set idle_unload_minutes 0` disables automatic unloading. Set it to `30` to restore the default before the next launch. |
 

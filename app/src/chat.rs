@@ -109,7 +109,7 @@ impl Chat {
         );
         let mic = icon_button(
             "audio-input-microphone-symbolic",
-            "Record up to 8 seconds, or hold Ctrl+Space",
+            "Record up to 8 seconds, or hold Alt+Shift+A (Super+Shift+A globally)",
         );
         let send = icon_button("go-up-symbolic", "Send message  ·  Enter");
         send.remove_css_class("flat");
@@ -596,6 +596,25 @@ impl Ui {
     }
     fn review(self: &Rc<Self>, preview: &Preview) -> gtk::Box {
         let panel = card();
+        panel.add_css_class("approval-card");
+        let action_lower = preview.action.to_ascii_lowercase();
+        let high_risk = [
+            "remove", "delete", "erase", "format", "stop", "restart", "disable", "kill",
+            "rollback", "upgrade", "install",
+        ]
+        .iter()
+        .any(|kw| action_lower.contains(kw));
+        if high_risk {
+            panel.add_css_class("high-risk");
+        }
+        panel.append(&label(
+            if high_risk {
+                "HIGH-IMPACT SAFETY POLICY · EXPLICIT APPROVAL REQUIRED"
+            } else {
+                "SAFETY POLICY · REVIEW & APPROVAL REQUIRED"
+            },
+            "approval-badge",
+        ));
         panel.append(&title("Review proposed action", &preview.description));
         let detail = label(
             &format!("{}  ·  {}", preview.action, preview.target),
@@ -603,6 +622,9 @@ impl Ui {
         );
         detail.set_selectable(true);
         panel.append(&detail);
+        let sep = gtk::Separator::new(gtk::Orientation::Horizontal);
+        sep.add_css_class("divider");
+        panel.append(&sep);
         if preview.may_approve(state::now()) {
             panel.append(&label(
                 "No change yet. Approval expires in five minutes.",
@@ -693,7 +715,7 @@ impl Ui {
         self.chat.mic.set_icon_name("media-playback-stop-symbolic");
         self.chat.mic.set_tooltip_text(Some("Finish recording"));
         self.chat.voice_msg.set_text(match mode {
-            "hold" => "Listening… Release Ctrl+Space to finish.",
+            "hold" => "Listening… Release Alt+Shift+A to finish.",
             "wake" => "Listening for “Hey Nautical”…",
             _ => "Listening locally for 8 seconds…",
         });
@@ -709,7 +731,7 @@ impl Ui {
             u.chat.mic.set_icon_name("audio-input-microphone-symbolic");
             u.chat
                 .mic
-                .set_tooltip_text(Some("Record up to 8 seconds, or hold Ctrl+Space"));
+                .set_tooltip_text(Some("Record up to 8 seconds, or hold Alt+Shift+A (Super+Shift+A globally)"));
             if u.chat.discard.get() {
                 return;
             }

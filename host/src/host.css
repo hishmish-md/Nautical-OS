@@ -3,7 +3,7 @@ window.host {
     color: @ink;
     border-color: @edge;
     box-shadow: 0 0 0 1px @edge;
-    font-family: "Inter", "Adwaita Sans", "Cantarell", sans-serif;
+    font-family: "IBM Plex Sans", "IBM Plex Sans Arabic", "Inter", sans-serif;
     font-size: 14px;
 }
 .host headerbar {
@@ -49,9 +49,9 @@ window.host {
 .host .tile, .host button.shortcut {
     background:@surface;
     border: 1px solid @edge;
-    padding: 17px;
-    border-radius:15px;
-    box-shadow: 0 2px 6px rgba(28,49,90,0.025);
+    padding: 16px;
+    border-radius:10px;
+    box-shadow: none;
 }
 .host button.shortcut {padding: 14px 16px; font-weight: 460;}
 .host button.shortcut:hover {background:@over; border-color:@strong;}
@@ -68,7 +68,7 @@ window.host {
 .host .row + .row {border-top: 1px solid @edge;}
 .host .status {font-size: 13px; color:@muted;}
 .host .message {color: @warning; padding: 8px 12px; background:@softwarn; border-bottom: 1px solid @edge;}
-.host .mono {font-family:"JetBrains Mono","DejaVu Sans Mono",monospace; font-size:12px; color:@muted;}
+.host .mono {font-family:"CaskaydiaCove Nerd Font","JetBrainsMono Nerd Font",monospace; font-size:12px; color:@muted;}
 .host progressbar trough {border:none; background:@selection; min-height:6px; border-radius:6px;}
 .host progressbar progress {margin:0; min-width:0; border:none; background:@accent; min-height:6px; border-radius:6px;}
 .host progressbar.high progress {background:@warning;}

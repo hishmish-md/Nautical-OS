@@ -23,7 +23,7 @@ const USAGE: &str =
     "Usage: nautical-ui [--sidebar | --float | --voice | --welcome | --welcome-once |
                     --settings | --diagnostics | --models | --memory | --docs[=TOPIC] | --tools]
 Without arguments, open the main assistant. Voice opens an eight-second local recording.
-Ctrl+L focuses the message, Ctrl+Space records while held, Ctrl+, opens settings.";
+Ctrl+L focuses the message, Alt+Shift+A records while held (Super+Shift+A globally in Hyprland), Ctrl+, opens settings.";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Mode {
@@ -499,14 +499,25 @@ impl Ui {
             let Some(u) = weak.upgrade() else {
                 return glib::Propagation::Proceed;
             };
-            if mods.contains(gdk::ModifierType::CONTROL_MASK) {
+            if mods.contains(gdk::ModifierType::CONTROL_MASK)
+                && !mods.contains(gdk::ModifierType::ALT_MASK)
+                && !mods.contains(gdk::ModifierType::SUPER_MASK)
+            {
                 match k {
                     gdk::Key::l => u.goto(Page::Chat),
                     gdk::Key::n => u.new_chat(),
                     gdk::Key::comma => u.goto(Page::Settings),
-                    gdk::Key::space if u.current.get() == Page::Chat => u.capture("hold"),
                     _ => return glib::Propagation::Proceed,
                 }
+                return glib::Propagation::Stop;
+            }
+            if u.current.get() == Page::Chat
+                && mods.contains(gdk::ModifierType::SHIFT_MASK)
+                && (mods.contains(gdk::ModifierType::ALT_MASK)
+                    || mods.contains(gdk::ModifierType::SUPER_MASK))
+                && matches!(k, gdk::Key::a | gdk::Key::A)
+            {
+                u.capture("hold");
                 return glib::Propagation::Stop;
             }
             if k == gdk::Key::Escape {
@@ -523,8 +534,15 @@ impl Ui {
         });
         let weak = Rc::downgrade(self);
         keys.connect_key_released(move |_, k, _, _| {
-            if k == gdk::Key::space
-                && let Some(u) = weak.upgrade()
+            if matches!(
+                k,
+                gdk::Key::a
+                    | gdk::Key::A
+                    | gdk::Key::Alt_L
+                    | gdk::Key::Alt_R
+                    | gdk::Key::Super_L
+                    | gdk::Key::Super_R
+            ) && let Some(u) = weak.upgrade()
             {
                 u.chat.release_hold();
             }
@@ -562,23 +580,29 @@ impl Ui {
             focus,
             on_accent,
             warn,
+            amber,
+            amber_bg,
+            coral,
+            coral_bg,
         ) = if s.dark {
             (
-                "#edf4ff", "#afc4dd", "#0e1c30", "#162a43", "#294462", "#496b91", "#203956",
-                "#233e65", "#a7c8fb", "#c9dbff", "#0b1d33", "#ffb7bb",
+                "#e6eef8", "#8b9bb4", "#080d16", "#0f1726", "#1e2b42", "#2e405e", "#162135",
+                "#162945", "#8ec5ff", "#b5daff", "#080d16", "#ef4444", "#f59e0b", "#221a0b",
+                "#ef4444", "#281318",
             )
         } else {
             (
-                "#192d48", "#546b87", "#f5f8fc", "#ffffff", "#dce6f1", "#b0c4de", "#edf3fb",
-                "#e3edf9", "#345f99", "#234d83", "#ffffff", "#a63540",
+                "#0e1726", "#4f607a", "#f3f6fa", "#ffffff", "#d2dceb", "#adc1db", "#eef3fa",
+                "#dcebfa", "#1d63b8", "#164e93", "#ffffff", "#dc2626", "#d97706", "#fef6e7",
+                "#dc2626", "#feecec",
             )
         };
-        let bar = if s.dark { "#122238" } else { "#ffffff" };
+        let bar = if s.dark { "#0c1320" } else { "#ffffff" };
         let opacity = if s.opaque || !gtk::prelude::WidgetExt::display(&self.window).is_composited()
         {
             "1"
         } else {
-            "0.985"
+            "0.96"
         };
         // Named colors are replaced directly so newer GTK releases do not need
         // deprecated theme syntax.
@@ -586,6 +610,10 @@ impl Ui {
         let base = format!("alpha({base}, {opacity})");
         let bar = format!("alpha({bar}, {opacity})");
         for (key, value) in [
+            ("@amber_bg", amber_bg),
+            ("@coral_bg", coral_bg),
+            ("@amber", amber),
+            ("@coral", coral),
             ("@ink", ink),
             ("@muted", muted),
             ("@surface", surface),
