@@ -10,6 +10,7 @@ gtk_color_scheme = "prefer-dark"
 icon_theme = "Papirus-Dark"
 cursor_theme = "Adwaita"
 cursor_size = 24
+wallpaper = "/usr/share/nautical/wallpapers/nautical-twilight.jpg"
 wallpaper_svg = "/usr/share/nautical/wallpapers/nautical-twilight.svg"
 
 [typography]

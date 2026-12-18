@@ -3,16 +3,28 @@
 
 XDG_CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
 XDG_CACHE_HOME="${XDG_CACHE_HOME:-$HOME/.cache}"
-THEME="$(nautical-theme status 2>/dev/null || echo light)"
+THEME="$(nautical-theme status 2>/dev/null || echo twilight)"
+WALLPAPER_JPG="/usr/share/nautical/wallpapers/nautical-${THEME}.jpg"
+WALLPAPER_STATIC_PNG="/usr/share/nautical/wallpapers/nautical-${THEME}.png"
 WALLPAPER_PNG="$XDG_CACHE_HOME/nautical/wallpaper-${THEME}.png"
 WALLPAPER_SVG="/usr/share/nautical/wallpapers/nautical-${THEME}.svg"
+WALLPAPER_TARGET=""
 
 # Keep the X11 groups and switch configured by Calamares for SDDM and i3lock.
 
-# Render sea-horizon SVG wallpaper to PNG if not yet cached
-if [ ! -f "$WALLPAPER_PNG" ] && [ -f "$WALLPAPER_SVG" ] && command -v rsvg-convert >/dev/null 2>&1; then
-    mkdir -p "$XDG_CACHE_HOME/nautical"
-    rsvg-convert -w 1920 -h 1080 -o "$WALLPAPER_PNG" "$WALLPAPER_SVG" 2>/dev/null || true
+# Prefer static raster wallpapers; fall back to rendering SVG wallpaper to PNG
+if [ -s "$WALLPAPER_JPG" ]; then
+    WALLPAPER_TARGET="$WALLPAPER_JPG"
+elif [ -s "$WALLPAPER_STATIC_PNG" ]; then
+    WALLPAPER_TARGET="$WALLPAPER_STATIC_PNG"
+else
+    if [ ! -f "$WALLPAPER_PNG" ] && [ -f "$WALLPAPER_SVG" ] && command -v rsvg-convert >/dev/null 2>&1; then
+        mkdir -p "$XDG_CACHE_HOME/nautical"
+        rsvg-convert -w 1920 -h 1080 -o "$WALLPAPER_PNG" "$WALLPAPER_SVG" 2>/dev/null || true
+    fi
+    if [ -s "$WALLPAPER_PNG" ]; then
+        WALLPAPER_TARGET="$WALLPAPER_PNG"
+    fi
 fi
 
 if command -v xcompmgr >/dev/null 2>&1; then xcompmgr -n & fi
@@ -22,9 +34,9 @@ if command -v xset >/dev/null 2>&1; then
     xset s 300 300 +dpms 2>/dev/null || true
 fi
 
-# Set Nautical sea-horizon wallpaper
-if [ -f "$WALLPAPER_PNG" ] && command -v feh >/dev/null 2>&1; then
-    feh --no-fehbg --bg-fill "$WALLPAPER_PNG" &
+# Set Nautical wallpaper
+if [ -n "$WALLPAPER_TARGET" ] && command -v feh >/dev/null 2>&1; then
+    feh --no-fehbg --bg-fill "$WALLPAPER_TARGET" &
 fi
 
 # X11 Polkit authentication agent (polkit-gnome)

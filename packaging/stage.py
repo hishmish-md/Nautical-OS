@@ -60,6 +60,8 @@ def stage(module, dest, compiled, keys, assets, version):
         if not re.fullmatch("unversioned|[a-f0-9]{40}", revision):
             raise ValueError("NAUTICAL_REVISION must be a full git commit")
         identity.with_name("source-revision").write_text(revision + "\n")
+        put(PROJECT / 'CREDITS.md', dest / 'usr/share/licenses/nautical-identity/CREDITS.md')
+        add_tree(PROJECT / 'LICENSES', dest / 'usr/share/licenses/nautical-identity')
     elif module == 'voice':
         put(assets / 'ggml-base.en.bin', dest / 'usr/share/nautical/voice/ggml-base.en.bin')
         put(assets / 'WHISPER-LICENSE', dest / 'usr/share/licenses/nautical-voice-en/WHISPER-LICENSE')

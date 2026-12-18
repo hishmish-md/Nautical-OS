@@ -191,6 +191,27 @@ def safe_write_generated(
     return True, f"wrote: {path}"
 
 
+RASTER_WALLPAPER_SUFFIXES = {".jpg", ".jpeg", ".png", ".webp"}
+
+
+def resolve_wallpaper_path(
+    theme: dict[str, Any],
+    cache_dir: Path,
+    theme_name: str,
+) -> Path:
+    """Resolve static raster wallpapers directly, or render SVG wallpapers into the cache."""
+    meta = theme["meta"]
+    raw_wallpaper = str(meta.get("wallpaper") or "").strip()
+    if raw_wallpaper:
+        wp = Path(raw_wallpaper)
+        if wp.suffix.lower() in RASTER_WALLPAPER_SUFFIXES:
+            return wp
+        if wp.suffix.lower() == ".svg":
+            return render_wallpaper_png(wp, cache_dir, theme_name)
+    svg_path = Path(meta["wallpaper_svg"])
+    return render_wallpaper_png(svg_path, cache_dir, theme_name)
+
+
 def render_wallpaper_png(
     svg_path: Path,
     cache_dir: Path,
@@ -834,10 +855,7 @@ def apply_theme(
     manifest = load_manifest(state_dir)
     generated_dir = config_dir / "nautical" / "generated"
 
-    svg_path = Path(theme["meta"]["wallpaper_svg"])
-    wallpaper_png = render_wallpaper_png(svg_path, cache_dir, theme_name)
-    # Use cached PNG if rendered (or expected path for hyprpaper/hyprlock)
-    wallpaper_target = wallpaper_png
+    wallpaper_target = resolve_wallpaper_path(theme, cache_dir, theme_name)
 
     outputs = {
         generated_dir / "hypr-theme.lua": build_hypr_theme_lua(theme, wallpaper_target, visual),

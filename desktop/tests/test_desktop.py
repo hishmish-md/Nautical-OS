@@ -81,10 +81,16 @@ class TestNauticalDesktop(unittest.TestCase):
         self.assertTrue((ROOT / "packages.txt").is_file())
         self.assertTrue(OVERLAY.is_dir())
 
+    BINARY_IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".ico", ".gif"}
+
     def test_all_files_use_unix_lf_line_endings(self) -> None:
         offenders: list[str] = []
         for path in ROOT.rglob("*"):
-            if not path.is_file() or "__pycache__" in path.parts:
+            if (
+                not path.is_file()
+                or "__pycache__" in path.parts
+                or path.suffix.lower() in self.BINARY_IMAGE_EXTS
+            ):
                 continue
             data = path.read_bytes()
             if b"\r\n" in data or b"\r" in data:
@@ -827,7 +833,11 @@ class TestNauticalDesktop(unittest.TestCase):
         )
         hits: list[str] = []
         for path in OVERLAY.rglob("*"):
-            if not path.is_file() or "__pycache__" in path.parts:
+            if (
+                not path.is_file()
+                or "__pycache__" in path.parts
+                or path.suffix.lower() in self.BINARY_IMAGE_EXTS
+            ):
                 continue
             text = path.read_text(encoding="utf-8")
             for ns in allowed:
@@ -835,6 +845,37 @@ class TestNauticalDesktop(unittest.TestCase):
             if url_re.search(text):
                 hits.append(str(path.relative_to(ROOT)))
         self.assertEqual(hits, [], f"Unexpected external URLs found: {hits}")
+
+    def test_raster_wallpapers_and_credits_exist(self) -> None:
+        wp_dir = OVERLAY / "usr" / "share" / "nautical" / "wallpapers"
+        twilight_jpg = wp_dir / "nautical-twilight.jpg"
+        light_png = wp_dir / "nautical-light.png"
+        light_svg = wp_dir / "nautical-light.svg"
+        self.assertTrue(twilight_jpg.is_file() and twilight_jpg.read_bytes()[:2] == b"\xff\xd8")
+        self.assertTrue(light_png.is_file() and light_png.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n")
+        self.assertTrue(light_svg.is_file())
+
+        credits_file = ROOT.parent / "CREDITS.md"
+        self.assertTrue(credits_file.is_file())
+        credits_text = credits_file.read_text(encoding="utf-8")
+        self.assertIn(
+            "NASA, ESA, Harald Ebeling (University of Hawaii at Manoa) & Jean-Paul Kneib (LAM)",
+            credits_text,
+        )
+        self.assertIn("CC BY 4.0", credits_text)
+
+        theme_mod = load_python_module_from_path("nautical_theme_raster_check", BIN_DIR / "nautical-theme")
+        with tempfile.TemporaryDirectory() as tmp:
+            tw = theme_mod.load_theme("twilight", THEMES_DIR, SKEL_CFG)
+            lt = theme_mod.load_theme("light", THEMES_DIR, SKEL_CFG)
+            self.assertEqual(
+                theme_mod.resolve_wallpaper_path(tw, Path(tmp), "twilight").as_posix(),
+                "/usr/share/nautical/wallpapers/nautical-twilight.jpg",
+            )
+            self.assertEqual(
+                theme_mod.resolve_wallpaper_path(lt, Path(tmp), "light").as_posix(),
+                "/usr/share/nautical/wallpapers/nautical-light.png",
+            )
 
 
 if __name__ == "__main__":
