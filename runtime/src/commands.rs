@@ -1,13 +1,18 @@
 use std::collections::BTreeMap;
-use std::io::Write;
-use std::path::Path;
+use std::io::{self, Read, Write};
+use std::path::{Path, PathBuf};
 use std::process::Command as ProcessCommand;
 
+use serde_json::json;
+
+use crate::catalog::load_catalog;
 use crate::check::{run_check, write_human_report, CheckLimits};
 use crate::checksum::{
     compute_model_checksums, verify_checksum_map, verify_directory_manifest, verify_gguf_sidecar,
 };
-use crate::cli::{Command, ConfigAction, ImportOptions, StartOptions, StartTarget};
+use crate::cli::{
+    Command, ConfigAction, ImportOptions, PullOptions, StartOptions, StartTarget,
+};
 use crate::config::{
     now_epoch_secs, CustomModelEntry, ModelFormat, Preferences, ProviderPreference, RuntimeState,
     UserConfig,
@@ -20,9 +25,10 @@ use crate::paths::{
     RuntimePaths, LOOPBACK_HOST, SERVED_MODEL_ALIAS, SYSTEMD_IDLE_TIMER_NAME, SYSTEMD_SERVICE_NAME,
 };
 use crate::provider::{
-    build_launch_spec, select_provider, LaunchOverrides, LaunchSpec, ModelPayloads, ProfileKind,
-    RuntimeCapabilities, SelectedLaunch,
+    build_launch_spec, detect_llama_gpu_backend, select_provider, LaunchOverrides, LaunchSpec,
+    ModelPayloads, ProfileKind, RuntimeCapabilities, SelectedLaunch,
 };
+use crate::pull::pull_from_huggingface;
 use crate::systemd::{
     is_systemd_user_available, query_unit_state, start_model_service, stop_idle_timer,
     stop_model_service, stop_pid_reliably, SystemdUnitState,
@@ -43,11 +49,14 @@ pub fn dispatch<W: Write>(cmd: Command, paths: &RuntimePaths, out: &mut W) -> Re
             Ok(())
         }
         Command::List => cmd_list(paths, out),
+        Command::Catalog { json } => cmd_catalog(json, paths, out),
         Command::Status => cmd_status(paths, out),
         Command::Start(opts) => cmd_start(opts, paths, out),
         Command::Stop => cmd_stop(paths, out),
         Command::Import(opts) => cmd_import(opts, paths, out),
-        Command::Forget(alias) => cmd_forget(&alias, paths, out),
+        Command::Pull(opts) => cmd_pull(opts, paths, out),
+        Command::Forget(alias) => cmd_remove(&alias, false, paths, out),
+        Command::Remove { alias, delete_file } => cmd_remove(&alias, delete_file, paths, out),
         Command::Check { json } => cmd_check(json, paths, out),
         Command::Config(action) => cmd_config(action, paths, out),
         Command::Serve => cmd_serve(paths),
@@ -159,6 +168,10 @@ fn cmd_list<W: Write>(paths: &RuntimePaths, out: &mut W) -> Result<()> {
                 entry.checksums.len()
             );
             let _ = writeln!(out, "    path:   {}", entry.path.display());
+            if let (Some(repo), Some(file)) = (&entry.source_repo, &entry.source_file) {
+                let rev = entry.source_revision.as_deref().unwrap_or("main");
+                let _ = writeln!(out, "    source: hf:{repo}/{file}@{rev}");
+            }
             if let Some(meta) = load_origin_metadata(&entry.path) {
                 let _ = writeln!(
                     out,
@@ -214,8 +227,81 @@ fn cmd_list<W: Write>(paths: &RuntimePaths, out: &mut W) -> Result<()> {
         },
         paths.llama_server_bin.display()
     );
+    let _ = writeln!(
+        out,
+        "  llama_gpu:    {}",
+        if detect_llama_gpu_backend(&caps) {
+            "available (vulkan/cuda)"
+        } else {
+            "unavailable (cpu-only)"
+        }
+    );
     let _ = writeln!(out, "  no-ai:        supported (use 'nautical-model stop')");
 
+    Ok(())
+}
+
+fn cmd_catalog<W: Write>(json_out: bool, paths: &RuntimePaths, out: &mut W) -> Result<()> {
+    let entries = load_catalog(paths)?;
+    let cfg = UserConfig::load(paths)?;
+    if json_out {
+        let rows: Vec<_> = entries
+            .iter()
+            .map(|entry| {
+                let installed_alias = cfg
+                    .custom_models
+                    .iter()
+                    .find(|(alias, item)| {
+                        *alias == &entry.id
+                            || (item.source_repo.as_deref() == Some(entry.repo.as_str())
+                                && item.source_file.as_deref() == Some(entry.file.as_str()))
+                    })
+                    .filter(|(_, item)| item.path.exists())
+                    .map(|(alias, _)| alias.clone());
+                json!({
+                    "id": entry.id,
+                    "name": entry.name,
+                    "description": entry.description,
+                    "repo": entry.repo,
+                    "file": entry.file,
+                    "revision": entry.revision,
+                    "size_gib": entry.size_gib,
+                    "recommended_vram_gib": entry.recommended_vram_gib,
+                    "fine_tuned": entry.fine_tuned,
+                    "base_model": entry.base_model,
+                    "installed": installed_alias.is_some(),
+                    "installed_alias": installed_alias,
+                })
+            })
+            .collect();
+        let serialized = serde_json::to_string_pretty(&json!({ "models": rows })).map_err(|e| {
+            NauticalError::Service(format!("failed to serialize model catalog: {e}"))
+        })?;
+        let _ = writeln!(out, "{serialized}");
+        return Ok(());
+    }
+
+    let _ = writeln!(out, "CATALOG");
+    if entries.is_empty() {
+        let _ = writeln!(out, "  (empty catalog; pass 'pull --repo <owner/repo>')");
+        return Ok(());
+    }
+    for entry in entries {
+        let size = entry
+            .size_gib
+            .map(|s| format!("{s:.1} GiB"))
+            .unwrap_or_else(|| "size unknown".into());
+        let installed = cfg
+            .custom_models
+            .get(&entry.id)
+            .is_some_and(|item| item.path.exists());
+        let tag = if installed { " [installed]" } else { "" };
+        let _ = writeln!(out, "  {}{tag}  ·  {} ({size})", entry.id, entry.name);
+        let _ = writeln!(out, "    repo: {}  ({})", entry.repo, entry.file);
+        if !entry.description.is_empty() {
+            let _ = writeln!(out, "    note: {}", entry.description);
+        }
+    }
     Ok(())
 }
 
@@ -700,16 +786,21 @@ fn stop_internal(paths: &RuntimePaths, reason: &str) -> Result<()> {
     Ok(())
 }
 
-fn cmd_forget<W: Write>(raw_alias: &str, paths: &RuntimePaths, out: &mut W) -> Result<()> {
+fn cmd_remove<W: Write>(
+    raw_alias: &str,
+    delete_file: bool,
+    paths: &RuntimePaths,
+    out: &mut W,
+) -> Result<()> {
     let alias = raw_alias.trim();
     if alias.is_empty() {
         return Err(NauticalError::InvalidArgs(
-            "usage: nautical-model forget <alias>".into(),
+            "usage: nautical-model remove <alias> [--delete-file]".into(),
         ));
     }
     if matches!(alias, "light" | "full" | "custom" | "none") {
         return Err(NauticalError::InvalidArgs(format!(
-            "cannot forget system profile '{alias}'; 'forget' only removes user-imported aliases"
+            "cannot remove system profile '{alias}'; only user aliases can be removed"
         )));
     }
     let alias = validate_custom_name(alias)?;
@@ -736,11 +827,12 @@ fn cmd_forget<W: Write>(raw_alias: &str, paths: &RuntimePaths, out: &mut W) -> R
 
     if is_live && target_matches {
         return Err(NauticalError::Service(format!(
-            "cannot forget running custom model '{alias}'; stop it first with 'nautical-model stop'"
+            "cannot remove running custom model '{alias}'; stop it first with 'nautical-model stop'"
         )));
     }
 
-    // Remove ONLY the registry metadata atomically; never unlink or edit model files on disk.
+    // Remove registry metadata atomically; only unlink files when --delete-file is set
+    // and the canonical target lives inside ~/.local/share/nautical/models.
     let removed = cfg
         .custom_models
         .remove(&alias)
@@ -764,10 +856,77 @@ fn cmd_forget<W: Write>(raw_alias: &str, paths: &RuntimePaths, out: &mut W) -> R
         state.save(paths)?;
     }
 
-    let _ = writeln!(out, "action: forgotten");
+    let mut deleted_file: Option<PathBuf> = None;
+    if delete_file {
+        let managed_root = paths.user_model_dir();
+        if let (Ok(root_canon), Ok(target_canon)) = (
+            std::fs::canonicalize(&managed_root),
+            std::fs::canonicalize(&removed.path),
+        ) {
+            if target_canon.starts_with(&root_canon) && target_canon.is_file() {
+                std::fs::remove_file(&target_canon).map_err(|e| {
+                    NauticalError::io(
+                        format!("failed to delete model file '{}'", target_canon.display()),
+                        e,
+                    )
+                })?;
+                let sidecar =
+                    PathBuf::from(format!("{}.nautical-model.json", target_canon.display()));
+                if sidecar.is_file() {
+                    let _ = std::fs::remove_file(&sidecar);
+                }
+                deleted_file = Some(target_canon);
+            }
+        }
+    }
+
+    let _ = writeln!(
+        out,
+        "action: {}",
+        if deleted_file.is_some() {
+            "removed"
+        } else {
+            "forgotten"
+        }
+    );
     let _ = writeln!(out, "name: {alias}");
-    let _ = writeln!(out, "files_untouched: {}", removed.path.display());
+    if let Some(deleted) = deleted_file {
+        let _ = writeln!(out, "deleted_file: {}", deleted.display());
+    } else {
+        let _ = writeln!(out, "files_untouched: {}", removed.path.display());
+    }
     let _ = writeln!(out, "default_custom: {default_status}");
+    let _ = writeln!(out, "config: {}", paths.user_config_path.display());
+    Ok(())
+}
+
+fn cmd_pull<W: Write>(opts: PullOptions, paths: &RuntimePaths, out: &mut W) -> Result<()> {
+    let stdin_token = if opts.token_stdin {
+        let mut buf = String::new();
+        io::stdin()
+            .take(1024)
+            .read_to_string(&mut buf)
+            .map_err(|e| NauticalError::io("failed to read Hugging Face token from stdin", e))?;
+        let trimmed = buf.trim().to_owned();
+        (!trimmed.is_empty()).then_some(trimmed)
+    } else {
+        None
+    };
+
+    let pulled = pull_from_huggingface(&opts, paths, stdin_token.as_deref())?;
+    let _ = writeln!(
+        out,
+        "action: {}",
+        if pulled.updated { "updated" } else { "pulled" }
+    );
+    let _ = writeln!(out, "name: {}", pulled.alias);
+    let _ = writeln!(out, "repo: {}", pulled.repo);
+    let _ = writeln!(out, "file: {}", pulled.file);
+    let _ = writeln!(out, "revision: {}", pulled.revision);
+    let _ = writeln!(out, "path: {}", pulled.path.display());
+    let _ = writeln!(out, "size: {}", format_bytes(pulled.total_bytes));
+    let _ = writeln!(out, "checksums_recorded: {}", pulled.checksums.len());
+    let _ = writeln!(out, "default_custom: {}", pulled.default_custom);
     let _ = writeln!(out, "config: {}", paths.user_config_path.display());
     Ok(())
 }
@@ -803,6 +962,9 @@ fn cmd_import<W: Write>(opts: ImportOptions, paths: &RuntimePaths, out: &mut W) 
         imported_at_epoch: now_epoch_secs(),
         total_bytes,
         checksums: checksums.clone(),
+        source_repo: None,
+        source_file: None,
+        source_revision: None,
     };
 
     let mut cfg = UserConfig::load(paths)?;
@@ -884,6 +1046,14 @@ fn print_preferences<W: Write>(out: &mut W, prefs: &Preferences, paths: &Runtime
             .cpu_threads
             .map(|t| t.to_string())
             .unwrap_or_else(|| format!("auto ({})", prefs.effective_cpu_threads()))
+    );
+    let _ = writeln!(
+        out,
+        "llama_gpu_layers: {}",
+        prefs
+            .llama_gpu_layers
+            .map(|n| n.to_string())
+            .unwrap_or_else(|| "auto".into())
     );
     let _ = writeln!(
         out,

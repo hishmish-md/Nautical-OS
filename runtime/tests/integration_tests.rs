@@ -1131,3 +1131,118 @@ fn relative_symlinks_inside_hf_model_directory_work_and_broken_symlinks_fail_cle
 
     let _ = fs::remove_dir_all(&tmp);
 }
+
+#[test]
+fn llama_gpu_layers_follow_backend_and_cpu_flag() {
+    let tmp = unique_temp_dir("llama-gpu");
+    let paths = make_test_paths(&tmp);
+    let gguf_path = tmp.join("test.gguf");
+    write_valid_gguf(&gguf_path);
+    let gguf = inspect_gguf_file(&gguf_path).unwrap();
+    let payloads = ModelPayloads {
+        hf: None,
+        gguf: Some(gguf),
+    };
+    let caps = RuntimeCapabilities {
+        has_nvidia_gpu: false,
+        nvidia_vram: None,
+        has_gpu_vllm: false,
+        has_cpu_vllm: false,
+        has_llama_server: true,
+    };
+    let prefs = Preferences::default();
+
+    unsafe { std::env::set_var("NAUTICAL_LLAMA_GPU", "1") };
+    let gpu_sel = select_provider(
+        &payloads,
+        &caps,
+        ProfileKind::Custom,
+        false,
+        ProviderPreference::LlamaServer,
+        true,
+        prefs.gpu_memory_utilization,
+        false,
+    )
+    .unwrap();
+    let gpu_spec = build_launch_spec(&gpu_sel, &paths, &prefs, &LaunchOverrides::default()).unwrap();
+    let gpu_layers = gpu_spec
+        .args
+        .windows(2)
+        .find(|w| w[0] == "--n-gpu-layers")
+        .unwrap()[1]
+        .clone();
+    assert_eq!(gpu_layers, "99");
+
+    let cpu_sel = select_provider(
+        &payloads,
+        &caps,
+        ProfileKind::Custom,
+        true,
+        ProviderPreference::LlamaServer,
+        true,
+        prefs.gpu_memory_utilization,
+        false,
+    )
+    .unwrap();
+    unsafe { std::env::remove_var("NAUTICAL_LLAMA_GPU") };
+    let cpu_spec = build_launch_spec(&cpu_sel, &paths, &prefs, &LaunchOverrides::default()).unwrap();
+    let cpu_layers = cpu_spec
+        .args
+        .windows(2)
+        .find(|w| w[0] == "--n-gpu-layers")
+        .unwrap()[1]
+        .clone();
+    assert_eq!(cpu_layers, "0");
+
+    let _ = fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn remove_delete_file_only_unlinks_managed_user_models() {
+    let tmp = unique_temp_dir("remove-guard");
+    let paths = make_test_paths(&tmp);
+    let managed = tmp.join("managed-models");
+    let external = tmp.join("external");
+    fs::create_dir_all(&managed).unwrap();
+    fs::create_dir_all(&external).unwrap();
+
+    let managed_gguf = managed.join("pulled.gguf");
+    let ext_gguf = external.join("user-own.gguf");
+    write_valid_gguf(&managed_gguf);
+    write_valid_gguf(&ext_gguf);
+
+    unsafe { std::env::set_var("NAUTICAL_USER_MODEL_DIR", &managed) };
+
+    let mut out = Vec::new();
+    dispatch(
+        parse_args(["import", managed_gguf.to_str().unwrap(), "--name", "pulled", "--no-checksum"]).unwrap(),
+        &paths,
+        &mut out,
+    )
+    .unwrap();
+    dispatch(
+        parse_args(["import", ext_gguf.to_str().unwrap(), "--name", "ext", "--no-checksum"]).unwrap(),
+        &paths,
+        &mut out,
+    )
+    .unwrap();
+
+    dispatch(
+        parse_args(["remove", "pulled", "--delete-file"]).unwrap(),
+        &paths,
+        &mut out,
+    )
+    .unwrap();
+    assert!(!managed_gguf.exists(), "managed pulled GGUF should be deleted");
+
+    dispatch(
+        parse_args(["remove", "ext", "--delete-file"]).unwrap(),
+        &paths,
+        &mut out,
+    )
+    .unwrap();
+    assert!(ext_gguf.exists(), "external GGUF outside user_model_dir must never be deleted");
+
+    unsafe { std::env::remove_var("NAUTICAL_USER_MODEL_DIR") };
+    let _ = fs::remove_dir_all(&tmp);
+}

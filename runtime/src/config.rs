@@ -85,6 +85,7 @@ pub struct Preferences {
     pub gpu_memory_utilization: f32,
     pub context_length: u32,
     pub cpu_threads: Option<u32>,
+    pub llama_gpu_layers: Option<u32>,
     pub cpu_kv_cache_space_gib: u32,
     pub max_num_seqs_gpu: u32,
     pub max_num_seqs_cpu: u32,
@@ -100,6 +101,7 @@ impl Default for Preferences {
             gpu_memory_utilization: 0.85,
             context_length: 4096,
             cpu_threads: None,
+            llama_gpu_layers: None,
             cpu_kv_cache_space_gib: 4,
             max_num_seqs_gpu: 1,
             max_num_seqs_cpu: 1,
@@ -131,6 +133,13 @@ impl Preferences {
             if !(1..=256).contains(&threads) {
                 return Err(NauticalError::Config(format!(
                     "cpu_threads must be between 1 and 256, got {threads}"
+                )));
+            }
+        }
+        if let Some(layers) = self.llama_gpu_layers {
+            if layers > 999 {
+                return Err(NauticalError::Config(format!(
+                    "llama_gpu_layers must be between 0 and 999, got {layers}"
                 )));
             }
         }
@@ -193,6 +202,17 @@ impl Preferences {
                     self.cpu_threads = None;
                 } else {
                     self.cpu_threads = Some(value.parse::<u32>().map_err(|_| {
+                        NauticalError::Config(format!(
+                            "invalid integer or 'auto' for {key}: '{value}'"
+                        ))
+                    })?);
+                }
+            }
+            "llama_gpu_layers" => {
+                if value.eq_ignore_ascii_case("auto") || value.eq_ignore_ascii_case("none") {
+                    self.llama_gpu_layers = None;
+                } else {
+                    self.llama_gpu_layers = Some(value.parse::<u32>().map_err(|_| {
                         NauticalError::Config(format!(
                             "invalid integer or 'auto' for {key}: '{value}'"
                         ))
@@ -267,6 +287,12 @@ pub struct CustomModelEntry {
     pub total_bytes: u64,
     #[serde(default)]
     pub checksums: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_repo: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_file: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_revision: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

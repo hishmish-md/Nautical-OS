@@ -42,6 +42,18 @@ pub struct ImportOptions {
 }
 
 #[derive(Debug, Clone)]
+pub struct PullOptions {
+    pub catalog_id: Option<String>,
+    pub repo: Option<String>,
+    pub file: Option<String>,
+    pub revision: Option<String>,
+    pub name: Option<String>,
+    pub set_default: bool,
+    pub no_checksum: bool,
+    pub token_stdin: bool,
+}
+
+#[derive(Debug, Clone)]
 pub enum ConfigAction {
     Show,
     Set { key: String, value: String },
@@ -51,11 +63,14 @@ pub enum ConfigAction {
 #[derive(Debug, Clone)]
 pub enum Command {
     List,
+    Catalog { json: bool },
     Status,
     Start(StartOptions),
     Stop,
     Import(ImportOptions),
+    Pull(PullOptions),
     Forget(String),
+    Remove { alias: String, delete_file: bool },
     Check { json: bool },
     Config(ConfigAction),
     Serve,
@@ -98,8 +113,11 @@ where
             Ok(Command::IdleCheck)
         }
         "start" => parse_start(&args[1..]),
+        "catalog" => parse_catalog(&args[1..]),
+        "pull" => parse_pull(&args[1..]),
         "import" => parse_import(&args[1..]),
         "forget" => parse_forget(&args[1..]),
+        "remove" => parse_remove(&args[1..]),
         "check" => parse_check(&args[1..]),
         "config" => parse_config(&args[1..]),
         other => Err(NauticalError::InvalidArgs(format!(
@@ -315,6 +333,118 @@ fn parse_forget(args: &[String]) -> Result<Command> {
     Ok(Command::Forget(args[0].clone()))
 }
 
+fn parse_catalog(args: &[String]) -> Result<Command> {
+    let mut json = false;
+    for arg in args {
+        match arg.as_str() {
+            "--json" => json = true,
+            other => {
+                return Err(NauticalError::InvalidArgs(format!(
+                    "unknown option '{other}' for 'catalog'; usage: nautical-model catalog [--json]"
+                )));
+            }
+        }
+    }
+    Ok(Command::Catalog { json })
+}
+
+fn parse_pull(args: &[String]) -> Result<Command> {
+    let mut catalog_id: Option<String> = None;
+    let mut repo: Option<String> = None;
+    let mut file: Option<String> = None;
+    let mut revision: Option<String> = None;
+    let mut name: Option<String> = None;
+    let mut set_default = false;
+    let mut no_checksum = false;
+    let mut token_stdin = false;
+
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--repo" => repo = Some(next_val(args, &mut i, "--repo")?),
+            "--file" => file = Some(next_val(args, &mut i, "--file")?),
+            "--revision" => revision = Some(next_val(args, &mut i, "--revision")?),
+            "--name" => name = Some(next_val(args, &mut i, "--name")?),
+            "--set-default" => {
+                set_default = true;
+                i += 1;
+            }
+            "--no-checksum" => {
+                no_checksum = true;
+                i += 1;
+            }
+            "--token-stdin" => {
+                token_stdin = true;
+                i += 1;
+            }
+            other if other.starts_with('-') => {
+                return Err(NauticalError::InvalidArgs(format!(
+                    "unknown option '{other}' for 'pull'"
+                )));
+            }
+            positional => {
+                if catalog_id.is_some() || repo.is_some() {
+                    return Err(NauticalError::InvalidArgs(format!(
+                        "unexpected extra positional argument '{positional}' for 'pull'"
+                    )));
+                }
+                catalog_id = Some(positional.to_owned());
+                i += 1;
+            }
+        }
+    }
+
+    if catalog_id.is_none() && repo.is_none() {
+        return Err(NauticalError::InvalidArgs(
+            "usage: nautical-model pull <catalog-id> | --repo <owner/repo> [--file <path.gguf>] [--revision <rev>] [--name <alias>] [--set-default] [--no-checksum] [--token-stdin]"
+                .into(),
+        ));
+    }
+    if catalog_id.is_some() && repo.is_some() {
+        return Err(NauticalError::InvalidArgs(
+            "specify either a catalog ID or --repo, not both".into(),
+        ));
+    }
+
+    Ok(Command::Pull(PullOptions {
+        catalog_id,
+        repo,
+        file,
+        revision,
+        name,
+        set_default,
+        no_checksum,
+        token_stdin,
+    }))
+}
+
+fn parse_remove(args: &[String]) -> Result<Command> {
+    let mut alias: Option<String> = None;
+    let mut delete_file = false;
+    for arg in args {
+        match arg.as_str() {
+            "--delete-file" => delete_file = true,
+            other if other.starts_with('-') => {
+                return Err(NauticalError::InvalidArgs(format!(
+                    "unknown option '{other}' for 'remove'"
+                )));
+            }
+            positional => {
+                if alias.is_some() {
+                    return Err(NauticalError::InvalidArgs(
+                        "usage: nautical-model remove <alias> [--delete-file]".into(),
+                    ));
+                }
+                alias = Some(positional.to_owned());
+            }
+        }
+    }
+    let alias = alias.ok_or_else(|| {
+        NauticalError::InvalidArgs("usage: nautical-model remove <alias> [--delete-file]".into())
+    })?;
+    Ok(Command::Remove { alias, delete_file })
+}
+
 fn parse_check(args: &[String]) -> Result<Command> {
     let mut json = false;
     for arg in args {
@@ -382,28 +512,34 @@ nautical-model - Local AI model management and serving controller for Nautical O
 
 USAGE:
   nautical-model list
+  nautical-model catalog [--json]
   nautical-model status
   nautical-model start <light|full|custom> [OPTIONS]
   nautical-model stop
+  nautical-model pull <catalog-id> | --repo <owner/repo> [OPTIONS]
   nautical-model import <PATH> [OPTIONS]
   nautical-model forget <alias>
+  nautical-model remove <alias> [--delete-file]
   nautical-model check [--json]
   nautical-model config [show | set <key> <value> | reset]
 
 COMMANDS:
   list                  List built-in and imported models plus runtime providers
+  catalog [--json]      Show available Hugging Face catalog models
   status                Show serving status, endpoint, health, and resource settings
   start <target>        Start or switch to 'light', 'full', or 'custom'
   stop                  Reliably stop the running model service (No-AI mode)
+  pull <id|--repo ...>  Download a verified GGUF model from Hugging Face
   import <PATH>         Validate and register a local HF directory or .gguf file
   forget <alias>        Remove a user-imported alias from config (never deletes files)
+  remove <alias>        Remove a custom model and optionally delete managed GGUF files
   check [--json]        Run bounded read-only synthetic checks on running loopback model
   config                View or update per-user resource and runtime preferences
   serve                 Internal entrypoint invoked by nautical-model.service
   idle-check            Internal entrypoint invoked by nautical-model-idle.timer
 
 START OPTIONS:
-  --cpu                 Force CPU serving (llama-server for GGUF or CPU vLLM)
+  --cpu                 Force CPU serving (llama-server CPU-only or CPU vLLM)
   --provider <name>     Override provider: auto, vllm-gpu, vllm-cpu, llama-server
   --name <alias>        Select a specific imported custom model (with 'start custom')
   --context <tokens>    Override max context length (256..131072)
@@ -412,15 +548,21 @@ START OPTIONS:
   --no-verify           Skip checksum verification on start
   --dry-run             Validate and print launch plan without starting service
 
-IMPORT OPTIONS:
-  --name <alias>        Custom model name (defaults to directory/file name)
+PULL / IMPORT OPTIONS:
+  --repo <owner/repo>   Hugging Face repository slug (for pull)
+  --file <path.gguf>    GGUF filename inside Hugging Face repo (auto-detected if unique)
+  --revision <rev>      Hugging Face branch, tag, or commit (default: main)
+  --name <alias>        Custom model name (defaults to catalog ID or filename)
   --set-default         Set as the default model for 'start custom'
-  --no-checksum         Skip SHA-256 checksum computation during import
+  --no-checksum         Skip SHA-256 checksum computation/recording
+  --token-stdin         Read Hugging Face access token from stdin (for private repos)
+  --delete-file         With 'remove', delete downloaded GGUF inside ~/.local/share/nautical/models
 
 ENDPOINTS & DEFAULTS:
   Endpoint:     http://127.0.0.1:8787/v1/chat/completions (loopback only)
   Model alias:  nautical
   Systemdir:    /var/lib/nautical/models/{light,full} (+ optional light.gguf, full.gguf)
+  User models:  ~/.local/share/nautical/models/
   User config:  ~/.config/nautical/model.toml
 "
 }

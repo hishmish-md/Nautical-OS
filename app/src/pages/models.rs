@@ -2,8 +2,10 @@ use crate::{
     Ui,
     bridge::{Job, Reply, Stop},
     model_status::{
-        Choice, Install, Inventory, Launch, Outcome, Progress, Server, Target, field, valid_alias,
+        CatalogEntry, Choice, Install, Inventory, Launch, Outcome, Progress, Server, Target, field,
+        valid_alias, valid_hf_repo,
     },
+    state::{DEFAULT_ENDPOINT, DEFAULT_MODEL_ALIAS, validate_loopback_endpoint, validate_model_alias},
     widgets::*,
 };
 use gtk::{Align, glib, prelude::*};
@@ -40,6 +42,8 @@ struct Panel {
     stop: gtk::Button,
     start: gtk::Button,
     check: gtk::Button,
+    update_model: gtk::Button,
+    remove_model: gtk::Button,
     hint: gtk::Label,
 }
 
@@ -372,6 +376,8 @@ impl Panel {
     fn selection_changed(&self, choose_default: bool) {
         let inv = self.inventory.borrow();
         let Some(item) = inv.choices.get(self.mounted.selected() as usize) else {
+            self.update_model.set_visible(false);
+            self.remove_model.set_visible(false);
             return;
         };
         if choose_default {
@@ -379,12 +385,32 @@ impl Panel {
                 .set_selected(if inv.prefer_gguf(item) { 3 } else { 0 });
             self.provider.set_sensitive(item.hf);
         }
+        let is_custom = matches!(item.target, Target::Custom(_));
+        self.remove_model.set_visible(is_custom);
+        self.update_model
+            .set_visible(is_custom && item.hf_source.is_some());
         let hint = inv.launch_hint(item, self.provider.selected());
         self.start.set_sensitive(hint.is_ok());
         self.check.set_sensitive(hint.is_ok());
         self.hint.set_text(match hint {
             Ok(note) | Err(note) => note,
         });
+    }
+}
+
+fn parse_hf_source(raw: &str) -> Option<(&str, &str, &str)> {
+    let rest = raw.strip_prefix("hf:")?;
+    let (repo_and_file, rev) = rest.rsplit_once('@')?;
+    let mut slash = repo_and_file.splitn(3, '/');
+    let owner = slash.next()?;
+    let repo_name = slash.next()?;
+    let file = slash.next()?;
+    let repo_len = owner.len() + 1 + repo_name.len();
+    let repo = &repo_and_file[..repo_len];
+    if repo.is_empty() || file.is_empty() || rev.is_empty() {
+        None
+    } else {
+        Some((repo, file, rev))
     }
 }
 
@@ -406,7 +432,8 @@ fn launch_job(
         0 => {}
         1 => args.extend(["--provider", "vllm-gpu"]),
         2 => args.extend(["--provider", "vllm-cpu", "--cpu"]),
-        3 => args.extend(["--provider", "llama-server", "--cpu"]),
+        3 => args.extend(["--provider", "llama-server"]),
+        4 => args.extend(["--provider", "llama-server", "--cpu"]),
         _ => return Err("Choose an inference provider."),
     }
     if !length.is_empty() {
@@ -477,9 +504,15 @@ pub(super) fn build(ui: &Rc<Ui>) -> gtk::ScrolledWindow {
     mounted.set_hexpand(true);
     let run = button("Start model", "primary");
     let check = button("Check launch", "");
+    let update_model = button("Update", "");
+    update_model.set_visible(false);
+    let remove_model = button("Remove", "danger");
+    remove_model.set_visible(false);
     targets.append(&mounted);
     targets.append(&check);
     targets.append(&run);
+    targets.append(&update_model);
+    targets.append(&remove_model);
     selection.append(&targets);
     let hint = label("", "muted");
     selection.append(&hint);
@@ -490,7 +523,8 @@ pub(super) fn build(ui: &Rc<Ui>) -> gtk::ScrolledWindow {
         "Configured provider",
         "vLLM · GPU",
         "vLLM · CPU",
-        "GGUF · CPU",
+        "GGUF · Auto (GPU/CPU)",
+        "GGUF · CPU only",
     ]);
     let resources = row(8);
     let context = entry("Context length");
@@ -561,6 +595,8 @@ pub(super) fn build(ui: &Rc<Ui>) -> gtk::ScrolledWindow {
         stop: stop.clone(),
         start: run.clone(),
         check: check.clone(),
+        update_model: update_model.clone(),
+        remove_model: remove_model.clone(),
         hint,
     });
     // A dry run describes one selection. Do not leave its result on different settings.
@@ -615,7 +651,7 @@ pub(super) fn build(ui: &Rc<Ui>) -> gtk::ScrolledWindow {
             let Some(choice) = inventory.borrow().choices.get(dd.selected() as usize).cloned() else {
                 return;
             };
-            if provider.selected() == 3 && !choice.gguf {
+            if matches!(provider.selected(), 3 | 4) && !choice.gguf {
                 u.toast("Choose a vLLM provider for a Hugging Face model.");
                 return;
             }
@@ -672,6 +708,7 @@ pub(super) fn build(ui: &Rc<Ui>) -> gtk::ScrolledWindow {
     }
     let outer = service.downgrade();
     let stop_view = Rc::downgrade(&panel);
+    let stop_status = status.clone();
     ui.click(&stop, move |_| {
         let (Some(c), Some(view)) = (outer.upgrade(), stop_view.upgrade()) else {
             return;
@@ -684,7 +721,7 @@ pub(super) fn build(ui: &Rc<Ui>) -> gtk::ScrolledWindow {
         view.end_follow();
         wait(
             &c,
-            &status,
+            &stop_status,
             "Stopping the local model…",
             Job::model(&["stop"]),
             move |reply| {
@@ -695,6 +732,127 @@ pub(super) fn build(ui: &Rc<Ui>) -> gtk::ScrolledWindow {
             },
         );
     });
+    {
+        let outer = service.downgrade();
+        let pick = mounted.downgrade();
+        let inventory = inventory.clone();
+        let output = status.clone();
+        let reload = refresh.downgrade();
+        ui.click(&remove_model, move |u| {
+            let (Some(c), Some(dd)) = (outer.upgrade(), pick.upgrade()) else {
+                return;
+            };
+            let Some(choice) = inventory.borrow().choices.get(dd.selected() as usize).cloned()
+            else {
+                return;
+            };
+            let Target::Custom(alias) = choice.target else {
+                return;
+            };
+            let output = output.clone();
+            let reload = reload.clone();
+            let alias_clone = alias.clone();
+            let detail = if choice.hf_source.is_some() {
+                format!(
+                    "Remove '{alias}' from your model list and delete its downloaded GGUF file from ~/.local/share/nautical/models?"
+                )
+            } else {
+                format!(
+                    "Unregister '{alias}' from Nautical? Files stored outside ~/.local/share/nautical/models are kept untouched."
+                )
+            };
+            confirm(
+                &u.window,
+                "Remove this model?",
+                &detail,
+                "Remove",
+                move || {
+                    wait(
+                        &c,
+                        &output,
+                        "Removing model…",
+                        Job::model(&["remove", &alias_clone, "--delete-file"]),
+                        move |r| {
+                            if r.ok
+                                && let Some(b) = reload.upgrade()
+                            {
+                                b.emit_clicked();
+                            }
+                        },
+                    );
+                },
+            );
+        });
+    }
+    {
+        let outer = service.downgrade();
+        let pick = mounted.downgrade();
+        let inventory = inventory.clone();
+        let output = status.clone();
+        let reload = refresh.downgrade();
+        let preferred = preferred.clone();
+        ui.click(&update_model, move |u| {
+            let (Some(c), Some(dd)) = (outer.upgrade(), pick.upgrade()) else {
+                return;
+            };
+            let Some(choice) = inventory.borrow().choices.get(dd.selected() as usize).cloned()
+            else {
+                return;
+            };
+            let Target::Custom(alias) = choice.target else {
+                return;
+            };
+            let Some(src) = choice.hf_source.as_deref() else {
+                return;
+            };
+            let Some((repo, file, rev)) = parse_hf_source(src) else {
+                u.toast("Cannot parse the saved Hugging Face source.");
+                return;
+            };
+            let repo = repo.to_owned();
+            let file = file.to_owned();
+            let rev = rev.to_owned();
+            let alias_clone = alias.clone();
+            let output = output.clone();
+            let reload = reload.clone();
+            let preferred = preferred.clone();
+            confirm(
+                &u.window,
+                "Update model from Hugging Face?",
+                &format!("Re-download {repo}/{file} ({rev}) and replace '{alias}'?"),
+                "Update",
+                move || {
+                    preferred.replace(Some(alias_clone.clone()));
+                    wait(
+                        &c,
+                        &output,
+                        "Downloading updated model from Hugging Face…",
+                        Job::model_pull(
+                            &[
+                                "pull",
+                                "--repo",
+                                &repo,
+                                "--file",
+                                &file,
+                                "--revision",
+                                &rev,
+                                "--name",
+                                &alias_clone,
+                            ],
+                            None,
+                        ),
+                        move |r| {
+                            if r.ok
+                                && let Some(b) = reload.upgrade()
+                            {
+                                b.emit_clicked();
+                            }
+                        },
+                    );
+                },
+            );
+        });
+    }
     body.append(&service);
     let (samples, test) = super::check::build(ui, crate::checks::Kind::Model);
     let reset = test.clone();
@@ -708,6 +866,8 @@ pub(super) fn build(ui: &Rc<Ui>) -> gtk::ScrolledWindow {
             panel.controls();
         }
     });
+    extras.append(&huggingface_panel(ui, &refresh, preferred.clone(), &body));
+    extras.append(&engine_panel(ui));
     extras.append(&samples);
     extras.append(&import_panel(ui, &refresh, preferred, &body));
     body.append(&extras);
@@ -833,5 +993,390 @@ mod tests {
         assert!(launch_job(&Target::Light, 1, "255", "", true).is_err());
         assert!(launch_job(&Target::Light, 1, "", "NaN", true).is_err());
         assert!(launch_job(&Target::Custom("demo".into()), 3, "", "", true).is_ok());
+        assert!(launch_job(&Target::Custom("demo".into()), 4, "", "", true).is_ok());
+        assert!(launch_job(&Target::Custom("demo".into()), 5, "", "", true).is_err());
     }
+}
+
+fn huggingface_panel(
+    ui: &Rc<Ui>,
+    refresh: &gtk::Button,
+    preferred: Rc<RefCell<Option<String>>>,
+    page: &gtk::Box,
+) -> gtk::Box {
+    let box_card = card();
+    box_card.append(&title(
+        "Download or update from Hugging Face",
+        "Pull a Nautical GGUF or any compatible Hugging Face GGUF repository into ~/.local/share/nautical/models.",
+    ));
+
+    let catalog_entries = Rc::new(RefCell::new(CatalogEntry::defaults()));
+    let catalog_dd = gtk::DropDown::from_strings(
+        &catalog_entries
+            .borrow()
+            .iter()
+            .map(|e| e.name.as_str())
+            .collect::<Vec<_>>(),
+    );
+    catalog_dd.set_hexpand(true);
+    let pull_catalog = button("Download", "primary");
+    let catalog_row = row(8);
+    catalog_row.append(&catalog_dd);
+    catalog_row.append(&pull_catalog);
+    let catalog_note = label(&catalog_entries.borrow()[0].summary_line(), "muted");
+    box_card.append(&catalog_row);
+    box_card.append(&catalog_note);
+
+    let custom_exp = gtk::Expander::new(Some("Custom Hugging Face repository"));
+    let custom_col = column(8);
+    custom_col.set_margin_top(9);
+    let repo_entry = entry("Repository (owner/repo or Hugging Face URL)");
+    let file_entry = entry("GGUF file path  ·  Leave blank to auto-detect single GGUF");
+    let alias_entry = entry("Local alias  ·  Optional");
+    alias_entry.set_max_length(64);
+    let token_entry = gtk::PasswordEntry::builder()
+        .placeholder_text("Access token  ·  Optional, only for private repos")
+        .show_peek_icon(true)
+        .hexpand(true)
+        .build();
+    let custom_opts = row(8);
+    let make_default = gtk::CheckButton::with_label("Set as default");
+    make_default.set_active(true);
+    let pull_custom = button("Pull GGUF", "primary");
+    custom_opts.append(&alias_entry);
+    custom_opts.append(&make_default);
+    custom_opts.append(&pull_custom);
+    custom_col.append(&repo_entry);
+    custom_col.append(&file_entry);
+    custom_col.append(&custom_opts);
+    custom_col.append(&token_entry);
+    custom_exp.set_child(Some(&custom_col));
+    box_card.append(&custom_exp);
+
+    let progress_row = row(8);
+    let status = info("");
+    status.set_hexpand(true);
+    let cancel_btn = button("Cancel", "danger");
+    cancel_btn.set_visible(false);
+    progress_row.append(&status);
+    progress_row.append(&cancel_btn);
+    box_card.append(&progress_row);
+
+    let active_stop: Rc<RefCell<Option<Stop>>> = Rc::new(RefCell::new(None));
+    let cancel_stop = active_stop.clone();
+    cancel_btn.connect_clicked(move |b| {
+        b.set_sensitive(false);
+        if let Some(s) = cancel_stop.borrow().as_ref() {
+            s.cancel();
+        }
+    });
+
+    {
+        let entries_ref = catalog_entries.clone();
+        let note_ref = catalog_note.clone();
+        let btn_ref = pull_catalog.clone();
+        catalog_dd.connect_selected_notify(move |dd| {
+            if let Some(item) = entries_ref.borrow().get(dd.selected() as usize) {
+                note_ref.set_text(&item.summary_line());
+                btn_ref.set_label(if item.installed { "Update" } else { "Download" });
+            }
+        });
+    }
+
+    {
+        let entries_ref = catalog_entries.clone();
+        let dd_weak = catalog_dd.downgrade();
+        let note_weak = catalog_note.downgrade();
+        let btn_weak = pull_catalog.downgrade();
+        start(Job::model(&["catalog", "--json"]), move |reply| {
+            if reply.ok
+                && let Some(loaded) = CatalogEntry::parse_json(&reply.message)
+                && !loaded.is_empty()
+                && let (Some(dd), Some(note), Some(btn)) =
+                    (dd_weak.upgrade(), note_weak.upgrade(), btn_weak.upgrade())
+            {
+                let names: Vec<_> = loaded.iter().map(|e| e.name.as_str()).collect();
+                dd.set_model(Some(&gtk::StringList::new(&names)));
+                if let Some(first) = loaded.first() {
+                    note.set_text(&first.summary_line());
+                    btn.set_label(if first.installed { "Update" } else { "Download" });
+                }
+                entries_ref.replace(loaded);
+            }
+        });
+    }
+
+    let run_pull = {
+        let page_weak = page.downgrade();
+        let refresh_weak = refresh.downgrade();
+        let preferred = preferred.clone();
+        let status = status.clone();
+        let cancel_btn = cancel_btn.clone();
+        let active_stop = active_stop.clone();
+        let box_weak = box_card.downgrade();
+        move |u: &Rc<Ui>, args: Vec<String>, token: Option<String>, summary: String| {
+            if active_stop.borrow().is_some() {
+                u.toast("A Hugging Face download is already running.");
+                return;
+            }
+            let Some(outer_box) = box_weak.upgrade() else {
+                return;
+            };
+            let _ = &page_weak;
+            outer_box.set_sensitive(false);
+            cancel_btn.set_sensitive(true);
+            cancel_btn.set_visible(true);
+            status.set_visible(true);
+            status.remove_css_class("error");
+            status.set_text(&summary);
+            let arg_refs: Vec<&str> = args.iter().map(String::as_str).collect();
+            let job = Job::model_pull(&arg_refs, token.as_deref());
+            let box_done = outer_box.downgrade();
+            let status_done = status.clone();
+            let cancel_done = cancel_btn.clone();
+            let active_done = active_stop.clone();
+            let reload = refresh_weak.clone();
+            let pref = preferred.clone();
+            let ui_weak = Rc::downgrade(u);
+            let stop = start(job, move |reply| {
+                active_done.borrow_mut().take();
+                cancel_done.set_visible(false);
+                if let Some(b) = box_done.upgrade() {
+                    b.set_sensitive(true);
+                }
+                report(&status_done, &reply);
+                if reply.ok {
+                    let name = field(&reply.message, "name")
+                        .filter(|s| valid_alias(s))
+                        .map(str::to_owned);
+                    pref.replace(name);
+                    if let Some(r) = reload.upgrade() {
+                        r.emit_clicked();
+                    }
+                    if let Some(u) = ui_weak.upgrade() {
+                        u.toast("Model downloaded from Hugging Face.");
+                    }
+                }
+            });
+            active_stop.replace(Some(stop));
+        }
+    };
+
+    {
+        let entries_ref = catalog_entries.clone();
+        let dd_weak = catalog_dd.downgrade();
+        let run_pull = run_pull.clone();
+        ui.click(&pull_catalog, move |u| {
+            let Some(dd) = dd_weak.upgrade() else { return };
+            let Some(item) = entries_ref.borrow().get(dd.selected() as usize).cloned() else {
+                return;
+            };
+            let args = vec![
+                "pull".into(),
+                item.id.clone(),
+                "--set-default".into(),
+            ];
+            let verb = if item.installed { "Updating" } else { "Downloading" };
+            run_pull(
+                u,
+                args,
+                None,
+                format!("{verb} {} from {}… This can take several minutes.", item.name, item.repo),
+            );
+        });
+    }
+
+    {
+        let repo_entry = repo_entry.clone();
+        let file_entry = file_entry.clone();
+        let alias_entry = alias_entry.clone();
+        let token_entry = token_entry.clone();
+        let make_default = make_default.clone();
+        let run_pull = run_pull;
+        ui.click(&pull_custom, move |u| {
+            let raw_repo = repo_entry.text().trim().to_owned();
+            if !valid_hf_repo(&raw_repo) {
+                u.toast("Enter a Hugging Face repository as owner/repo (or full URL).");
+                return;
+            }
+            let repo = raw_repo
+                .strip_prefix("https://huggingface.co/")
+                .unwrap_or(&raw_repo)
+                .trim_end_matches('/')
+                .to_owned();
+            let mut args = vec!["pull".into(), "--repo".into(), repo.clone()];
+            let file = file_entry.text().trim().to_owned();
+            if !file.is_empty() {
+                args.extend(["--file".into(), file]);
+            }
+            let alias = alias_entry.text().trim().to_owned();
+            if !alias.is_empty() {
+                if !valid_alias(&alias) {
+                    u.toast("Use letters, digits, dots, underscores or dashes for the alias.");
+                    return;
+                }
+                args.extend(["--name".into(), alias]);
+            }
+            if make_default.is_active() {
+                args.push("--set-default".into());
+            }
+            let tok = token_entry.text().to_string();
+            let token = (!tok.trim().is_empty()).then_some(tok);
+            run_pull(
+                u,
+                args,
+                token,
+                format!("Downloading GGUF from {repo}… This can take several minutes."),
+            );
+        });
+    }
+
+    box_card
+}
+
+fn engine_panel(ui: &Rc<Ui>) -> gtk::Box {
+    let engine_card = card();
+    engine_card.append(&title(
+        "Inference engine (Bring Your Own Engine)",
+        "Point the assistant harness to Nautical’s managed server or any local OpenAI-compatible loopback engine.",
+    ));
+
+    const PRESETS: [(&str, &str, &str); 5] = [
+        (
+            "Nautical Managed (127.0.0.1:8787)",
+            DEFAULT_ENDPOINT,
+            DEFAULT_MODEL_ALIAS,
+        ),
+        ("Ollama (127.0.0.1:11434)", "http://127.0.0.1:11434/v1", "qwen2.5:7b"),
+        (
+            "LM Studio (127.0.0.1:1234)",
+            "http://127.0.0.1:1234/v1",
+            "local-model",
+        ),
+        (
+            "Local vLLM / OpenAI server (127.0.0.1:8000)",
+            "http://127.0.0.1:8000/v1",
+            "nautical",
+        ),
+        ("Custom loopback endpoint", "", ""),
+    ];
+
+    let preset_labels: Vec<&str> = PRESETS.iter().map(|p| p.0).collect();
+    let presets = gtk::DropDown::from_strings(&preset_labels);
+    let current = ui.settings.borrow().clone();
+    let initial_idx = PRESETS
+        .iter()
+        .position(|(_, ep, _)| *ep == current.endpoint)
+        .unwrap_or(4);
+    presets.set_selected(initial_idx as u32);
+
+    let endpoint_entry = entry("Loopback HTTP endpoint (e.g. http://127.0.0.1:8787/v1)");
+    endpoint_entry.set_text(&current.endpoint);
+    let alias_entry = entry("Served model ID (e.g. nautical or qwen2.5:7b)");
+    alias_entry.set_text(&current.model_alias);
+
+    let ep_ref = endpoint_entry.clone();
+    let al_ref = alias_entry.clone();
+    presets.connect_selected_notify(move |dd| {
+        if let Some((_, ep, alias)) = PRESETS.get(dd.selected() as usize)
+            && !ep.is_empty()
+        {
+            ep_ref.set_text(ep);
+            if !alias.is_empty() {
+                al_ref.set_text(alias);
+            }
+        }
+    });
+
+    let fields = row(8);
+    fields.append(&endpoint_entry);
+    fields.append(&alias_entry);
+
+    let actions = row(8);
+    let apply_btn = button("Apply to harness", "primary");
+    let reset_btn = button("Reset to Nautical Managed", "");
+    actions.append(&apply_btn);
+    actions.append(&reset_btn);
+    let status = info("");
+
+    {
+        let endpoint_entry = endpoint_entry.clone();
+        let alias_entry = alias_entry.clone();
+        let status = status.clone();
+        ui.click(&apply_btn, move |u| {
+            let ep = match validate_loopback_endpoint(endpoint_entry.text().trim()) {
+                Ok(v) => v,
+                Err(msg) => {
+                    u.toast(msg);
+                    return;
+                }
+            };
+            let alias = match validate_model_alias(alias_entry.text().trim()) {
+                Ok(v) => v,
+                Err(msg) => {
+                    u.toast(msg);
+                    return;
+                }
+            };
+            match u.paths.save_engine(&ep, &alias) {
+                Ok((saved_ep, saved_alias)) => {
+                    endpoint_entry.set_text(&saved_ep);
+                    alias_entry.set_text(&saved_alias);
+                    {
+                        let mut s = u.settings.borrow_mut();
+                        s.endpoint = saved_ep.clone();
+                        s.model_alias = saved_alias.clone();
+                    }
+                    u.refresh_engine_badge();
+                    status.remove_css_class("error");
+                    status.set_visible(true);
+                    status.set_text(&format!(
+                        "Harness updated: model '{saved_alias}' at {saved_ep}"
+                    ));
+                    u.toast("Assistant harness endpoint updated.");
+                }
+                Err(e) => {
+                    status.add_css_class("error");
+                    status.set_visible(true);
+                    status.set_text(&e.to_string());
+                    u.toast(&e.to_string());
+                }
+            }
+        });
+    }
+
+    {
+        let presets = presets.clone();
+        let endpoint_entry = endpoint_entry.clone();
+        let alias_entry = alias_entry.clone();
+        let status = status.clone();
+        ui.click(&reset_btn, move |u| {
+            presets.set_selected(0);
+            endpoint_entry.set_text(DEFAULT_ENDPOINT);
+            alias_entry.set_text(DEFAULT_MODEL_ALIAS);
+            match u.paths.save_engine(DEFAULT_ENDPOINT, DEFAULT_MODEL_ALIAS) {
+                Ok((saved_ep, saved_alias)) => {
+                    {
+                        let mut s = u.settings.borrow_mut();
+                        s.endpoint = saved_ep.clone();
+                        s.model_alias = saved_alias.clone();
+                    }
+                    u.refresh_engine_badge();
+                    status.remove_css_class("error");
+                    status.set_visible(true);
+                    status.set_text(&format!(
+                        "Harness reset to Nautical Managed ({saved_ep}, alias '{saved_alias}')."
+                    ));
+                    u.toast("Reset to Nautical Managed engine.");
+                }
+                Err(e) => u.toast(&e.to_string()),
+            }
+        });
+    }
+
+    engine_card.append(&presets);
+    engine_card.append(&fields);
+    engine_card.append(&actions);
+    engine_card.append(&status);
+    engine_card
 }

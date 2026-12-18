@@ -446,12 +446,27 @@ impl Job {
     }
     pub fn model(args: &[&str]) -> Self {
         let mut j = Self::plain("nautical-model", args);
-        j.timeout = Duration::from_secs(if matches!(args.first(), Some(&"start" | &"import")) {
-            1200
-        } else {
-            30
+        j.timeout = Duration::from_secs(match args.first().copied() {
+            Some("pull") => 3600,
+            Some("start" | "import") => 1200,
+            _ => 30,
         });
         j
+    }
+
+    pub fn model_pull(args: &[&str], token: Option<&str>) -> Self {
+        let mut owned: Vec<String> = args.iter().map(|s| (*s).to_owned()).collect();
+        let token_trimmed = token.map(str::trim).filter(|s| !s.is_empty());
+        if token_trimmed.is_some() {
+            owned.push("--token-stdin".into());
+        }
+        Self {
+            program: "nautical-model",
+            args: owned,
+            input: token_trimmed.map(|t| format!("{t}\n").into_bytes()),
+            parse_json: false,
+            timeout: Duration::from_secs(3600),
+        }
     }
     pub fn theme(night: bool) -> Self {
         Self::plain(

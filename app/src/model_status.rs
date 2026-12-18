@@ -88,9 +88,9 @@ impl Install {
                 "The larger model needs more VRAM. Start it in Models when you need it."
             }
             (Profile::None, _, _) => {
-                "Import a GGUF file for CPU chat or keep using the offline tools."
+                "Pull a Nautical model from Hugging Face, connect your own local engine, or use offline tools."
             }
-            (Profile::Unknown, _, _) => "Check what is available or import a trusted local model.",
+            (Profile::Unknown, _, _) => "Pull from Hugging Face, import a local file, or connect your own engine.",
         }
     }
     pub fn setup(&self) -> &'static str {
@@ -108,10 +108,10 @@ impl Install {
                 "Full was selected for higher VRAM systems. The manifest does not confirm a fine-tune."
             }
             Profile::None => {
-                "The installer skipped model setup. Import a local model or use Complete media to add one later."
+                "No model was preinstalled in this image. Download a model from Hugging Face below, import a local GGUF, or connect another loopback engine."
             }
             Profile::Unknown => {
-                "No installer profile is recorded. Use a local model or add one from Complete media."
+                "No installer profile is recorded. Pull from Hugging Face, import a local model, or connect another loopback engine."
             }
         }
     }
@@ -156,6 +156,93 @@ pub struct ModelGuide {
     pub show_settings: bool,
 }
 
+#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
+pub struct CatalogEntry {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub description: String,
+    pub repo: String,
+    pub file: String,
+    #[serde(default)]
+    pub revision: String,
+    #[serde(default)]
+    pub size_gib: Option<f64>,
+    #[serde(default)]
+    pub recommended_vram_gib: Option<u32>,
+    #[serde(default)]
+    pub installed: bool,
+    #[serde(default)]
+    pub installed_alias: Option<String>,
+}
+
+impl CatalogEntry {
+    pub fn defaults() -> Vec<Self> {
+        vec![
+            Self {
+                id: "nautical-full-7b".into(),
+                name: "Nautical Full 7B".into(),
+                description: "Higher-accuracy Nautical assistant (Q6_K GGUF, ~5.8 GiB). Best on 8–16 GB GPUs or 12+ GB RAM.".into(),
+                repo: "HishMish/nautical-full-7b".into(),
+                file: "gguf/full-q6_k.gguf".into(),
+                revision: "main".into(),
+                size_gib: Some(5.8),
+                recommended_vram_gib: Some(8),
+                installed: false,
+                installed_alias: None,
+            },
+            Self {
+                id: "nautical-light-3b".into(),
+                name: "Nautical Light 3B".into(),
+                description: "Fast, compact Nautical assistant (Q8_0 GGUF, ~3.1 GiB). Ideal for 4–8 GB GPUs or CPU use.".into(),
+                repo: "HishMish/nautical-light-3b".into(),
+                file: "gguf/light-q8_0.gguf".into(),
+                revision: "main".into(),
+                size_gib: Some(3.1),
+                recommended_vram_gib: Some(4),
+                installed: false,
+                installed_alias: None,
+            },
+        ]
+    }
+
+    pub fn parse_json(raw: &str) -> Option<Vec<Self>> {
+        #[derive(serde::Deserialize)]
+        struct Wrapper {
+            models: Vec<CatalogEntry>,
+        }
+        serde_json::from_str::<Wrapper>(raw).ok().map(|w| w.models)
+    }
+
+    pub fn summary_line(&self) -> String {
+        let size = self
+            .size_gib
+            .map(|s| format!("{s:.1} GiB"))
+            .unwrap_or_else(|| "GGUF".into());
+        format!("{} · {size} · {}", self.repo, self.description)
+    }
+}
+
+pub fn valid_hf_repo(raw: &str) -> bool {
+    let trimmed = raw
+        .trim()
+        .strip_prefix("https://huggingface.co/")
+        .unwrap_or(raw.trim())
+        .trim_end_matches('/');
+    let mut parts = trimmed.split('/');
+    let (Some(a), Some(b), None) = (parts.next(), parts.next(), parts.next()) else {
+        return false;
+    };
+    [a, b].into_iter().all(|seg| {
+        !seg.is_empty()
+            && seg != "."
+            && seg != ".."
+            && seg
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c))
+    })
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Target {
     Light,
@@ -185,6 +272,7 @@ pub struct Choice {
     pub gguf: bool,
     pub hf: bool,
     pub default: bool,
+    pub hf_source: Option<String>,
 }
 
 impl Choice {
@@ -210,6 +298,7 @@ pub struct Inventory {
     vllm_gpu: bool,
     vllm_cpu: bool,
     llama: bool,
+    pub llama_gpu: bool,
     pub recognized: bool,
     pub broken: bool,
 }
@@ -279,10 +368,19 @@ impl Inventory {
                             hf: kind == "hf",
                             gguf: kind == "gguf",
                             default: false,
+                            hf_source: None,
                         });
                     }
                 }
                 "CUSTOM MODELS" => {
+                    if let Some(src) = line.strip_prefix("source:")
+                        && raw.starts_with("    ")
+                    {
+                        if let Some(last) = out.choices.last_mut() {
+                            last.hf_source = Some(src.trim().to_owned());
+                        }
+                        continue;
+                    }
                     let Some((name, rest)) = line.split_once(' ') else {
                         continue;
                     };
@@ -305,6 +403,7 @@ impl Inventory {
                         hf: !gguf,
                         gguf,
                         default: tags.contains("default"),
+                        hf_source: None,
                     });
                 }
                 "PROVIDERS" => {
@@ -321,6 +420,7 @@ impl Inventory {
                             "vllm-gpu" => out.vllm_gpu = status == Some("available"),
                             "vllm-cpu" => out.vllm_cpu = status == Some("available"),
                             "llama-server" => out.llama = status == Some("available"),
+                            "llama_gpu" => out.llama_gpu = status == Some("available"),
                             _ => {}
                         }
                     }
@@ -341,30 +441,40 @@ impl Inventory {
     }
 
     pub fn launch_hint(&self, item: &Choice, provider: u32) -> Result<&'static str, &'static str> {
-        let cpu = item.gguf && self.llama;
+        let gguf = item.gguf && self.llama;
         let gpu = item.hf && self.gpu_possible();
         let cpu_hf = item.hf && self.vllm_cpu;
         match provider {
-            3 if cpu => Ok(
-                "GGUF is set to use the CPU through llama-server. Choose Check launch before starting.",
+            3 if gguf && self.llama_gpu => Ok(
+                "GGUF will offload layers to your GPU via Vulkan when available. Choose Check launch before starting.",
+            ),
+            3 if gguf => Ok(
+                "GGUF will use llama-server (GPU when Vulkan/CUDA is available, otherwise CPU). Choose Check launch before starting.",
             ),
             3 if !item.gguf => Err(
-                "This model has no GGUF file. Choose a vLLM provider in Launch options or import a trusted GGUF file for CPU use.",
+                "This model has no GGUF file. Choose a vLLM provider in Launch options or import/pull a GGUF model.",
             ),
             3 => Err("This GGUF needs llama-server. Install it before starting the model."),
-            1 if !gpu && cpu => {
-                Err("GPU inference is unavailable. Choose GGUF · CPU in Launch options.")
+            4 if gguf => Ok(
+                "GGUF is set to CPU-only mode (--n-gpu-layers 0). Choose Check launch before starting.",
+            ),
+            4 if !item.gguf => Err(
+                "This model has no GGUF file. Choose a vLLM provider in Launch options or import/pull a GGUF model.",
+            ),
+            4 => Err("This GGUF needs llama-server. Install it before starting the model."),
+            1 if !gpu && gguf => {
+                Err("vLLM GPU inference is unavailable. Choose GGUF · Auto (GPU/CPU) in Launch options.")
             }
             1 if !gpu && cpu_hf => Err(
                 "GPU inference is unavailable. Choose vLLM · CPU in Launch options and check compatibility.",
             ),
-            2 if !cpu_hf && cpu => {
-                Err("The vLLM CPU runtime is unavailable. Choose GGUF · CPU in Launch options.")
+            2 if !cpu_hf && gguf => {
+                Err("The vLLM CPU runtime is unavailable. Choose GGUF · Auto (GPU/CPU) in Launch options.")
             }
             2 if !cpu_hf => Err(
-                "The vLLM CPU runtime is unavailable. Choose the configured provider or import a local GGUF file.",
+                "The vLLM CPU runtime is unavailable. Choose the configured provider or pull/import a GGUF file.",
             ),
-            0 if cpu || gpu || cpu_hf => {
+            0 if gguf || gpu || cpu_hf => {
                 Ok("Choose Check launch to verify the selected files and runtime before starting.")
             }
             1 if gpu => Ok("Choose Check launch to verify GPU compatibility and available memory."),
@@ -372,10 +482,10 @@ impl Inventory {
                 Ok("Choose Check launch to verify that the model supports CPU inference.")
             }
             _ if self.nvidia == Some(false) => Err(
-                "No NVIDIA GPU was detected. For CPU use, import a trusted GGUF file below. GPU inference in a VM requires a compatible GPU passed through to the guest.",
+                "No NVIDIA GPU was detected. Pull or import a GGUF model for Vulkan/CPU inference below.",
             ),
             _ => Err(
-                "Hugging Face models need vLLM. See the Complete media guide for the optional runtime, or import a trusted GGUF file for CPU use.",
+                "Hugging Face models need vLLM, or pull a GGUF model below for llama-server.",
             ),
         }
     }
@@ -606,6 +716,7 @@ mod tests {
             hf: false,
             gguf: true,
             default: false,
+            hf_source: None,
         });
         let light = install.guide(&inventory);
         assert_eq!(light.title, "Available models");
@@ -615,6 +726,7 @@ mod tests {
             hf: true,
             gguf: false,
             default: false,
+            hf_source: None,
         });
         let full = install.guide(&inventory);
         assert!(full.detail.contains("upstream Qwen") && full.show_settings);

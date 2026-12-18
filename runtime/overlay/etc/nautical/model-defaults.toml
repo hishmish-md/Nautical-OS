@@ -13,6 +13,10 @@ context_length = 4096
 # Optional fixed CPU thread count; omit or set "auto" via CLI for automatic headroom sizing
 # cpu_threads = 4
 
+# Optional GPU layer count for llama-server GGUF serving; omit or set "auto" via CLI
+# to offload layers automatically when ggml-vulkan/ggml-cuda and a GPU are present
+# llama_gpu_layers = 99
+
 # KV-cache memory budget in GiB for CPU vLLM (VLLM_CPU_KVCACHE_SPACE)
 cpu_kv_cache_space_gib = 4
 

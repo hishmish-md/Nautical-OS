@@ -118,6 +118,30 @@ fn detect_nvidia_gpu(nvidia_vram: Option<NvidiaVram>) -> bool {
     false
 }
 
+/// Detects whether `llama-server` can offload layers to a GPU via ggml-vulkan or ggml-cuda.
+/// Respects `NAUTICAL_LLAMA_GPU` (`1`/`true`/`yes` vs `0`/`false`/`no`) for deterministic testing.
+pub fn detect_llama_gpu_backend(caps: &RuntimeCapabilities) -> bool {
+    if let Ok(val) = env::var("NAUTICAL_LLAMA_GPU") {
+        match val.trim().to_ascii_lowercase().as_str() {
+            "1" | "true" | "yes" => return true,
+            "0" | "false" | "no" => return false,
+            _ => {}
+        }
+    }
+    let has_backend_lib = [
+        "/usr/lib/libggml-vulkan.so",
+        "/usr/lib/ggml/libggml-vulkan.so",
+        "/usr/lib/libggml-cuda.so",
+        "/usr/lib/ggml/libggml-cuda.so",
+    ]
+    .iter()
+    .any(|p| Path::new(p).exists());
+    let has_gpu_dev = caps.has_nvidia_gpu
+        || Path::new("/dev/dri/renderD128").exists()
+        || Path::new("/dev/dxg").exists();
+    has_backend_lib && has_gpu_dev
+}
+
 /// Queries NVIDIA total and free VRAM in MiB via:
 /// `nvidia-smi --query-gpu=memory.total,memory.free --format=csv,noheader,nounits`
 /// Supports `NAUTICAL_NVIDIA_MEMORY_MIB` override for deterministic testing.
@@ -310,6 +334,7 @@ pub struct SelectedLaunch {
     pub provider: ProviderKind,
     pub inspection: ModelInspection,
     pub gpu_plan: Option<GpuMemoryPlan>,
+    pub llama_gpu_layers: u32,
     pub warnings: Vec<String>,
 }
 
@@ -369,6 +394,7 @@ pub fn select_provider(
                 provider: ProviderKind::VllmGpu,
                 inspection: hf.clone(),
                 gpu_plan: Some(plan),
+                llama_gpu_layers: 0,
                 warnings,
             });
         }
@@ -383,10 +409,16 @@ pub fn select_provider(
                     "provider llama-server executable not found (/usr/bin/llama-server)".into(),
                 ));
             }
+            let llama_gpu_layers = if !cpu_only && detect_llama_gpu_backend(caps) {
+                99
+            } else {
+                0
+            };
             return Ok(SelectedLaunch {
                 provider: ProviderKind::LlamaServer,
                 inspection: gguf.clone(),
                 gpu_plan: None,
+                llama_gpu_layers,
                 warnings: Vec::new(),
             });
         }
@@ -412,6 +444,7 @@ pub fn select_provider(
                 provider: ProviderKind::VllmCpu,
                 inspection: hf.clone(),
                 gpu_plan: None,
+                llama_gpu_layers: 0,
                 warnings: Vec::new(),
             });
         }
@@ -441,6 +474,7 @@ pub fn select_provider(
                             provider: ProviderKind::LlamaServer,
                             inspection: gguf.clone(),
                             gpu_plan: Some(plan),
+                            llama_gpu_layers: 0,
                             warnings: vec![format!(
                                 "{reason} Automatically selected CPU GGUF via llama-server."
                             )],
@@ -455,20 +489,27 @@ pub fn select_provider(
                     provider: ProviderKind::VllmGpu,
                     inspection: hf.clone(),
                     gpu_plan: Some(plan),
+                    llama_gpu_layers: 0,
                     warnings,
                 });
             }
         }
     }
 
-    // CPU fallback (no NVIDIA GPU, or explicit --cpu mode): prefer CPU GGUF via llama-server.
+    // GPU/CPU GGUF path (no NVIDIA GPU, GGUF-only model, or explicit --cpu mode).
     if allow_gguf_fallback || payloads.hf.is_none() {
         if let Some(gguf) = payloads.gguf.as_ref() {
             if caps.has_llama_server {
+                let llama_gpu_layers = if !cpu_only && detect_llama_gpu_backend(caps) {
+                    99
+                } else {
+                    0
+                };
                 return Ok(SelectedLaunch {
                     provider: ProviderKind::LlamaServer,
                     inspection: gguf.clone(),
                     gpu_plan: None,
+                    llama_gpu_layers,
                     warnings: Vec::new(),
                 });
             }
@@ -481,6 +522,7 @@ pub fn select_provider(
                 provider: ProviderKind::VllmCpu,
                 inspection: hf.clone(),
                 gpu_plan: None,
+                llama_gpu_layers: 0,
                 warnings: Vec::new(),
             });
         }
@@ -693,6 +735,12 @@ pub fn build_launch_spec(
                     "llama-server requires a .gguf model file".into(),
                 ));
             }
+            // Honor explicit CPU mode (0 layers); otherwise honor llama_gpu_layers preference or detected GPU backend.
+            let gpu_layers = if selected.llama_gpu_layers == 0 {
+                0
+            } else {
+                prefs.llama_gpu_layers.unwrap_or(selected.llama_gpu_layers)
+            };
             let args = vec![
                 "--model".into(),
                 model_path,
@@ -714,7 +762,7 @@ pub fn build_launch_spec(
                 "--threads".into(),
                 cpu_threads.to_string(),
                 "--n-gpu-layers".into(),
-                "0".into(),
+                gpu_layers.to_string(),
                 "--metrics".into(),
                 "--no-slots".into(),
                 "--no-webui".into(),

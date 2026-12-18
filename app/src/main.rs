@@ -114,6 +114,7 @@ struct Ui {
     project_name: gtk::Label,
     heading: gtk::Label,
     theme: gtk::Button,
+    models_btn: gtk::Button,
     banner: gtk::Label,
     chat: chat::Chat,
     chat_only: glib::WeakRef<gtk::Switch>,
@@ -153,6 +154,11 @@ impl Ui {
         }));
         let heading = one_line("Nautical", "top-name");
         bar.set_title_widget(Some(&heading));
+        let models_btn = icon_button(
+            "drive-harddisk-symbolic",
+            "Switch model, pull from Hugging Face, or connect local engine",
+        );
+        bar.pack_end(&models_btn);
         let theme = icon_button(
             "weather-clear-night-symbolic",
             "Switch light and twilight themes",
@@ -285,6 +291,7 @@ impl Ui {
             project_name,
             heading,
             theme,
+            models_btn,
             banner,
             chat,
             chat_only: glib::WeakRef::new(),
@@ -292,10 +299,12 @@ impl Ui {
             watches: RefCell::new(Vec::new()),
         });
         ui.apply_theme();
+        ui.refresh_engine_badge();
         ui.follow_theme();
         ui.follow_preferences();
         ui.chat.connect(&ui);
         ui.click(&ui.theme, Self::toggle_theme);
+        ui.click(&ui.models_btn, |u| u.goto(Page::Models));
         ui.click(&history, Self::show_history);
         ui.click(&fresh, Self::new_chat);
         pop.connect_clicked(move |_| launch(if compact { "--chat" } else { "--sidebar" }));
@@ -408,6 +417,18 @@ impl Ui {
         self.heading.set_text(&format!("{title}  ·  {}", s.project));
         self.heading
             .set_max_width_chars(if self.mode == Mode::Sidebar { 15 } else { 45 });
+    }
+    fn refresh_engine_badge(&self) {
+        let s = self.settings.borrow();
+        let tip = if s.endpoint == state::DEFAULT_ENDPOINT && s.model_alias == state::DEFAULT_MODEL_ALIAS {
+            "Switch model, pull from Hugging Face, or configure local engine".to_owned()
+        } else {
+            format!(
+                "Switch model or engine · Active: {} ({})",
+                s.model_alias, s.endpoint
+            )
+        };
+        self.models_btn.set_tooltip_text(Some(&tip));
     }
     fn project(&self) -> String {
         self.settings.borrow().project.clone()
@@ -669,6 +690,7 @@ impl Ui {
     fn refresh_appearance(self: &Rc<Self>) {
         self.apply_theme();
         self.refresh_heading();
+        self.refresh_engine_badge();
         self.chat.welcome(self);
         self.rebuild(Page::Welcome);
     }

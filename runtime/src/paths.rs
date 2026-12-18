@@ -12,7 +12,9 @@ pub const DEFAULT_SYSTEM_MODEL_DIR: &str = "/var/lib/nautical/models";
 pub const DEFAULT_GPU_VLLM_BIN: &str = "/opt/nautical/runtime/gpu/bin/vllm";
 pub const DEFAULT_CPU_VLLM_BIN: &str = "/opt/nautical/runtime/cpu/bin/vllm";
 pub const DEFAULT_LLAMA_SERVER_BIN: &str = "/usr/bin/llama-server";
+pub const DEFAULT_CURL_BIN: &str = "/usr/bin/curl";
 pub const DEFAULT_SYSTEM_CONFIG: &str = "/etc/nautical/model-defaults.toml";
+pub const DEFAULT_SYSTEM_CATALOG: &str = "/usr/share/nautical/model-catalog.toml";
 
 /// Resolved runtime paths with environment overrides for testing and customization.
 #[derive(Debug, Clone)]
@@ -75,6 +77,30 @@ impl RuntimePaths {
         }
     }
 
+    pub fn curl_bin(&self) -> PathBuf {
+        env::var_os("NAUTICAL_CURL_BIN")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(DEFAULT_CURL_BIN))
+    }
+
+    pub fn user_model_dir(&self) -> PathBuf {
+        env::var_os("NAUTICAL_USER_MODEL_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(default_user_model_dir)
+    }
+
+    pub fn system_catalog_path(&self) -> PathBuf {
+        env::var_os("NAUTICAL_CATALOG_PATH")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(DEFAULT_SYSTEM_CATALOG))
+    }
+
+    pub fn user_catalog_path(&self) -> PathBuf {
+        env::var_os("NAUTICAL_USER_CATALOG_PATH")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| self.user_config_path.with_file_name("model-catalog.toml"))
+    }
+
     pub fn builtin_hf_dir(&self, profile: &str) -> PathBuf {
         self.model_dir.join(profile)
     }
@@ -102,6 +128,19 @@ fn default_user_config_path() -> PathBuf {
         }
     }
     home_dir().join(".config").join("nautical").join("model.toml")
+}
+
+fn default_user_model_dir() -> PathBuf {
+    if let Some(xdg) = env::var_os("XDG_DATA_HOME") {
+        if !xdg.is_empty() {
+            return PathBuf::from(xdg).join("nautical").join("models");
+        }
+    }
+    home_dir()
+        .join(".local")
+        .join("share")
+        .join("nautical")
+        .join("models")
 }
 
 fn default_state_path() -> PathBuf {

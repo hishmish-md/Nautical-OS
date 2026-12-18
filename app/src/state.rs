@@ -22,6 +22,9 @@ const MAX_PAIRS: usize = 40;
 const MAX_BYTES: usize = 16 * 1024;
 const DEFAULT_MASTER: &str = "You are a local Linux administrator and technical assistant. Explain conclusions in English using observed evidence. Ask for missing details. Be concise unless teaching. Distinguish historical notes from current facts. Never claim that you ran a change. Only the separate confirmation service can apply a permitted action.";
 
+pub const DEFAULT_ENDPOINT: &str = "http://127.0.0.1:8787/v1";
+pub const DEFAULT_MODEL_ALIAS: &str = "nautical";
+
 #[derive(Clone)]
 pub struct Paths {
     pub ui: PathBuf,
@@ -44,6 +47,8 @@ pub struct Settings {
     pub retrieval: bool,
     pub wake_enabled: bool,
     pub welcome_seen: bool,
+    pub endpoint: String,
+    pub model_alias: String,
 }
 
 impl Default for Settings {
@@ -61,6 +66,8 @@ impl Default for Settings {
             retrieval: true,
             wake_enabled: false,
             welcome_seen: false,
+            endpoint: DEFAULT_ENDPOINT.into(),
+            model_alias: DEFAULT_MODEL_ALIAS.into(),
         }
     }
 }
@@ -92,6 +99,66 @@ pub fn is_project(s: &str) -> bool {
         && !matches!(s, "." | "..")
         && s.bytes()
             .all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c))
+}
+
+pub fn validate_loopback_endpoint(raw: &str) -> Result<String, &'static str> {
+    let trimmed = raw.trim();
+    let rest = trimmed
+        .strip_prefix("http://")
+        .ok_or("Use an http:// loopback address (127.0.0.1, localhost, or [::1]).")?;
+    if rest.is_empty()
+        || rest
+            .chars()
+            .any(|c| c.is_control() || c.is_whitespace() || matches!(c, '?' | '#' | '@'))
+    {
+        return Err("Remove credentials, spaces, queries, or fragments from the endpoint URL.");
+    }
+    let (authority, raw_path) = match rest.find('/') {
+        Some(idx) => (&rest[..idx], &rest[idx..]),
+        None => (rest, ""),
+    };
+    let (host, port_str) = if let Some(after_bracket) = authority.strip_prefix('[') {
+        let end = after_bracket
+            .find(']')
+            .ok_or("Invalid IPv6 bracket notation; use [::1]:port.")?;
+        let inner = &after_bracket[..end];
+        if inner != "::1" {
+            return Err("Only local loopback addresses (127.0.0.1, localhost, [::1]) are allowed.");
+        }
+        let port = after_bracket[end + 1..]
+            .strip_prefix(':')
+            .ok_or("Specify an explicit TCP port, such as [::1]:8787.")?;
+        ("[::1]", port)
+    } else {
+        let (h, p) = authority
+            .split_once(':')
+            .ok_or("Specify an explicit TCP port, such as http://127.0.0.1:8787/v1.")?;
+        let normalized = match h {
+            "127.0.0.1" | "localhost" => "127.0.0.1",
+            _ => {
+                return Err(
+                    "Only local loopback addresses (127.0.0.1, localhost, [::1]) are allowed.",
+                );
+            }
+        };
+        (normalized, p)
+    };
+    let port: u16 = port_str
+        .parse()
+        .ok()
+        .filter(|&p| p > 0)
+        .ok_or("Specify a valid port from 1 to 65535.")?;
+    let path = raw_path.trim_end_matches('/');
+    let suffix = if path.is_empty() { "/v1" } else { path };
+    Ok(format!("http://{host}:{port}{suffix}"))
+}
+
+pub fn validate_model_alias(raw: &str) -> Result<String, &'static str> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.len() > 160 || trimmed.chars().any(char::is_control) {
+        return Err("Enter a single-line model alias (1–160 characters).");
+    }
+    Ok(trimmed.to_owned())
 }
 
 fn invalid(s: &str) -> io::Error {
@@ -200,6 +267,20 @@ impl Paths {
         {
             s.personality = v.into();
         }
+        if let Some(v) = pref
+            .get("endpoint")
+            .and_then(|v| v.as_str())
+            .and_then(|raw| validate_loopback_endpoint(raw).ok())
+        {
+            s.endpoint = v;
+        }
+        if let Some(v) = pref
+            .get("model")
+            .and_then(|v| v.as_str())
+            .and_then(|raw| validate_model_alias(raw).ok())
+        {
+            s.model_alias = v;
+        }
         Ok(s)
     }
 
@@ -274,6 +355,23 @@ impl Paths {
             &self.assistant.join("preferences.toml"),
             pref.to_string().as_bytes(),
         )
+    }
+
+    pub fn save_engine(&self, endpoint: &str, model_alias: &str) -> io::Result<(String, String)> {
+        let clean_endpoint = validate_loopback_endpoint(endpoint).map_err(invalid)?;
+        let clean_model = validate_model_alias(model_alias).map_err(invalid)?;
+        let mut pref = self.assistant_prefs()?;
+        pref["endpoint"] = value(&clean_endpoint);
+        pref["model"] = value(&clean_model);
+        write_private(
+            &self.assistant.join("preferences.toml"),
+            pref.to_string().as_bytes(),
+        )?;
+        self.patch_ui(|s| {
+            s.endpoint = clean_endpoint.clone();
+            s.model_alias = clean_model.clone();
+        })?;
+        Ok((clean_endpoint, clean_model))
     }
 
     fn history_path(&self, project: &str) -> io::Result<PathBuf> {
@@ -486,5 +584,36 @@ mod tests {
         assert!(p.history("y").unwrap().is_empty());
         p.clear("x").unwrap();
         assert!(p.history("x").unwrap().is_empty());
+    }
+
+    #[test]
+    fn validates_and_persists_loopback_byoe_engines() {
+        assert_eq!(
+            validate_loopback_endpoint("http://localhost:11434").unwrap(),
+            "http://127.0.0.1:11434/v1"
+        );
+        assert_eq!(
+            validate_loopback_endpoint("http://[::1]:8787/v1/").unwrap(),
+            "http://[::1]:8787/v1"
+        );
+        for bad in [
+            "https://127.0.0.1:8787/v1",
+            "http://192.168.1.50:8787/v1",
+            "http://user@127.0.0.1:8787/v1",
+            "http://127.0.0.1:8787/v1?x=1",
+            "http://127.0.0.1:0/v1",
+        ] {
+            assert!(validate_loopback_endpoint(bad).is_err(), "{bad}");
+        }
+
+        let (_d, p) = setup();
+        let (ep, alias) = p
+            .save_engine("http://localhost:11434/v1", "qwen2.5:7b")
+            .unwrap();
+        assert_eq!(ep, "http://127.0.0.1:11434/v1");
+        assert_eq!(alias, "qwen2.5:7b");
+        let loaded = p.settings().unwrap();
+        assert_eq!(loaded.endpoint, "http://127.0.0.1:11434/v1");
+        assert_eq!(loaded.model_alias, "qwen2.5:7b");
     }
 }

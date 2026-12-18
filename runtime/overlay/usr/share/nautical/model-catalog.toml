@@ -1,0 +1,26 @@
+# Curated Hugging Face GGUF catalog for Nautical OS.
+# Users can override entries by `id` or add new entries in ~/.config/nautical/model-catalog.toml.
+
+[[models]]
+id = "nautical-full-7b"
+name = "Nautical Full 7B"
+description = "Higher-accuracy Nautical assistant (Q6_K GGUF, ~5.8 GiB). Best on 8–16 GB GPUs or 12+ GB RAM."
+repo = "HishMish/nautical-full-7b"
+file = "gguf/full-q6_k.gguf"
+revision = "main"
+size_gib = 5.8
+recommended_vram_gib = 8
+fine_tuned = true
+base_model = "Qwen/Qwen2.5-7B-Instruct"
+
+[[models]]
+id = "nautical-light-3b"
+name = "Nautical Light 3B"
+description = "Fast, compact Nautical assistant (Q8_0 GGUF, ~3.1 GiB). Ideal for 4–8 GB GPUs or CPU use."
+repo = "HishMish/nautical-light-3b"
+file = "gguf/light-q8_0.gguf"
+revision = "main"
+size_gib = 3.1
+recommended_vram_gib = 4
+fine_tuned = true
+base_model = "Qwen/Qwen2.5-3B-Instruct"

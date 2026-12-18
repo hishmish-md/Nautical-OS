@@ -34,6 +34,7 @@ programs = ["nautical-model", "nautical-media"]
 name = "nautical-model"
 description = "Loopback inference and local model manager"
 depends = ["glibc", "gcc-libs", "systemd", "llama-cpp", "python", "gnupg", "squashfs-tools"]
+optdepends = ["ggml-vulkan: Vulkan GPU offload for llama-server", "curl: Hugging Face GGUF downloads via nautical-model pull"]
 
 [app]
 compile = true
