@@ -3,7 +3,7 @@
 @import "../nautical/generated/swaync-theme.css";
 
 * {
-  font-family: "Inter", "JetBrainsMono Nerd Font", sans-serif;
+  font-family: "IBM Plex Sans", "IBM Plex Sans Arabic", "CaskaydiaCove Nerd Font", sans-serif;
   font-size: 13px;
 }
 
@@ -11,7 +11,7 @@
   background: @cc-bg;
   color: @text-color;
   border: 1px solid @noti-border-color;
-  border-radius: 16px;
+  border-radius: 10px;
   padding: 12px;
 }
 

@@ -1,11 +1,11 @@
 {
   "layer": "top",
   "position": "top",
-  "height": 38,
-  "margin-top": 8,
-  "margin-left": 12,
-  "margin-right": 12,
-  "spacing": 6,
+  "height": 32,
+  "margin-top": 0,
+  "margin-left": 0,
+  "margin-right": 0,
+  "spacing": 4,
   "reload_style_on_change": true,
 
   "modules-left": [
@@ -20,22 +20,24 @@
     "clock"
   ],
   "modules-right": [
-    "tray",
-    "idle_inhibitor",
-    "custom/clipboard",
+    "custom/metrics",
+    "custom/voice",
+    "custom/nautical-float",
     "wireplumber",
     "network",
     "custom/backlight",
     "battery",
+    "custom/clipboard",
+    "idle_inhibitor",
     "custom/theme",
-    "custom/nautical-float",
     "custom/notifications",
+    "tray",
     "custom/power"
   ],
 
   "custom/nautical": {
     "format": "✦",
-    "tooltip-format": "Nautical OS\nLeft-click: Sidebar (or Launcher)\nRight-click: Nautical UI\nMiddle-click: Keyboard Shortcuts",
+    "tooltip-format": "Nautical Assistant\nLeft-click: Sidebar (SUPER + S)\nRight-click: Full Assistant (SUPER + A)\nMiddle-click: Keyboard Shortcuts (SUPER + /)",
     "on-click": "nautical-launch-ui --sidebar || fuzzel",
     "on-click-right": "nautical-launch-ui",
     "on-click-middle": "nautical-shortcuts"
@@ -64,7 +66,7 @@
     "on-click": "activate",
     "sort-by-number": true,
     "persistent-workspaces": {
-      "*": [1, 2, 3, 4]
+      "*": [1, 2, 3]
     }
   },
 
@@ -85,15 +87,30 @@
       "mode": "month",
       "weeks-pos": "right",
       "format": {
-        "months": "<span color='#2563EB'><b>{}</b></span>",
-        "today": "<span color='#0EA5E9'><b><u>{}</u></b></span>"
+        "months": "<span color='#8EC5FF'><b>{}</b></span>",
+        "today": "<span color='#3B82F6'><b><u>{}</u></b></span>"
       }
     }
   },
 
+  "custom/metrics": {
+    "exec": "nautical-bar-metrics",
+    "return-type": "json",
+    "interval": 3,
+    "on-click": "nautical-launch-ui --diagnostics"
+  },
+
+  "custom/voice": {
+    "exec": "if wpctl get-volume @DEFAULT_AUDIO_SOURCE@ 2>/dev/null | grep -q MUTED; then printf '{\"text\":\"󰍭\",\"tooltip\":\"Microphone muted — Left-click: Voice (SUPER + Shift + A) | Right-click: Unmute mic\",\"class\":\"muted\"}'; else printf '{\"text\":\"󰍬\",\"tooltip\":\"Voice ready — Left-click: Voice (SUPER + Shift + A) | Right-click: Mute mic\",\"class\":\"ready\"}'; fi",
+    "return-type": "json",
+    "interval": 4,
+    "on-click": "nautical-launch-ui --voice",
+    "on-click-right": "wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle"
+  },
+
   "tray": {
-    "icon-size": 16,
-    "spacing": 8
+    "icon-size": 15,
+    "spacing": 6
   },
 
   "idle_inhibitor": {
@@ -128,7 +145,7 @@
     "format-wifi": "󰤨 {essid}",
     "format-ethernet": "󰈀 Wired",
     "format-disconnected": "󰤭 Offline",
-    "max-length": 18,
+    "max-length": 16,
     "tooltip-format-wifi": "{essid} ({signalStrength}%)\n{ipaddr}/{cidr}\nClick for Network Connections",
     "tooltip-format-ethernet": "{ifname}\n{ipaddr}/{cidr}\nClick for Network Connections",
     "tooltip-format-disconnected": "No network connection — click to open Network Connections",
@@ -160,7 +177,7 @@
   },
 
   "custom/theme": {
-    "exec": "t=$(nautical-theme status 2>/dev/null || echo light); if [ \"$t\" = \"twilight\" ]; then printf '{\"text\":\"󰖔\",\"tooltip\":\"Theme: Nautical Twilight (click for Light)\",\"class\":\"twilight\"}'; else printf '{\"text\":\"󰖙\",\"tooltip\":\"Theme: Nautical Light (click for Twilight)\",\"class\":\"light\"}'; fi",
+    "exec": "t=$(nautical-theme status 2>/dev/null || echo twilight); if [ \"$t\" = \"twilight\" ]; then printf '{\"text\":\"󰖔\",\"tooltip\":\"Theme: Nautical Twilight (click for Light · SUPER + T)\",\"class\":\"twilight\"}'; else printf '{\"text\":\"󰖙\",\"tooltip\":\"Theme: Nautical Light (click for Twilight · SUPER + T)\",\"class\":\"light\"}'; fi",
     "return-type": "json",
     "interval": 5,
     "on-click": "nautical-theme toggle"
@@ -168,7 +185,7 @@
 
   "custom/nautical-float": {
     "format": "󰘳",
-    "tooltip-format": "Nautical Quick Panel\nLeft-click: Float\nRight-click: Voice\nMiddle-click: Control Center (SUPER + ,)",
+    "tooltip-format": "Nautical Quick Panel\nLeft-click: Floating Chat (SUPER + Shift + Space)\nRight-click: Voice (SUPER + Shift + A)\nMiddle-click: Control Center (SUPER + ,)",
     "on-click": "nautical-launch-ui --float",
     "on-click-right": "nautical-launch-ui --voice",
     "on-click-middle": "nautical-settings"

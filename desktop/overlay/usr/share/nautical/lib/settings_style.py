@@ -3,24 +3,24 @@
 from string import Template
 
 LIGHT = {
-    "base": "#f5f8fc", "surface": "#ffffff", "edge": "#dce6f1", "focus": "#345f99",
-    "ink": "#192d48", "muted": "#536882", "hover": "#edf3fb", "tint": "#e3edf9",
-    "badge": "#345f99", "contrast": "#ffffff", "danger": "#a63937", "danger_bg": "#fcece9",
-    "track": "#9aaec4", "knob": "#ffffff", "off": "#627991",
+    "base": "#f3f6fa", "surface": "#ffffff", "edge": "#d2dceb", "focus": "#1d63b8",
+    "ink": "#0e1726", "muted": "#4f607a", "hover": "#eef3fa", "tint": "#dcebfa",
+    "badge": "#1d63b8", "contrast": "#ffffff", "danger": "#ef4444", "danger_bg": "#feecec",
+    "track": "#9aaec4", "knob": "#ffffff", "off": "#64748b",
 }
 
 TWILIGHT = {
-    "base": "#0e1c30", "surface": "#152a43", "edge": "#315070", "focus": "#a7c8fb",
-    "ink": "#edf4ff", "muted": "#b1c5de", "hover": "#203956", "tint": "#234369",
-    "badge": "#a7c8fb", "contrast": "#0c2038", "danger": "#ffbeae", "danger_bg": "#483341",
-    "track": "#526e8c", "knob": "#f4f8ff", "off": "#9fb6d1",
+    "base": "#080d16", "surface": "#0f1726", "edge": "#1e2b42", "focus": "#8ec5ff",
+    "ink": "#e6eef8", "muted": "#8b9bb4", "hover": "#162135", "tint": "#162945",
+    "badge": "#8ec5ff", "contrast": "#080d16", "danger": "#ef4444", "danger_bg": "#331820",
+    "track": "#324563", "knob": "#e6eef8", "off": "#6b7d99",
 }
 
 RULES = Template("""
 window.nautical-settings {
     background: $base;
     color: $ink;
-    font: 14px "Inter", "Adwaita Sans", "Cantarell", sans-serif;
+    font: 14px "IBM Plex Sans", "IBM Plex Sans Arabic", "Inter", sans-serif;
     border-color: $edge;
     box-shadow: 0 0 0 1px $edge;
 }
@@ -84,15 +84,15 @@ window.nautical-settings {
 .nautical-settings .summary {color: $muted; background: $hover; border-radius: 10px; padding: 11px; font-size: 13px;}
 .nautical-settings .keycap {
     color: $badge; background: $tint; border-radius: 7px; padding: 6px 9px; font-size: 12px;
-    font-family: "JetBrains Mono", "DejaVu Sans Mono", monospace; font-weight: 600;
+    font-family: "CaskaydiaCove Nerd Font", "JetBrainsMono Nerd Font", monospace; font-weight: 600;
 }
 .nautical-settings .theme-choice {padding: 10px;}
 .nautical-settings .theme-choice .swatch {min-width: 25px; min-height: 25px; border-radius: 8px;}
 .nautical-settings .theme-choice .light {
-    background: linear-gradient(to bottom, #4886ce, #f9d5c9 65%, #6896b9 66%, #31588f);
+    background: linear-gradient(to bottom, #cedff4, #f3f7fc 64%, #d6e2f1 100%);
 }
 .nautical-settings .theme-choice .twilight {
-    background: linear-gradient(to bottom, #112442, #827ba8 65%, #425782 66%, #1a3256);
+    background: linear-gradient(to bottom, #080d16, #162945 55%, #3b82f6 100%);
 }
 .nautical-settings switch {background: $track; border: 1px solid transparent; box-shadow: none; color: $contrast;}
 .nautical-settings switch:checked {background: $focus; color: $contrast;}

@@ -1,13 +1,13 @@
 # Nautical OS — Dunst notifications for Openbox X11 fallback session
-# Styled to match Nautical Light frosted glass & cool blue accents.
+# Styled to match Deep Space Minimal Twilight defaults.
 
 [global]
-    font = Inter 11
-    frame_width = 2
-    frame_color = "#93C5FD"
+    font = IBM Plex Sans 11
+    frame_width = 1
+    frame_color = "#1E2B42"
     separator_color = frame
-    corner_radius = 12
-    offset = 14x48
+    corner_radius = 10
+    offset = 14x44
     origin = top-right
     width = 360
     padding = 12
@@ -19,17 +19,17 @@
     max_icon_size = 48
 
 [urgency_low]
-    background = "#F8FBFF"
-    foreground = "#475569"
+    background = "#0F1726"
+    foreground = "#8B9BB4"
     timeout = 4
 
 [urgency_normal]
-    background = "#F8FBFF"
-    foreground = "#0F172A"
+    background = "#0F1726"
+    foreground = "#E6EEF8"
     timeout = 6
 
 [urgency_critical]
-    background = "#F8FBFF"
-    foreground = "#0F172A"
-    frame_color = "#DC2626"
+    background = "#0F1726"
+    foreground = "#E6EEF8"
+    frame_color = "#EF4444"
     timeout = 0

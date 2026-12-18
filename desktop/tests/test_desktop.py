@@ -150,8 +150,11 @@ class TestNauticalDesktop(unittest.TestCase):
         self.assertNotIn('["tap-to-click"]', lua_text)
         self.assertNotRegex(lua_text, r"(?m)^\s*vfr\s*=")
         self.assertNotRegex(lua_text, r"(?m)^\s*pseudotile\s*=")
-        self.assertIn('border_active = { colors = {"rgba(2563ebeb)", "rgba(0ea5e9d9)"}, angle = 45 }', lua_text)
-        self.assertIn('border_active = { colors = {"rgba(2563ebeb)", "rgba(0ea5e9d9)"}, angle = 45 }', theme_lua)
+        self.assertIn('border_active = { colors = {"rgba(3b82f6eb)", "rgba(8ec5ffd9)"}, angle = 45 }', lua_text)
+        self.assertIn('border_active = { colors = {"rgba(3b82f6eb)", "rgba(8ec5ffd9)"}, angle = 45 }', theme_lua)
+        self.assertIn("local GAPS_IN = 8", lua_text)
+        self.assertIn("local GAPS_OUT = 10", lua_text)
+        self.assertIn("local ROUNDING = 10", lua_text)
 
         # No legacy hyprlang syntax
         self.assertNotIn("windowrulev2", lua_text)
@@ -248,6 +251,12 @@ class TestNauticalDesktop(unittest.TestCase):
         self.assertIn("custom/files", left)
         self.assertIn("custom/settings", left)
         self.assertIn("network", right)
+        self.assertIn("custom/metrics", right)
+        self.assertIn("custom/voice", right)
+        self.assertEqual(wb["margin-top"], 0)
+        self.assertEqual(wb["margin-left"], 0)
+        self.assertEqual(wb["margin-right"], 0)
+        self.assertEqual(wb["hyprland/workspaces"]["persistent-workspaces"]["*"], [1, 2, 3])
         self.assertEqual(wb["custom/settings"]["on-click"], "nautical-settings")
         self.assertEqual(wb["custom/files"]["on-click"], "thunar")
         self.assertEqual(wb["custom/terminal"]["on-click"], "kitty")
@@ -265,7 +274,7 @@ class TestNauticalDesktop(unittest.TestCase):
         self.assertIn("xset", autostart)
 
         rc_text = (SKEL_CFG / "openbox" / "rc.xml").read_text(encoding="utf-8")
-        self.assertIn("<name>Nautical-Light</name>", rc_text)
+        self.assertIn("<name>Nautical-Twilight</name>", rc_text)
         for key in (
             'key="A-F4"',
             'key="C-A-t"',
@@ -471,14 +480,14 @@ class TestNauticalDesktop(unittest.TestCase):
             self.assertIn("animations_enabled = false", twilight_lua)
             self.assertIn("reduced_motion = true", twilight_lua)
             self.assertIn("transition: none;", twilight_wb)
-            self.assertIn("rgba(14, 31, 58, 1.00)", twilight_wb)
+            self.assertIn("rgba(15, 23, 38, 1.00)", twilight_wb)
             self.assertIn("gtk-application-prefer-dark-theme=1", (cfg / "gtk-4.0" / "settings.ini").read_text(encoding="utf-8"))
             twilight_tint2 = (gen / "tint2rc").read_text(encoding="utf-8")
             self.assertIn("disable_transparency = 1", twilight_tint2)
-            self.assertIn("background_color = #0E1F3A 100", twilight_tint2)
+            self.assertIn("background_color = #0F1726 100", twilight_tint2)
             twilight_xterm = (gen / "xterm-theme.sh").read_text(encoding="utf-8")
-            self.assertIn('XTERM_BG="#091426"', twilight_xterm)
-            self.assertIn('XTERM_FG="#E6F1FC"', twilight_xterm)
+            self.assertIn('XTERM_BG="#080D16"', twilight_xterm)
+            self.assertIn('XTERM_FG="#E6EEF8"', twilight_xterm)
 
             # 3. Blur strength presets & overrides.toml preservation
             for strength, expected_enabled, expected_size, expected_passes in (
@@ -788,6 +797,7 @@ class TestNauticalDesktop(unittest.TestCase):
             BIN_DIR / "nautical-shortcuts",
             BIN_DIR / "nautical-settings",
             BIN_DIR / "nautical-clipboard-service",
+            BIN_DIR / "nautical-bar-metrics",
             LIB_DIR / "appearance_config.py",
             LIB_DIR / "settings_backend.py",
             LIB_DIR / "settings_style.py",

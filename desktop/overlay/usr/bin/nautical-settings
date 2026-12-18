@@ -541,6 +541,15 @@ class NauticalSettingsWindow(Gtk.ApplicationWindow):
             self._visual_changed,
         )
         box.append(self._effects)
+        credits_card = card("Wallpaper & theme credits")
+        credits_card.append(text(
+            "Twilight starfield: Hubble image of MACS J0717 with mass overlay (heic1215a). "
+            "Credit: NASA, ESA, Harald Ebeling (University of Hawaii at Manoa) & Jean-Paul Kneib (LAM) — "
+            "Source: ESA/Hubble (CC BY 4.0, no endorsement implied). "
+            "Light wallpaper: original Nautical OS artwork. See /usr/share/licenses/nautical-identity/CREDITS.md.",
+            "muted",
+        ))
+        box.append(credits_card)
         self._theme_missing = text("The nautical-theme helper is unavailable. Desktop appearance is read-only.", "summary")
         box.append(self._theme_missing)
         return area

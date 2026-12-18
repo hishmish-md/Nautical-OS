@@ -1,8 +1,7 @@
-# Nautical OS per-user theme configuration
-# Switch themes with: nautical-theme light | twilight | toggle
-# Optional token overrides can be placed in:
-#   ~/.config/nautical/overrides.toml
-#   ~/.config/nautical/overrides-light.toml
-#   ~/.config/nautical/overrides-twilight.toml
+# Nautical OS — Active theme state
+# Managed by /usr/bin/nautical-theme (switch with: nautical-theme light|twilight|toggle)
+# Users may create ~/.config/nautical/overrides.toml (or overrides-light.toml / overrides-twilight.toml)
+# to customize individual colors, fonts, or geometry without losing updates.
 
-active = "light"
+[theme]
+active = "twilight"

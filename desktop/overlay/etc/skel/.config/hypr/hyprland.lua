@@ -1,7 +1,12 @@
--- Nautical OS — Hyprland 0.57.2+ Native Lua Configuration
+-- Nautical OS — Hyprland 0.57.2+ Native Lua Configuration (Deep Space Minimal)
 -- User-owned configuration: nautical-theme never overwrites this file.
 -- Dynamic theme tokens are loaded safely from ~/.config/nautical/generated/hypr-theme.lua
--- with built-in Nautical Light defaults so startup never fails before first-run generation.
+-- with built-in Deep Space Minimal Twilight defaults so startup never fails before first-run generation.
+
+-- Balanced Modern layout defaults (switch to Airy in 1 line: GAPS_IN = 12, GAPS_OUT = 16, ROUNDING = 16)
+local GAPS_IN = 8
+local GAPS_OUT = 10
+local ROUNDING = 10
 
 local home = os.getenv("HOME") or ""
 local xdg_config = os.getenv("XDG_CONFIG_HOME")
@@ -9,23 +14,23 @@ if not xdg_config or xdg_config == "" then
     xdg_config = home .. "/.config"
 end
 
--- Built-in Nautical Light fallback tokens (overridden when generated hypr-theme.lua exists)
+-- Built-in Deep Space Minimal Twilight fallback tokens (overridden when generated hypr-theme.lua exists)
 local theme = {
-    name = "light",
+    name = "twilight",
     border_width = 2,
-    gaps_in = 6,
-    gaps_out = 12,
-    rounding = 12,
+    gaps_in = GAPS_IN,
+    gaps_out = GAPS_OUT,
+    rounding = ROUNDING,
     blur_enabled = true,
     blur_size = 7,
     blur_passes = 3,
-    active_opacity = 0.96,
-    inactive_opacity = 0.90,
+    active_opacity = 0.94,
+    inactive_opacity = 0.85,
     animations_enabled = true,
     reduced_motion = false,
-    border_active = { colors = {"rgba(2563ebeb)", "rgba(0ea5e9d9)"}, angle = 45 },
-    border_inactive = "rgba(cbd5e18c)",
-    shadow = "rgba(0f172a29)",
+    border_active = { colors = {"rgba(3b82f6eb)", "rgba(8ec5ffd9)"}, angle = 45 },
+    border_inactive = "rgba(1e2b428c)",
+    shadow = "rgba(04070d73)",
 }
 
 local theme_path = xdg_config .. "/nautical/generated/hypr-theme.lua"
@@ -87,8 +92,8 @@ hl.monitor({
 hl.config({
     general = {
         border_size = theme.border_width,
-        gaps_in = theme.gaps_in,
-        gaps_out = theme.gaps_out,
+        gaps_in = GAPS_IN,
+        gaps_out = GAPS_OUT,
         ["col.active_border"] = theme.border_active,
         ["col.inactive_border"] = theme.border_inactive,
         layout = "dwindle",
@@ -98,7 +103,7 @@ hl.config({
     },
 
     decoration = {
-        rounding = theme.rounding,
+        rounding = ROUNDING,
         rounding_power = 2,
         active_opacity = theme.active_opacity,
         inactive_opacity = theme.inactive_opacity,
@@ -111,10 +116,10 @@ hl.config({
             new_optimizations = true,
             ignore_opacity = true,
             xray = false,
-            vibrancy = 0.18,
-            noise = 0.012,
-            contrast = 0.95,
-            brightness = 1.00,
+            vibrancy = 0.20,
+            noise = 0.010,
+            contrast = 0.96,
+            brightness = 0.98,
         },
         shadow = {
             enabled = true,
@@ -184,9 +189,10 @@ hl.config({
 -----------------------
 ---- ANIMATIONS -------
 -----------------------
+-- Snappy zero-bounce curves (strictly y <= 1.0, zero overshoot)
 hl.curve("seaBreeze", {
     type = "bezier",
-    points = { { 0.22, 1.0 }, { 0.36, 1.0 } },
+    points = { { 0.18, 1.0 }, { 0.32, 1.0 } },
 })
 
 hl.curve("tideOut", {
@@ -196,17 +202,17 @@ hl.curve("tideOut", {
 
 hl.curve("calmSnap", {
     type = "bezier",
-    points = { { 0.25, 0.9 }, { 0.35, 1.0 } },
+    points = { { 0.25, 0.92 }, { 0.35, 1.0 } },
 })
 
-hl.animation({ leaf = "windows", enabled = true, speed = 5, bezier = "seaBreeze", style = "popin 86%" })
-hl.animation({ leaf = "windowsOut", enabled = true, speed = 4, bezier = "tideOut", style = "popin 88%" })
-hl.animation({ leaf = "border", enabled = true, speed = 6, bezier = "calmSnap" })
-hl.animation({ leaf = "borderangle", enabled = true, speed = 30, bezier = "calmSnap", style = "once" })
-hl.animation({ leaf = "fade", enabled = true, speed = 4, bezier = "calmSnap" })
-hl.animation({ leaf = "workspaces", enabled = true, speed = 5, bezier = "seaBreeze", style = "slide" })
-hl.animation({ leaf = "specialWorkspace", enabled = true, speed = 5, bezier = "seaBreeze", style = "slidevert" })
-hl.animation({ leaf = "layers", enabled = true, speed = 4, bezier = "tideOut", style = "fade" })
+hl.animation({ leaf = "windows", enabled = true, speed = 3.5, bezier = "seaBreeze", style = "popin 90%" })
+hl.animation({ leaf = "windowsOut", enabled = true, speed = 3.0, bezier = "tideOut", style = "popin 92%" })
+hl.animation({ leaf = "border", enabled = true, speed = 4.0, bezier = "calmSnap" })
+hl.animation({ leaf = "borderangle", enabled = true, speed = 24, bezier = "calmSnap", style = "once" })
+hl.animation({ leaf = "fade", enabled = true, speed = 3.0, bezier = "calmSnap" })
+hl.animation({ leaf = "workspaces", enabled = true, speed = 3.5, bezier = "seaBreeze", style = "slide" })
+hl.animation({ leaf = "specialWorkspace", enabled = true, speed = 3.5, bezier = "seaBreeze", style = "slidevert" })
+hl.animation({ leaf = "layers", enabled = true, speed = 2.8, bezier = "tideOut", style = "fade" })
 
 -----------------------
 ---- LAYER RULES ------

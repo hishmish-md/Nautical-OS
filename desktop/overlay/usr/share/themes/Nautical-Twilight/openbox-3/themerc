@@ -1,5 +1,5 @@
-# Nautical OS — Openbox Twilight Dark Theme
-# Matches the deep maritime twilight & luminous horizon blue Hyprland theme.
+# Nautical OS — Openbox Twilight Dark Theme (Deep Space Minimal)
+# Matches the Deep Space Minimal Twilight Hyprland palette.
 
 border.width: 2
 padding.width: 8
@@ -10,74 +10,74 @@ window.client.padding.height: 0
 menu.overlap.x: -2
 menu.overlap.y: 0
 
-window.active.border.color: #38BDF8
-window.inactive.border.color: #1E3352
-window.active.client.color: #0E1F3A
-window.inactive.client.color: #071120
+window.active.border.color: #3B82F6
+window.inactive.border.color: #1E2B42
+window.active.client.color: #0F1726
+window.inactive.client.color: #080D16
 
 window.active.title.bg: flat solid
-window.active.title.bg.color: #162C4E
+window.active.title.bg.color: #162135
 window.active.label.bg: parentrelative
-window.active.label.text.color: #E6F1FC
+window.active.label.text.color: #E6EEF8
 window.active.handle.bg: flat solid
-window.active.handle.bg.color: #0C1B33
+window.active.handle.bg.color: #0C1320
 window.active.grip.bg: flat solid
-window.active.grip.bg.color: #38BDF8
+window.active.grip.bg.color: #8EC5FF
 
 window.inactive.title.bg: flat solid
-window.inactive.title.bg.color: #0C1B33
+window.inactive.title.bg.color: #0C1320
 window.inactive.label.bg: parentrelative
-window.inactive.label.text.color: #94AFCB
+window.inactive.label.text.color: #8B9BB4
 window.inactive.handle.bg: flat solid
-window.inactive.handle.bg.color: #071120
+window.inactive.handle.bg.color: #080D16
 window.inactive.grip.bg: flat solid
-window.inactive.grip.bg.color: #1E3352
+window.inactive.grip.bg.color: #1E2B42
 
 window.active.button.unpressed.bg: parentrelative
-window.active.button.unpressed.image.color: #38BDF8
+window.active.button.unpressed.image.color: #8EC5FF
 window.active.button.hover.bg: flat solid
-window.active.button.hover.bg.color: #1D3A66
-window.active.button.hover.image.color: #7DD3FC
+window.active.button.hover.bg.color: #1D2C45
+window.active.button.hover.image.color: #B5DAFF
 window.active.button.pressed.bg: flat solid
-window.active.button.pressed.bg.color: #38BDF8
-window.active.button.pressed.image.color: #04101F
+window.active.button.pressed.bg.color: #8EC5FF
+window.active.button.pressed.image.color: #080D16
 window.active.button.disabled.bg: parentrelative
-window.active.button.disabled.image.color: #476082
+window.active.button.disabled.image.color: #475B78
 
 window.inactive.button.unpressed.bg: parentrelative
-window.inactive.button.unpressed.image.color: #476082
+window.inactive.button.unpressed.image.color: #475B78
 window.inactive.button.hover.bg: flat solid
-window.inactive.button.hover.bg.color: #162C4E
-window.inactive.button.hover.image.color: #E6F1FC
+window.inactive.button.hover.bg.color: #162135
+window.inactive.button.hover.image.color: #E6EEF8
 window.inactive.button.pressed.bg: flat solid
-window.inactive.button.pressed.bg.color: #1E3352
-window.inactive.button.pressed.image.color: #E6F1FC
+window.inactive.button.pressed.bg.color: #1E2B42
+window.inactive.button.pressed.image.color: #E6EEF8
 window.inactive.button.disabled.bg: parentrelative
-window.inactive.button.disabled.image.color: #1E3352
+window.inactive.button.disabled.image.color: #1E2B42
 
 menu.border.width: 1
-menu.border.color: #254E80
+menu.border.color: #1E2B42
 menu.items.bg: flat solid
-menu.items.bg.color: #0E1F3A
-menu.items.text.color: #E6F1FC
+menu.items.bg.color: #0F1726
+menu.items.text.color: #E6EEF8
 menu.items.active.bg: flat solid
-menu.items.active.bg.color: #16355B
-menu.items.active.text.color: #7DD3FC
-menu.items.disabled.text.color: #476082
+menu.items.active.bg.color: #162945
+menu.items.active.text.color: #8EC5FF
+menu.items.disabled.text.color: #475B78
 menu.title.bg: flat solid
-menu.title.bg.color: #0C1B33
-menu.title.text.color: #38BDF8
-menu.separator.color: #1E3352
+menu.title.bg.color: #0C1320
+menu.title.text.color: #8EC5FF
+menu.separator.color: #1E2B42
 menu.separator.padding.width: 6
 menu.separator.padding.height: 4
 
 osd.border.width: 2
-osd.border.color: #38BDF8
+osd.border.color: #3B82F6
 osd.bg: flat solid
-osd.bg.color: #0E1F3A
+osd.bg.color: #0F1726
 osd.label.bg: parentrelative
-osd.label.text.color: #E6F1FC
+osd.label.text.color: #E6EEF8
 osd.hilight.bg: flat solid
-osd.hilight.bg.color: #38BDF8
+osd.hilight.bg.color: #8EC5FF
 osd.unhilight.bg: flat solid
-osd.unhilight.bg.color: #162C4E
+osd.unhilight.bg.color: #162135
