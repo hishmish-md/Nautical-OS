@@ -169,7 +169,7 @@ pub(super) fn build(ui: &Rc<Ui>) -> gtk::ScrolledWindow {
     appearance.append(&glass);
     appearance.append(&motion);
     appearance.append(&label(
-        "Ctrl+L   Focus the message\nCtrl+N   New chat\nAlt+Shift+A   Hold to dictate (Super+Shift+A globally in Hyprland)\nCtrl+,   Open settings",
+        "Ctrl+L   Focus the message\nCtrl+N   New chat\nCtrl+Alt+V   Hold to dictate (Super+Shift+A globally in Hyprland)\nCtrl+,   Open settings",
         "muted",
     ));
     tabs.add_titled(&appearance, Some("desktop"), "Appearance");

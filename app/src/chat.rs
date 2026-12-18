@@ -109,7 +109,7 @@ impl Chat {
         );
         let mic = icon_button(
             "audio-input-microphone-symbolic",
-            "Record up to 8 seconds, or hold Alt+Shift+A (Super+Shift+A globally)",
+            "Record up to 8 seconds, or hold Ctrl+Alt+V (Super+Shift+A globally)",
         );
         let send = icon_button("go-up-symbolic", "Send message  ·  Enter");
         send.remove_css_class("flat");
@@ -715,7 +715,7 @@ impl Ui {
         self.chat.mic.set_icon_name("media-playback-stop-symbolic");
         self.chat.mic.set_tooltip_text(Some("Finish recording"));
         self.chat.voice_msg.set_text(match mode {
-            "hold" => "Listening… Release Alt+Shift+A to finish.",
+            "hold" => "Listening… Release Ctrl+Alt+V to finish.",
             "wake" => "Listening for “Hey Nautical”…",
             _ => "Listening locally for 8 seconds…",
         });
@@ -731,7 +731,7 @@ impl Ui {
             u.chat.mic.set_icon_name("audio-input-microphone-symbolic");
             u.chat
                 .mic
-                .set_tooltip_text(Some("Record up to 8 seconds, or hold Alt+Shift+A (Super+Shift+A globally)"));
+                .set_tooltip_text(Some("Record up to 8 seconds, or hold Ctrl+Alt+V (Super+Shift+A globally)"));
             if u.chat.discard.get() {
                 return;
             }

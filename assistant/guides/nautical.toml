@@ -86,7 +86,7 @@ groups = [["nautical", "assistant"], ["voice", "microphone", "dictate", "dictati
 avoid = ["repair", "driver", "language", "translate", "fix", "broken", "speaker", "output"]
 example = "How do I dictate a question to the Nautical assistant?"
 body = '''
-Press Super + Shift + A anywhere in Hyprland, hold Alt + Shift + A inside chat, or click the microphone control to record a short English question through the default input. Local speech recognition produces an editable draft. Check names and options before sending. The helper passes audio through memory. If the input is missing, check the selected microphone and its level in the desktop audio settings.'''
+Press Super + Shift + A anywhere in Hyprland, hold Ctrl + Alt + V inside chat, or click the microphone control to record a short English question through the default input. Local speech recognition produces an editable draft. Check names and options before sending. The helper passes audio through memory. If the input is missing, check the selected microphone and its level in the desktop audio settings.'''
 
 [[topic]]
 id = "nautical-backup"

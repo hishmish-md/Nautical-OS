@@ -25,7 +25,7 @@ Both carry an independent live system, the installed desktop image, a signed loc
 | Terminal | Super + Enter |
 | Full assistant or sidebar | Super + A or Super + S |
 | Floating chat | Super + Shift + Space |
-| Voice input (push-to-talk) | Super + Shift + A (global) · Alt + Shift + A (hold in chat) |
+| Voice input (push-to-talk) | Super + Shift + A (global) · Ctrl + Alt + V (hold in chat) |
 | Quick diagnostics | Super + Shift + D |
 | Desktop settings | Super + comma |
 | Toggle Light and Twilight | Super + T |

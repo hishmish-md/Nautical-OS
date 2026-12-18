@@ -129,7 +129,7 @@ For a change, make a backup and close other package managers. Keep the ISO mount
 
 The supplied preview and practice VMs have no microphone. Type questions in chat. Playback requires WSLg audio when the VM starts.
 
-Press **Super+Shift+A** anywhere in Hyprland to trigger voice, or press and hold **Alt+Shift+A** inside chat for up to 30 seconds, then release to transcribe (Openbox also accepts **Super+Shift+A**). Click the microphone for eight seconds or click again to finish early. **Escape** discards a recording. The transcript is always an editable draft. Send it manually. The speaker button reads up to 2,500 characters of a reply through eSpeak NG.
+Press **Super+Shift+A** anywhere in Hyprland to trigger voice, or press and hold **Ctrl+Alt+V** inside chat for up to 30 seconds, then release to transcribe (Openbox also accepts **Super+Shift+A**). Click the microphone for eight seconds or click again to finish early. **Escape** discards a recording. The transcript is always an editable draft. Send it manually. The speaker button reads up to 2,500 characters of a reply through eSpeak NG.
 
 Optional wake listening is off initially. In **Settings → Privacy**, enable **Show local wake listening** and choose **Save settings**. Click the wake control in the chat composer. While the listening indicator is visible, say “Hey Nautical” followed by a short request or wait for the spoken cue. Listening stops after one request, cancellation, leaving chat, or 29 minutes. The helper checks successive four-second windows on the CPU, so pauses and background noise can affect recognition.
 

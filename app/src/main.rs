@@ -23,7 +23,7 @@ const USAGE: &str =
     "Usage: nautical-ui [--sidebar | --float | --voice | --welcome | --welcome-once |
                     --settings | --diagnostics | --models | --memory | --docs[=TOPIC] | --tools]
 Without arguments, open the main assistant. Voice opens an eight-second local recording.
-Ctrl+L focuses the message, Alt+Shift+A records while held (Super+Shift+A globally in Hyprland), Ctrl+, opens settings.";
+Ctrl+L focuses the message, Ctrl+Alt+V records while held (Super+Shift+A globally in Hyprland), Ctrl+, opens settings.";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Mode {
@@ -512,10 +512,13 @@ impl Ui {
                 return glib::Propagation::Stop;
             }
             if u.current.get() == Page::Chat
-                && mods.contains(gdk::ModifierType::SHIFT_MASK)
-                && (mods.contains(gdk::ModifierType::ALT_MASK)
-                    || mods.contains(gdk::ModifierType::SUPER_MASK))
-                && matches!(k, gdk::Key::a | gdk::Key::A)
+                && ((mods.contains(gdk::ModifierType::CONTROL_MASK)
+                    && mods.contains(gdk::ModifierType::ALT_MASK)
+                    && !mods.contains(gdk::ModifierType::SHIFT_MASK)
+                    && matches!(k, gdk::Key::v | gdk::Key::V))
+                    || (mods.contains(gdk::ModifierType::SUPER_MASK)
+                        && mods.contains(gdk::ModifierType::SHIFT_MASK)
+                        && matches!(k, gdk::Key::a | gdk::Key::A)))
             {
                 u.capture("hold");
                 return glib::Propagation::Stop;
@@ -536,8 +539,12 @@ impl Ui {
         keys.connect_key_released(move |_, k, _, _| {
             if matches!(
                 k,
-                gdk::Key::a
+                gdk::Key::v
+                    | gdk::Key::V
+                    | gdk::Key::a
                     | gdk::Key::A
+                    | gdk::Key::Control_L
+                    | gdk::Key::Control_R
                     | gdk::Key::Alt_L
                     | gdk::Key::Alt_R
                     | gdk::Key::Super_L
