@@ -25,6 +25,7 @@ pybind11
 gtk4
 librsvg
 inter-font
+ttf-ibm-plex
 grub
 parted
 btrfs-progs

@@ -8,14 +8,14 @@ variant = "light"
 gtk_theme = "Adwaita"
 gtk_color_scheme = "prefer-light"
 icon_theme = "Papirus-Light"
-cursor_theme = "Adwaita"
+cursor_theme = "Bibata-Modern-Ice"
 cursor_size = 24
 wallpaper = "/usr/share/nautical/wallpapers/nautical-light.png"
 wallpaper_svg = "/usr/share/nautical/wallpapers/nautical-light.svg"
 
 [typography]
-ui_font = "Inter"
-mono_font = "JetBrainsMono Nerd Font"
+ui_font = "IBM Plex Sans"
+mono_font = "CaskaydiaCove Nerd Font"
 ui_size = 11
 mono_size = 11
 

@@ -2,12 +2,14 @@
 """Stage self-contained pacman packages. Never run makepkg as root."""
 from pathlib import Path
 import os
+import posixpath
 import re
 import shlex
 import shutil
 import subprocess
 import sys
 import json
+import tarfile
 from catalog import DEFAULT, manifest, selected
 
 HERE = Path(__file__).resolve().parent
@@ -40,6 +42,63 @@ def add_tree(src, dst):
                       or rel.as_posix() == 'usr/lib/nautical-handbook/viewer'
                       or child.name in {'nautical-model-wait-ready', 'select-session'})
         put(child, dst / rel, 0o755 if executable else 0o644)
+
+
+def stage_bibata_cursor(archive_path: Path, icons_root: Path) -> None:
+    """Extract Bibata-Modern-Ice with dereferenced regular files (0755 dirs, 0644 files)."""
+    if not archive_path.is_file() or archive_path.is_symlink():
+        raise ValueError(f'Missing Bibata cursor archive {archive_path}')
+    regulars: dict[str, bytes] = {}
+    symlinks: dict[str, str] = {}
+    dirs: set[str] = set()
+    with tarfile.open(archive_path, 'r:xz') as tf:
+        for member in tf.getmembers():
+            rel = posixpath.normpath(member.name.lstrip('./'))
+            parts = rel.split('/')
+            if not rel or rel in ('.', '..') or parts[0] != 'Bibata-Modern-Ice' or '..' in parts:
+                raise ValueError(f'Unexpected cursor archive member: {member.name}')
+            if member.isdir():
+                dirs.add(rel)
+            elif member.isreg():
+                extracted = tf.extractfile(member)
+                if extracted is None:
+                    raise ValueError(f'Could not read cursor archive member: {member.name}')
+                regulars[rel] = extracted.read()
+            elif member.issym():
+                parent = posixpath.dirname(rel)
+                target = posixpath.normpath(posixpath.join(parent, member.linkname))
+                tparts = target.split('/')
+                if tparts[0] != 'Bibata-Modern-Ice' or '..' in tparts or posixpath.isabs(member.linkname):
+                    raise ValueError(f'Unsafe cursor symlink target: {member.name} -> {member.linkname}')
+                symlinks[rel] = target
+            else:
+                raise ValueError(f'Unsupported cursor archive member type: {member.name}')
+
+    for rel in sorted(dirs):
+        d = icons_root / rel
+        d.mkdir(parents=True, exist_ok=True)
+        d.chmod(0o755)
+    for rel, payload in sorted(regulars.items()):
+        out = icons_root / rel
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.parent.chmod(0o755)
+        out.write_bytes(payload)
+        out.chmod(0o644)
+    for rel, target in sorted(symlinks.items()):
+        seen_hops: set[str] = {rel}
+        resolved = target
+        while resolved in symlinks:
+            if resolved in seen_hops:
+                raise ValueError(f'Symlink cycle in cursor archive: {rel}')
+            seen_hops.add(resolved)
+            resolved = symlinks[resolved]
+        if resolved not in regulars:
+            raise ValueError(f'Dangling cursor symlink: {rel} -> {target}')
+        out = icons_root / rel
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.parent.chmod(0o755)
+        out.write_bytes(regulars[resolved])
+        out.chmod(0o644)
 
 
 def stage(module, dest, compiled, keys, assets, version):
@@ -93,24 +152,30 @@ def stage(module, dest, compiled, keys, assets, version):
                 dest/'usr/bin/nautical-update', 0o755)
             put(PROJECT/'installer/updates/README.md',
                 dest/'usr/share/doc/nautical-update/README.md')
+        if module == 'desktop':
+            stage_bibata_cursor(assets / 'bibata/Bibata-Modern-Ice.tar.xz', dest / 'usr/share/icons')
+            put(assets / 'bibata/LICENSE', dest / 'usr/share/licenses/nautical-desktop/bibata/LICENSE')
+            put(assets / 'papirus-folders/LICENSE',
+                dest / 'usr/share/licenses/nautical-desktop/papirus-folders/LICENSE')
         if module == 'art':
             subprocess.run(['bash', code / 'render.sh', dest], check=True)
     if not any(dest.rglob('*')):
         raise ValueError(f'Package was empty: {module}')
 
 
-def build(directory, name, description, depends, version, release):
+def build(directory, name, description, depends, version, release, optdepends=()):
     if not re.fullmatch('[a-z0-9-]+', name) or not re.fullmatch(r'[0-9]+(?:\.[0-9]+)+',version) or not release.isdecimal():
         raise ValueError('Invalid package metadata')
     backup = [p.relative_to(directory/'files').as_posix() for p in (directory/'files/etc').rglob('*')
               if p.is_file() and 'skel' not in p.parts]
+    optdepends_line = f"\noptdepends=({shlex.join(optdepends)})" if optdepends else ""
     pkgbuild = f"""pkgname={name}
 pkgver={version}
 pkgrel={release}
 pkgdesc={shlex.quote(description)}
 arch=(x86_64)
 license=('LicenseRef-Private')
-depends=({shlex.join(depends)})
+depends=({shlex.join(depends)}){optdepends_line}
 backup=({shlex.join(backup)})
 options=(!lto !debug !strip)
 package() {{
@@ -118,7 +183,9 @@ package() {{
 }}
 """
     if name == 'nautical-voice-en':
-        pkgbuild = pkgbuild.replace('LicenseRef-Private','MIT')
+        pkgbuild = pkgbuild.replace("'LicenseRef-Private'", "'MIT'")
+    elif name == 'nautical-desktop':
+        pkgbuild = pkgbuild.replace("'LicenseRef-Private'", "'LicenseRef-Private' 'GPL-3.0-or-later' 'MIT'")
     (directory / 'PKGBUILD').write_text(pkgbuild)
     subprocess.run(['makepkg', '--nodeps', '--noconfirm'], cwd=directory, check=True)
 
@@ -144,7 +211,7 @@ def main():
                     raise ValueError(f'{rel} belongs to both {owners[rel]} and {module}')
                 owners[rel] = module
         build(directory, definition["name"], definition["description"], definition["depends"],
-              version=version, release=release)
+              version=version, release=release, optdepends=definition.get("optdepends", ()))
 
 
 if __name__ == '__main__':

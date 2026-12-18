@@ -51,6 +51,11 @@ install -d "$live/root" "$live/usr/share/nautical/wallpapers" "$live/usr/share/p
 install -m644 "$KEYRING"/nautical* "$live/usr/share/pacman/keyrings/"
 install -m644 CREDITS.md "$live/usr/share/licenses/nautical-identity/CREDITS.md"
 install -m644 LICENSES/* "$live/usr/share/licenses/nautical-identity/"
+if [[ -f "$ASSETS/bibata/Bibata-Modern-Ice.tar.xz" ]]; then
+    python -B -c "import sys; from pathlib import Path; sys.path.insert(0, 'packaging'); from stage import stage_bibata_cursor; stage_bibata_cursor(Path(sys.argv[1]), Path(sys.argv[2]))" \
+        "$ASSETS/bibata/Bibata-Modern-Ice.tar.xz" "$live/usr/share/icons"
+    install -Dm644 "$ASSETS/bibata/LICENSE" "$live/usr/share/licenses/nautical-desktop/bibata/LICENSE"
+fi
 install -m644 desktop/overlay/usr/share/nautical/wallpapers/nautical-light.png \
     "$live/usr/share/nautical/wallpapers/nautical-light.png"
 install -m644 desktop/overlay/usr/share/nautical/wallpapers/nautical-twilight.jpg \

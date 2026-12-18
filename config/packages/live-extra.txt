@@ -13,6 +13,8 @@ xorg-xrdb
 xorg-xwininfo
 xkeyboard-config
 inter-font
+ttf-ibm-plex
+ttf-cascadia-code-nerd
 ttf-jetbrains-mono-nerd
 gvfs
 udisks2

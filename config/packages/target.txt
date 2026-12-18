@@ -75,6 +75,8 @@ grim
 slurp
 swappy
 ttf-jetbrains-mono-nerd
+ttf-cascadia-code-nerd
+ttf-ibm-plex
 woff2-font-awesome
 inter-font
 noto-fonts-emoji

@@ -51,6 +51,8 @@ system-config-printer
 thunar
 thunar-volman
 tint2
+ttf-cascadia-code-nerd
+ttf-ibm-plex
 ttf-jetbrains-mono-nerd
 tumbler
 waybar

@@ -24,25 +24,25 @@
     <keepBorder>yes</keepBorder>
     <animateIconify>yes</animateIconify>
     <font place="ActiveWindow">
-      <name>Inter</name>
+      <name>IBM Plex Sans</name>
       <size>10</size>
       <weight>Bold</weight>
       <slant>Normal</slant>
     </font>
     <font place="InactiveWindow">
-      <name>Inter</name>
+      <name>IBM Plex Sans</name>
       <size>10</size>
       <weight>Normal</weight>
       <slant>Normal</slant>
     </font>
     <font place="MenuHeader">
-      <name>Inter</name>
+      <name>IBM Plex Sans</name>
       <size>10</size>
       <weight>Bold</weight>
       <slant>Normal</slant>
     </font>
     <font place="MenuItem">
-      <name>Inter</name>
+      <name>IBM Plex Sans</name>
       <size>10</size>
       <weight>Normal</weight>
       <slant>Normal</slant>

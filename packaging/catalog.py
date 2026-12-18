@@ -47,7 +47,7 @@ def selected(profile, *, omit=()):
     for key, record in catalog.items():
         if not re.fullmatch(r"[a-z][a-z0-9_-]*", key):
             raise ValueError(f"Invalid module {key!r}")
-        supported = {"name", "description", "depends", "compile", "programs", "requires"}
+        supported = {"name", "description", "depends", "optdepends", "compile", "programs", "requires"}
         if set(record) - supported:
             raise ValueError(f"Unknown component keys under {key}")
         edges[key] = set(record.get("requires", []))

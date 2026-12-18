@@ -10,6 +10,10 @@ userhome=$(getent passwd "$BUILD_USER" | cut -d: -f6)
 pkgdir=$(runuser -u "$BUILD_USER" -- mktemp -d "$userhome/packages.XXXXXX")
 pkgrel=${NAUTICAL_PKGREL:-1}
 [[ $pkgrel =~ ^[1-9][0-9]*$ ]]
+if catalog modules | grep -x desktop >/dev/null; then
+    bash "$SRC/build/cursors.sh"
+    bash "$SRC/build/papirus-folders.sh"
+fi
 if catalog modules | grep -x workbench >/dev/null; then
     bash "$SRC/build/rootless.sh"
 fi

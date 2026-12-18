@@ -21,6 +21,21 @@ mapfile -t packages < <(catalog packages)
 # signed packages. Resolve project packages in this fresh overlay's cache.
 # The base template can still use the shared cache for upstream Arch packages.
 pacstrap -G -M -C "$WORK/pacman.conf" "$root" "${packages[@]}"
+if [[ -f "$ASSETS/papirus-folders/papirus-folders" && -d "$root/usr/share/icons/Papirus-Dark" ]]; then
+    printf '%s  %s\n' b30a6848a00690302accffc050549218b0b114d3178b28bd3a16891817821b06 \
+        "$ASSETS/papirus-folders/papirus-folders" | sha256sum -c -
+    if [[ -d "$root/usr/share/icons/Papirus-Light" ]]; then
+        bash "$ASSETS/papirus-folders/papirus-folders" -o -C blue -t "$root/usr/share/icons/Papirus-Light"
+    fi
+    bash "$ASSETS/papirus-folders/papirus-folders" -o -C nordic -t "$root/usr/share/icons/Papirus-Dark"
+    if [[ -x "$root/usr/bin/gtk-update-icon-cache" ]]; then
+        for theme_dir in Papirus Papirus-Dark Papirus-Light; do
+            if [[ -f "$root/usr/share/icons/$theme_dir/index.theme" ]]; then
+                arch-chroot "$root" gtk-update-icon-cache -f -t "/usr/share/icons/$theme_dir" || true
+            fi
+        done
+    fi
+fi
 if [[ -e "$root/etc/pacman.d/nautical.conf" ]]; then
     printf '\nInclude = /etc/pacman.d/nautical.conf\n' >> "$root/etc/pacman.conf"
 fi
