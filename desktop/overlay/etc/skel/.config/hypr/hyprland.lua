@@ -246,7 +246,7 @@ hl.window_rule({
     pin = true,
     size = "408 90%",
     move = { "(monitor_w - window_w) - 12", "(monitor_h - window_h) * 0.5" },
-    opacity = "0.98 0.96",
+    opacity = "1.0 override 0.98 override",
 })
 
 hl.window_rule({
@@ -255,7 +255,7 @@ hl.window_rule({
     float = true,
     center = true,
     size = "610 460",
-    opacity = "0.98 0.96",
+    opacity = "1.0 override 0.98 override",
 })
 
 hl.window_rule({
