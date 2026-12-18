@@ -58,6 +58,7 @@ QGroupBox::title {
 }
 QLabel {
     background-color: transparent;
+    border: none;
     color: #E6EEF8;
 }
 QRadioButton,

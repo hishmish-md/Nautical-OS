@@ -6,6 +6,12 @@ Presentation {
     function onActivate() { presentation.currentSlide = 0 }
     function onLeave() {}
 
+    Rectangle {
+        anchors.fill: parent
+        color: "#080D16"
+        z: -1
+    }
+
     Slide {
         Rectangle {
             anchors.fill: parent
