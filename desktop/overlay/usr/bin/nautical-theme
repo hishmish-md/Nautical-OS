@@ -109,8 +109,11 @@ def load_theme(theme_name: str, themes_dir: Path, config_dir: Path) -> dict[str,
 
 def read_active_theme(config_dir: Path) -> str:
     cfg = load_toml_if_exists(config_dir / "nautical" / "theme.toml")
-    active = str(cfg.get("active", "light")).strip().lower()
-    return active if active in VALID_THEMES else "light"
+    raw = cfg.get("active")
+    if raw is None and isinstance(cfg.get("theme"), dict):
+        raw = cfg["theme"].get("active")
+    active = str(raw if raw is not None else "twilight").strip().lower()
+    return active if active in VALID_THEMES else "twilight"
 
 
 def write_active_theme(config_dir: Path, theme_name: str) -> None:
@@ -118,15 +121,17 @@ def write_active_theme(config_dir: Path, theme_name: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     if path.is_file():
         original = path.read_text(encoding="utf-8")
-        if re.search(r'(?m)^active\s*=\s*"[^"]*"', original):
+        # Normalize away any legacy [theme] table header so active remains a top-level TOML key.
+        cleaned = re.sub(r"(?m)^\[theme\]\s*\n", "", original)
+        if re.search(r"""(?m)^active\s*=\s*["'][^"']*["']""", cleaned):
             updated = re.sub(
-                r'(?m)^active\s*=\s*"[^"]*"',
+                r"""(?m)^active\s*=\s*["'][^"']*["']""",
                 f'active = "{theme_name}"',
-                original,
+                cleaned,
                 count=1,
             )
         else:
-            updated = original.rstrip("\n") + f'\nactive = "{theme_name}"\n'
+            updated = cleaned.rstrip("\n") + f'\nactive = "{theme_name}"\n'
         path.write_text(updated, encoding="utf-8", newline="\n")
     else:
         content = (

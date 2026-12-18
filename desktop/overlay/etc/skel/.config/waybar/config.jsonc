@@ -131,8 +131,8 @@
   },
 
   "wireplumber": {
-    "format": "{icon} {volume}%",
-    "format-muted": "󰖁 Muted",
+    "format": "{icon}  {volume}%",
+    "format-muted": "󰖁  Muted",
     "format-icons": ["󰕿", "󰖀", "󰕾"],
     "max-volume": 125,
     "scroll-step": 5,
@@ -142,9 +142,9 @@
   },
 
   "network": {
-    "format-wifi": "󰤨 {essid}",
-    "format-ethernet": "󰈀 Wired",
-    "format-disconnected": "󰤭 Offline",
+    "format-wifi": "󰤨  {essid}",
+    "format-ethernet": "󰈀  Wired",
+    "format-disconnected": "󰤭  Offline",
     "max-length": 16,
     "tooltip-format-wifi": "{essid} ({signalStrength}%)\n{ipaddr}/{cidr}\nClick for Network Connections",
     "tooltip-format-ethernet": "{ifname}\n{ipaddr}/{cidr}\nClick for Network Connections",

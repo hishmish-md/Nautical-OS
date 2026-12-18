@@ -1,13 +1,64 @@
 /* Deep Space Minimal Calamares stylesheet. Sidebar palette comes from branding.desc. */
-#mainApp {
+#mainApp,
+QDialog,
+QMessageBox,
+QStackedWidget,
+QQuickWidget {
     background-color: #080D16;
     color: #E6EEF8;
 }
 QWidget {
     color: #E6EEF8;
 }
-QLabel {
+QScrollArea,
+QScrollArea > QWidget,
+QScrollArea > QWidget > QWidget {
+    background-color: #080D16;
     color: #E6EEF8;
+    border: none;
+}
+QFrame,
+QGroupBox {
+    background-color: #0F1726;
+    color: #E6EEF8;
+    border: 1px solid #1E2B42;
+    border-radius: 8px;
+}
+QGroupBox {
+    margin-top: 12px;
+    padding-top: 10px;
+}
+QGroupBox::title {
+    subcontrol-origin: margin;
+    left: 10px;
+    padding: 0 6px;
+    color: #8EC5FF;
+}
+QLabel {
+    background-color: transparent;
+    color: #E6EEF8;
+}
+QRadioButton,
+QCheckBox {
+    background-color: transparent;
+    color: #E6EEF8;
+    spacing: 8px;
+}
+QRadioButton::indicator,
+QCheckBox::indicator {
+    width: 16px;
+    height: 16px;
+    border: 1px solid #2A3C5C;
+    background-color: #0F1726;
+    border-radius: 4px;
+}
+QRadioButton::indicator {
+    border-radius: 8px;
+}
+QRadioButton::indicator:checked,
+QCheckBox::indicator:checked {
+    background-color: #3B82F6;
+    border-color: #8EC5FF;
 }
 QPushButton {
     background-color: #0F1726;
@@ -54,12 +105,41 @@ QLineEdit, QComboBox, QSpinBox, QTextEdit, QPlainTextEdit {
 QLineEdit:focus, QComboBox:focus {
     border-color: #8EC5FF;
 }
-QAbstractItemView {
+QAbstractItemView,
+QListView,
+QTreeView,
+QTableView {
     background-color: #0F1726;
+    alternate-background-color: #0C1320;
     color: #E6EEF8;
     border: 1px solid #1E2B42;
     selection-background-color: #162945;
     selection-color: #8EC5FF;
+}
+QHeaderView::section {
+    background-color: #0C1320;
+    color: #8B9BB4;
+    border: 1px solid #1E2B42;
+    padding: 4px 8px;
+}
+QScrollBar:vertical,
+QScrollBar:horizontal {
+    background-color: #080D16;
+    border: none;
+    width: 10px;
+    height: 10px;
+}
+QScrollBar::handle:vertical,
+QScrollBar::handle:horizontal {
+    background-color: #1E2B42;
+    border-radius: 5px;
+    min-height: 24px;
+    min-width: 24px;
+}
+QScrollBar::add-line,
+QScrollBar::sub-line {
+    width: 0;
+    height: 0;
 }
 QProgressBar {
     background-color: #0F1726;

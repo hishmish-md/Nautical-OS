@@ -3,5 +3,4 @@
 # Users may create ~/.config/nautical/overrides.toml (or overrides-light.toml / overrides-twilight.toml)
 # to customize individual colors, fonts, or geometry without losing updates.
 
-[theme]
 active = "twilight"

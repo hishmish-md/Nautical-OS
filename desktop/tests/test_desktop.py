@@ -875,6 +875,19 @@ class TestNauticalDesktop(unittest.TestCase):
         self.assertIn("CC BY 4.0", credits_text)
 
         theme_mod = load_python_module_from_path("nautical_theme_raster_check", BIN_DIR / "nautical-theme")
+        self.assertEqual(theme_mod.read_active_theme(SKEL_CFG), "twilight")
+        skel_theme = tomllib.loads((SKEL_CFG / "nautical" / "theme.toml").read_text(encoding="utf-8"))
+        self.assertEqual(skel_theme.get("active"), "twilight")
+        self.assertNotIn("theme", skel_theme)
+
+        fuzzel_ini = (SKEL_CFG / "fuzzel" / "fuzzel.ini").read_text(encoding="utf-8")
+        self.assertIn("include=~/.config/nautical/generated/fuzzel-theme.ini", fuzzel_ini)
+        self.assertLess(
+            fuzzel_ini.index("include=~/.config/nautical/generated/fuzzel-theme.ini"),
+            fuzzel_ini.index("[border]"),
+            "Fuzzel include= must live inside [main] before [border]",
+        )
+
         with tempfile.TemporaryDirectory() as tmp:
             tw = theme_mod.load_theme("twilight", THEMES_DIR, SKEL_CFG)
             lt = theme_mod.load_theme("light", THEMES_DIR, SKEL_CFG)
