@@ -44,6 +44,8 @@ install -Dm755 installer/rescue/nautical-rescue "$live/usr/bin/nautical-rescue"
 install -Dm644 installer/rescue/README.md "$live/usr/share/doc/nautical-rescue/README.md"
 install -Dm644 desktop/overlay/usr/share/themes/Nautical-Light/openbox-3/themerc \
   "$live/usr/share/themes/Nautical-Light/openbox-3/themerc"
+install -Dm644 desktop/overlay/usr/share/themes/Nautical-Twilight/openbox-3/themerc \
+  "$live/usr/share/themes/Nautical-Twilight/openbox-3/themerc"
 install -Dm644 desktop/overlay/usr/share/nautical/brand/nautical-star.svg \
   "$live/usr/share/icons/hicolor/scalable/apps/nautical-os.svg"
 install -d "$live/root" "$live/usr/share/nautical/wallpapers" "$live/usr/share/pacman/keyrings" \

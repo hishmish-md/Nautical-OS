@@ -107,14 +107,16 @@ window.nautical headerbar windowcontrols button:hover {
     box-shadow: none;
 }
 .nautical .approval-card {
-    background: @amber_bg;
+    background-color: @amber_bg;
+    background-image: linear-gradient(alpha(@amber, 0.08), alpha(@amber, 0.08));
     color: @ink;
     border: 2px solid @amber;
     border-radius: 10px;
     padding: 16px;
 }
 .nautical .approval-card.high-risk {
-    background: @coral_bg;
+    background-color: @coral_bg;
+    background-image: linear-gradient(alpha(@coral, 0.09), alpha(@coral, 0.09));
     border-color: @coral;
 }
 .nautical .approval-badge {

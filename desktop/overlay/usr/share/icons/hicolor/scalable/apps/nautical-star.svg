@@ -1,12 +1,21 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="Nautical Star">
   <defs>
-    <linearGradient id="starAccent" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#38BDF8"/>
-      <stop offset="100%" stop-color="#1D4ED8"/>
+    <linearGradient id="starLight" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#B5DAFF"/>
+      <stop offset="100%" stop-color="#8EC5FF"/>
+    </linearGradient>
+    <linearGradient id="starDeep" x1="100%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#3B82F6"/>
+      <stop offset="100%" stop-color="#1D63B8"/>
     </linearGradient>
   </defs>
-  <polygon points="128,18 150,106 238,128 150,150 128,238 106,150 18,128 106,106" fill="url(#starAccent)"/>
-  <polygon points="128,128 182,74 146,128 182,182 128,146 74,182 110,128 74,74" fill="#60A5FA" opacity="0.6"/>
-  <circle cx="128" cy="128" r="14" fill="#E0F2FE"/>
+  <polygon points="128,14 155,101 128,128" fill="url(#starLight)"/>
+  <polygon points="128,14 101,101 128,128" fill="url(#starDeep)"/>
+  <polygon points="242,128 155,101 128,128" fill="url(#starLight)"/>
+  <polygon points="242,128 155,155 128,128" fill="url(#starDeep)"/>
+  <polygon points="128,242 101,155 128,128" fill="url(#starLight)"/>
+  <polygon points="128,242 155,155 128,128" fill="url(#starDeep)"/>
+  <polygon points="14,128 101,155 128,128" fill="url(#starLight)"/>
+  <polygon points="14,128 101,101 128,128" fill="url(#starDeep)"/>
 </svg>

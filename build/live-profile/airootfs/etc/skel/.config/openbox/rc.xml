@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <openbox_config xmlns="http://openbox.org/3.4/rc">
-  <theme><name>Nautical-Light</name><titleLayout>LC</titleLayout></theme>
+  <theme><name>Nautical-Twilight</name><titleLayout>LC</titleLayout></theme>
   <keyboard>
     <keybind key="W-Return"><action name="Execute"><command>xterm</command></action></keybind>
     <keybind key="W-space"><action name="Execute"><command>nautical-welcome</command></action></keybind>

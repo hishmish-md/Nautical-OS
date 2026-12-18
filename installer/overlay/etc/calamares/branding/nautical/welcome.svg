@@ -1,37 +1,63 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 250" width="760" height="250">
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 170" width="640" height="170" role="img" aria-label="Nautical OS">
   <defs>
+    <clipPath id="bannerClip">
+      <rect x="0" y="0" width="640" height="170" rx="10" ry="10"/>
+    </clipPath>
     <linearGradient id="sky" x1="0" y1="0" x2="0.4" y2="1">
-      <stop stop-color="#080D16"/>
-      <stop offset=".55" stop-color="#0F1726"/>
+      <stop offset="0" stop-color="#080D16"/>
+      <stop offset="0.62" stop-color="#0F1726"/>
       <stop offset="1" stop-color="#162945"/>
     </linearGradient>
-    <radialGradient id="nebula" cx="76%" cy="54%" r="36%">
-      <stop stop-color="#8EC5FF" stop-opacity=".42"/>
-      <stop offset=".48" stop-color="#3B82F6" stop-opacity=".20"/>
+    <radialGradient id="nebula" cx="50%" cy="62%" r="48%">
+      <stop offset="0" stop-color="#8EC5FF" stop-opacity="0.28"/>
+      <stop offset="0.52" stop-color="#3B82F6" stop-opacity="0.12"/>
       <stop offset="1" stop-color="#080D16" stop-opacity="0"/>
     </radialGradient>
+    <linearGradient id="starLight" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#C8E3FF"/>
+      <stop offset="1" stop-color="#8EC5FF"/>
+    </linearGradient>
+    <linearGradient id="starDeep" x1="1" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3B82F6"/>
+      <stop offset="1" stop-color="#1D63B8"/>
+    </linearGradient>
   </defs>
-  <rect x="0" y="0" width="760" height="250" rx="10" fill="url(#sky)"/>
-  <rect x="0" y="0" width="760" height="250" rx="10" fill="url(#nebula)"/>
-  <rect x="0.5" y="0.5" width="759" height="249" rx="10" fill="none" stroke="#1E2B42" stroke-width="1"/>
-  <g fill="#E6EEF8">
-    <circle cx="348" cy="36" r="1.2" opacity=".75"/><circle cx="716" cy="28" r="1.6" opacity=".85"/>
-    <circle cx="510" cy="86" r="1.5" opacity=".8"/><circle cx="446" cy="48" r="1.1" opacity=".6"/>
-    <circle cx="534" cy="22" r="1.0" opacity=".65"/><circle cx="646" cy="46" r="1.7" opacity=".9"/>
-    <circle cx="688" cy="76" r="1.2" opacity=".7"/><circle cx="564" cy="38" r="1.1" opacity=".65"/>
-    <circle cx="628" cy="108" r="1.2" opacity=".75"/><circle cx="486" cy="30" r=".9" opacity=".55"/>
-    <circle cx="586" cy="176" r="1.4" opacity=".8"/><circle cx="696" cy="168" r="1.1" opacity=".6"/>
-    <circle cx="468" cy="192" r="1.0" opacity=".55"/><circle cx="640" cy="204" r="1.5" opacity=".75"/>
+  <g clip-path="url(#bannerClip)">
+    <rect x="0" y="0" width="640" height="170" fill="url(#sky)"/>
+    <rect x="0" y="0" width="640" height="170" fill="url(#nebula)"/>
+    <!-- Subtle starfield pinpoints -->
+    <g fill="#E6EEF8">
+      <circle cx="54" cy="34" r="1.2" opacity="0.68"/>
+      <circle cx="118" cy="72" r="1.0" opacity="0.52"/>
+      <circle cx="164" cy="28" r="1.4" opacity="0.78"/>
+      <circle cx="218" cy="56" r="1.0" opacity="0.55"/>
+      <circle cx="258" cy="24" r="1.1" opacity="0.62"/>
+      <circle cx="388" cy="26" r="1.2" opacity="0.68"/>
+      <circle cx="436" cy="54" r="1.0" opacity="0.55"/>
+      <circle cx="486" cy="30" r="1.5" opacity="0.82"/>
+      <circle cx="536" cy="74" r="1.1" opacity="0.60"/>
+      <circle cx="588" cy="38" r="1.3" opacity="0.74"/>
+      <circle cx="96" cy="118" r="1.1" opacity="0.48"/>
+      <circle cx="548" cy="116" r="1.2" opacity="0.54"/>
+    </g>
+    <!-- Subtle celestial horizon arcs -->
+    <g fill="none" stroke="#8EC5FF">
+      <path d="M 140 132 A 196 196 0 0 1 500 132" stroke-opacity="0.24" stroke-width="1.2"/>
+      <path d="M 192 132 A 144 144 0 0 1 448 132" stroke-opacity="0.16" stroke-width="1.0" stroke-dasharray="3 6"/>
+    </g>
+    <line x1="0" y1="132" x2="640" y2="132" stroke="#3B82F6" stroke-opacity="0.48" stroke-width="1.2"/>
+    <!-- Centered standalone faceted 4-point star -->
+    <g transform="translate(280, 32) scale(0.3125)">
+      <polygon points="128,14 155,101 128,128" fill="url(#starLight)"/>
+      <polygon points="128,14 101,101 128,128" fill="url(#starDeep)"/>
+      <polygon points="242,128 155,101 128,128" fill="url(#starLight)"/>
+      <polygon points="242,128 155,155 128,128" fill="url(#starDeep)"/>
+      <polygon points="128,242 101,155 128,128" fill="url(#starLight)"/>
+      <polygon points="128,242 155,155 128,128" fill="url(#starDeep)"/>
+      <polygon points="14,128 101,155 128,128" fill="url(#starLight)"/>
+      <polygon points="14,128 101,101 128,128" fill="url(#starDeep)"/>
+    </g>
   </g>
-  <g fill="none" stroke="#8EC5FF" stroke-opacity=".35">
-    <path d="M462 182a124 124 0 0 1 248 0" stroke-dasharray="2 6"/>
-    <path d="M442 182a144 144 0 0 1 288 0" stroke-opacity=".18"/>
-  </g>
-  <path fill="#8EC5FF" d="M586 58l4 20 16 4-16 4-4 20-4-20-16-4 16-4z"/>
-  <path fill="none" stroke="#3B82F6" stroke-opacity=".55" stroke-width="1.2" d="M0 182H760"/>
-  <g font-family="IBM Plex Sans, Noto Sans, sans-serif">
-    <text x="40" y="54" fill="#8EC5FF" font-size="13" font-weight="600" letter-spacing="2.6">OFFLINE INSTALLATION</text>
-    <text x="39" y="98" fill="#E6EEF8" font-size="27" font-weight="600">Use a dedicated empty disk</text>
-    <text x="40" y="134" fill="#8B9BB4" font-size="16">Review the drive and layout before installing.</text>
-  </g>
+  <rect x="0.5" y="0.5" width="639" height="169" rx="10" ry="10" fill="none" stroke="#1E2B42" stroke-width="1"/>
 </svg>

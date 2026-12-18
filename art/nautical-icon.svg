@@ -1,106 +1,21 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="Nautical OS Standalone Icon">
   <defs>
-    <clipPath id="iconClip">
-      <rect x="12" y="12" width="232" height="232" rx="54" ry="54"/>
-    </clipPath>
-
-    <!-- Twilight sky inside icon -->
-    <linearGradient id="iconSky" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#050B18"/>
-      <stop offset="46%" stop-color="#0D2242"/>
-      <stop offset="100%" stop-color="#1E4E86"/>
+    <linearGradient id="starLight" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#B5DAFF"/>
+      <stop offset="100%" stop-color="#8EC5FF"/>
     </linearGradient>
-
-    <!-- Twilight sea inside icon -->
-    <linearGradient id="iconSea" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#1D4E89"/>
-      <stop offset="45%" stop-color="#0A1B36"/>
-      <stop offset="100%" stop-color="#040A17"/>
+    <linearGradient id="starDeep" x1="100%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#3B82F6"/>
+      <stop offset="100%" stop-color="#1D63B8"/>
     </linearGradient>
-
-    <!-- Sunlit translucent cloud wisp -->
-    <linearGradient id="iconCloud" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#E0F2FE" stop-opacity="0.16"/>
-      <stop offset="100%" stop-color="#FEF3C7" stop-opacity="0.42"/>
-    </linearGradient>
-
-    <!-- Outer frame border -->
-    <linearGradient id="iconBorder" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#7DD3FC"/>
-      <stop offset="50%" stop-color="#38BDF8"/>
-      <stop offset="100%" stop-color="#1D4ED8"/>
-    </linearGradient>
-
-    <!-- Navigation star facets (coordinated with desktop/brand/nautical-star.svg) -->
-    <linearGradient id="iStarLight" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#FFFFFF"/>
-      <stop offset="100%" stop-color="#7DD3FC"/>
-    </linearGradient>
-    <linearGradient id="iStarDeep" x1="100%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#38BDF8"/>
-      <stop offset="100%" stop-color="#1D4ED8"/>
-    </linearGradient>
-    <radialGradient id="iCoreGlow" cx="50%" cy="50%" r="50%">
-      <stop offset="0%" stop-color="#FFFFFF"/>
-      <stop offset="65%" stop-color="#7DD3FC"/>
-      <stop offset="100%" stop-color="#2563EB"/>
-    </radialGradient>
-    <radialGradient id="iHorizonGlow" cx="50%" cy="66%" r="48%">
-      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.42"/>
-      <stop offset="45%" stop-color="#38BDF8" stop-opacity="0.18"/>
-      <stop offset="100%" stop-color="#0A162C" stop-opacity="0"/>
-    </radialGradient>
-
-    <filter id="iSoftBlur" x="-15%" y="-30%" width="130%" height="160%">
-      <feGaussianBlur stdDeviation="4"/>
-    </filter>
   </defs>
-
-  <g clip-path="url(#iconClip)">
-    <!-- Twilight sky & radiance -->
-    <rect x="12" y="12" width="232" height="232" fill="url(#iconSky)"/>
-    <ellipse cx="128" cy="166" rx="116" ry="56" fill="url(#iHorizonGlow)"/>
-
-    <!-- Sunlit translucent cloud above horizon -->
-    <path d="M 20 144 Q 76 126 128 138 Q 180 124 236 144 L 236 156 Q 178 148 128 156 Q 76 148 20 156 Z" fill="url(#iconCloud)" filter="url(#iSoftBlur)"/>
-
-    <!-- Twilight ocean -->
-    <rect x="12" y="166" width="232" height="78" fill="url(#iconSea)"/>
-
-    <!-- White horizon seam -->
-    <line x1="12" y1="166" x2="244" y2="166" stroke="#FFFFFF" stroke-width="2.5" stroke-opacity="0.90"/>
-
-    <!-- Subtle compass ring -->
-    <circle cx="128" cy="128" r="88" fill="none" stroke="#7DD3FC" stroke-opacity="0.28" stroke-width="2" stroke-dasharray="4 6"/>
-
-    <!-- Intercardinal secondary points -->
-    <g opacity="0.80">
-      <polygon points="128,128 168,88 141,128" fill="#7DD3FC"/>
-      <polygon points="128,128 168,88 128,115" fill="#2563EB"/>
-      <polygon points="128,128 168,168 128,141" fill="#7DD3FC"/>
-      <polygon points="128,128 168,168 141,128" fill="#1E40AF"/>
-      <polygon points="128,128 88,168 115,128" fill="#7DD3FC"/>
-      <polygon points="128,128 88,168 128,141" fill="#1E40AF"/>
-      <polygon points="128,128 88,88 128,115" fill="#7DD3FC"/>
-      <polygon points="128,128 88,88 115,128" fill="#2563EB"/>
-    </g>
-
-    <!-- Cardinal 4-point faceted navigation star -->
-    <polygon points="128,40 144,112 128,128" fill="url(#iStarLight)"/>
-    <polygon points="128,40 112,112 128,128" fill="url(#iStarDeep)"/>
-    <polygon points="216,128 144,144 128,128" fill="url(#iStarDeep)"/>
-    <polygon points="216,128 144,112 128,128" fill="url(#iStarLight)"/>
-    <polygon points="128,216 112,144 128,128" fill="url(#iStarLight)"/>
-    <polygon points="128,216 144,144 128,128" fill="url(#iStarDeep)"/>
-    <polygon points="40,128 112,112 128,128" fill="url(#iStarDeep)"/>
-    <polygon points="40,128 112,144 128,128" fill="url(#iStarLight)"/>
-
-    <!-- Center Polaris jewel -->
-    <circle cx="128" cy="128" r="14" fill="url(#iCoreGlow)" stroke="#FFFFFF" stroke-width="3"/>
-    <circle cx="128" cy="128" r="4.5" fill="#FFFFFF"/>
-  </g>
-
-  <!-- Crisp outer icon rim -->
-  <rect x="12" y="12" width="232" height="232" rx="54" ry="54" fill="none" stroke="url(#iconBorder)" stroke-width="5"/>
+  <polygon points="128,14 155,101 128,128" fill="url(#starLight)"/>
+  <polygon points="128,14 101,101 128,128" fill="url(#starDeep)"/>
+  <polygon points="242,128 155,101 128,128" fill="url(#starLight)"/>
+  <polygon points="242,128 155,155 128,128" fill="url(#starDeep)"/>
+  <polygon points="128,242 101,155 128,128" fill="url(#starLight)"/>
+  <polygon points="128,242 155,155 128,128" fill="url(#starDeep)"/>
+  <polygon points="14,128 101,155 128,128" fill="url(#starLight)"/>
+  <polygon points="14,128 101,101 128,128" fill="url(#starDeep)"/>
 </svg>

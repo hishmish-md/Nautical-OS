@@ -132,12 +132,13 @@ Rectangle {
         color: isDark ? "#33050B18" : "#22F8FBFF"
     }
 
-    // Soft ambient blur halo behind login card (uses qt6-5compat)
+    // Soft ambient blur halo behind login card (inset so square blur never peeks past rounded corners)
     FastBlur {
         anchors.fill: loginCard
+        anchors.margins: 6
         source: ShaderEffectSource {
             sourceItem: wallpaper
-            sourceRect: Qt.rect(loginCard.x, loginCard.y, loginCard.width, loginCard.height)
+            sourceRect: Qt.rect(loginCard.x + 6, loginCard.y + 6, loginCard.width - 12, loginCard.height - 12)
         }
         radius: 36
         transparentBorder: false

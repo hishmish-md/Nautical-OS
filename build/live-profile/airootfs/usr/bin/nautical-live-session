@@ -2,7 +2,7 @@
 # A software-rendered welcome and installer remain usable without 3D drivers.
 set -u
 xset s off -dpms 2>/dev/null || :
-xsetroot -solid '#dbeafe'
+xsetroot -solid '#080D16'
 openbox --sm-disable &
 wm=$!
 xcompmgr -n &

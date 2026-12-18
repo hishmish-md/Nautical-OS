@@ -40,24 +40,44 @@ pub fn emblem(size: i32) -> DrawingArea {
         .halign(Align::Center)
         .valign(Align::Center)
         .build();
-    art.set_draw_func(|_, c, w, _| {
-        c.scale(w as f64 / 40., w as f64 / 40.);
-        rounded(c, 40., 40., 12.);
-        let g = LinearGradient::new(0., 38., 36., 0.);
-        stop(&g, 0., 0x0f1726, 1.);
-        stop(&g, 0.58, 0x3b82f6, 1.);
-        stop(&g, 1., 0x8ec5ff, 1.);
-        let _ = c.set_source(g);
-        let _ = c.fill();
-        source(c, 0xffffff, 1.);
-        c.set_line_width(2.1);
-        c.set_line_cap(gtk::cairo::LineCap::Round);
-        c.arc(20., 23., 9., PI, TAU);
-        let _ = c.stroke();
-        line(c, 6.5, 23., 27., 2.1);
-        line(c, 13., 27.6, 14., 1.6);
-        line(c, 17., 31.4, 6., 1.3);
-        dot(c, 20., 8.9, 1.45);
+    art.set_draw_func(|area, c, w, h| {
+        let side = (w.min(h) as f64).max(1.);
+        c.scale(side / 40., side / 40.);
+        let dark = area.color().red() > 0.5;
+        let (light_hi, light_lo, deep_hi, deep_lo) = if dark {
+            (0xb5daff, 0x8ec5ff, 0x3b82f6, 0x1d63b8)
+        } else {
+            (0x3b82f6, 0x60a5fa, 0x1d63b8, 0x164e93)
+        };
+        let light = LinearGradient::new(4., 4., 36., 36.);
+        stop(&light, 0., light_hi, 1.);
+        stop(&light, 1., light_lo, 1.);
+        let deep = LinearGradient::new(36., 4., 4., 36.);
+        stop(&deep, 0., deep_hi, 1.);
+        stop(&deep, 1., deep_lo, 1.);
+        let (cx, cy, tip, waist) = (20., 20., 18.2, 4.3);
+        let facets = [
+            // North (right light, left deep)
+            ((cx, cy - tip), (cx + waist, cy - waist), true),
+            ((cx, cy - tip), (cx - waist, cy - waist), false),
+            // East (top light, bottom deep)
+            ((cx + tip, cy), (cx + waist, cy - waist), true),
+            ((cx + tip, cy), (cx + waist, cy + waist), false),
+            // South (left light, right deep)
+            ((cx, cy + tip), (cx - waist, cy + waist), true),
+            ((cx, cy + tip), (cx + waist, cy + waist), false),
+            // West (bottom light, top deep)
+            ((cx - tip, cy), (cx - waist, cy + waist), true),
+            ((cx - tip, cy), (cx - waist, cy - waist), false),
+        ];
+        for ((x1, y1), (x2, y2), is_light) in facets {
+            let _ = c.set_source(if is_light { &light } else { &deep });
+            c.move_to(cx, cy);
+            c.line_to(x1, y1);
+            c.line_to(x2, y2);
+            c.close_path();
+            let _ = c.fill();
+        }
     });
     art
 }

@@ -1,17 +1,20 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
   <defs>
-    <linearGradient id="starMain" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#FFFFFF"/>
-      <stop offset="100%" stop-color="#C9DDF2"/>
+    <linearGradient id="starLight" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#B5DAFF"/>
+      <stop offset="100%" stop-color="#8EC5FF"/>
     </linearGradient>
-    <linearGradient id="starAccent" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#E7F1FB" stop-opacity="0.75"/>
-      <stop offset="100%" stop-color="#8EB4DB" stop-opacity="0.6"/>
+    <linearGradient id="starDeep" x1="100%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#3B82F6"/>
+      <stop offset="100%" stop-color="#1D63B8"/>
     </linearGradient>
   </defs>
-  <circle cx="64" cy="64" r="54" fill="none" stroke="#DCEAF8" stroke-opacity="0.35" stroke-width="2"/>
-  <polygon points="64,18 71,57 110,64 71,71 64,110 57,71 18,64 57,57" fill="url(#starMain)"/>
-  <polygon points="64,34 69,59 94,64 69,69 64,94 59,69 34,64 59,59" fill="url(#starAccent)" transform="rotate(45 64 64)"/>
-  <circle cx="64" cy="64" r="6" fill="#0F2747"/>
-  <circle cx="64" cy="64" r="3" fill="#FFFFFF"/>
+  <polygon points="64,7 77.5,50.5 64,64" fill="url(#starLight)"/>
+  <polygon points="64,7 50.5,50.5 64,64" fill="url(#starDeep)"/>
+  <polygon points="121,64 77.5,50.5 64,64" fill="url(#starLight)"/>
+  <polygon points="121,64 77.5,77.5 64,64" fill="url(#starDeep)"/>
+  <polygon points="64,121 50.5,77.5 64,64" fill="url(#starLight)"/>
+  <polygon points="64,121 77.5,77.5 64,64" fill="url(#starDeep)"/>
+  <polygon points="7,64 50.5,77.5 64,64" fill="url(#starLight)"/>
+  <polygon points="7,64 50.5,50.5 64,64" fill="url(#starDeep)"/>
 </svg>

@@ -342,14 +342,18 @@ def _draw_header(canvas, width: int, height: int) -> None:
         px, py = w * fx, h * fy
         canvas.create_oval(px - sr, py - sr, px + sr, py + sr, fill=scol, outline="")
 
-    cx, cy, r = 42, h // 2, 17
-    canvas.create_oval(cx - r, cy - r, cx + r, cy + r, outline="#3b82f6", width=1.3)
-    outer = [cx, cy - 13, cx + 3, cy - 3, cx + 13, cy, cx + 3, cy + 3,
-             cx, cy + 13, cx - 3, cy + 3, cx - 13, cy, cx - 3, cy - 3]
-    canvas.create_polygon(outer, fill="", outline="#e6eef8", width=1.4, joinstyle="miter")
-    canvas.create_line(cx - 6.5, cy - 6.5, cx + 6.5, cy + 6.5, fill="#8ec5ff", width=1.0)
-    canvas.create_line(cx - 6.5, cy + 6.5, cx + 6.5, cy - 6.5, fill="#8ec5ff", width=1.0)
-    canvas.create_oval(cx - 2, cy - 2, cx + 2, cy + 2, fill="#8ec5ff", outline="")
+    cx, cy, tip, waist = 42, h // 2, 16, 4.2
+    for pts, fill in (
+        ([cx, cy, cx, cy - tip, cx + waist, cy - waist], "#8ec5ff"),
+        ([cx, cy, cx, cy - tip, cx - waist, cy - waist], "#3b82f6"),
+        ([cx, cy, cx + tip, cy, cx + waist, cy - waist], "#8ec5ff"),
+        ([cx, cy, cx + tip, cy, cx + waist, cy + waist], "#3b82f6"),
+        ([cx, cy, cx, cy + tip, cx - waist, cy + waist], "#8ec5ff"),
+        ([cx, cy, cx, cy + tip, cx + waist, cy + waist], "#3b82f6"),
+        ([cx, cy, cx - tip, cy, cx - waist, cy + waist], "#8ec5ff"),
+        ([cx, cy, cx - tip, cy, cx - waist, cy - waist], "#3b82f6"),
+    ):
+        canvas.create_polygon(pts, fill=fill, outline="")
 
     canvas.create_text(74, cy - 12, text=HEADER_TITLE, anchor="w", fill="#e6eef8",
                        font=("Segoe UI Semibold", 17))

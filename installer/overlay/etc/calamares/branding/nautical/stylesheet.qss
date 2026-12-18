@@ -7,8 +7,30 @@ QQuickWidget {
     background-color: #080D16;
     color: #E6EEF8;
 }
+#sidebarApp {
+    background-color: #0F1726;
+    border: none;
+    border-right: 1px solid #1E2B42;
+}
+#sidebarMenuApp {
+    background-color: #0F1726;
+    border: none;
+    outline: none;
+}
+#logoApp {
+    background-color: transparent;
+    padding: 14px 0 10px 0;
+}
 QWidget {
     color: #E6EEF8;
+}
+QLabel#mainText {
+    padding: 6px 24px 2px 24px;
+}
+QComboBox#languageWidget {
+    min-height: 32px;
+    padding: 4px 12px;
+    margin: 4px 0;
 }
 QScrollArea,
 QScrollArea > QWidget,
@@ -89,8 +111,8 @@ QPushButton#view-button-next:hover {
     border-color: #B5DAFF;
 }
 QPushButton:disabled, QPushButton#view-button-next:disabled {
-    background-color: #0C1320;
-    color: #4B5D78;
+    background-color: #0F1726;
+    color: #64748B;
     border-color: #1E2B42;
 }
 QLineEdit, QComboBox, QSpinBox, QTextEdit, QPlainTextEdit {
@@ -151,4 +173,17 @@ QProgressBar {
 QProgressBar::chunk {
     border-radius: 6px;
     background-color: #3B82F6;
+}
+#sidebarApp,
+QListView#sidebarMenuApp {
+    background-color: #0F1726;
+    border: none;
+    outline: none;
+}
+#sidebarApp {
+    border-right: 1px solid #1E2B42;
+}
+QComboBox#languageWidget {
+    min-height: 32px;
+    padding: 5px 12px;
 }
