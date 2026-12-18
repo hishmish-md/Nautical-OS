@@ -1,9 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 440 160" width="440" height="160">
   <defs>
     <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
-      <stop stop-color="#091422"/>
-      <stop offset=".70" stop-color="#627FA8"/>
-      <stop offset=".71" stop-color="#243E62"/>
+      <stop stop-color="#080D16"/>
+      <stop offset=".70" stop-color="#8EC5FF"/>
+      <stop offset=".71" stop-color="#162135"/>
       <stop offset="1" stop-color="#0E1C30"/>
     </linearGradient>
   </defs>
@@ -23,7 +23,7 @@
     <circle cx="114.5" cy="83.7" r="2.2"/>
     <circle cx="110.0" cy="104.0" r="1.3"/>
   </g>
-  <g fill="#F1F6FF" stroke="#DCEBFA" stroke-width="1.4">
+  <g fill="#F1F6FF" stroke="#E6EEF8" stroke-width="1.4">
     <path d="M220 28l7 33 24-13-15 20 32 6-32 6 15 20-24-13-7 23-7-23-24 13 15-20-32-6 32-6-15-20 24 13Z"/>
   </g>
   <g fill="none" stroke="#FFFFFF" stroke-width="1.5">

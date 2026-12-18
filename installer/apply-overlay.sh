@@ -7,7 +7,9 @@ live=$(realpath -e -- "$1")
 [[ "$live" != / && "$live" != /etc && "$live" != /usr && ! -e "$live/proc/self" ]] ||
     { echo 'Refusing a running system as staging directory.' >&2; exit 2; }
 source_mark="$here/../desktop/overlay/usr/share/nautical/brand/nautical-star.svg"
+source_starfield="$here/../desktop/overlay/usr/share/nautical/wallpapers/nautical-twilight.jpg"
 [[ -s "$source_mark" ]] || { echo 'Missing the Nautical desktop mark.' >&2; exit 1; }
+[[ -s "$source_starfield" ]] || { echo 'Missing the Nautical starfield wallpaper.' >&2; exit 1; }
 
 cd "$here/overlay"
 while IFS= read -r -d '' entry; do
@@ -24,6 +26,7 @@ while IFS= read -r -d '' entry; do
     install -Dm"$mode" -- "$entry" "$path"
 done < <(find . -type f -print0)
 install -Dm644 "$source_mark" "$live/etc/calamares/branding/nautical/mark.svg"
+install -Dm644 "$source_starfield" "$live/etc/calamares/branding/nautical/starfield.jpg"
 if command -v visudo >/dev/null; then
     visudo -cf "$live/etc/sudoers.d/20-nautical-installer"
 fi

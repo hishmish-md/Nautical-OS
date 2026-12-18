@@ -3,7 +3,7 @@
   <defs>
     <!-- Deep maritime twilight sky -->
     <linearGradient id="sky" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#050B18"/>
+      <stop offset="0%" stop-color="#080D16"/>
       <stop offset="28%" stop-color="#0A162C"/>
       <stop offset="58%" stop-color="#11284B"/>
       <stop offset="82%" stop-color="#1B4375"/>
@@ -14,7 +14,7 @@
     <radialGradient id="horizonRadiance" cx="50%" cy="65%" r="48%" fx="50%" fy="65%">
       <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.46"/>
       <stop offset="22%" stop-color="#BAE6FD" stop-opacity="0.28"/>
-      <stop offset="52%" stop-color="#38BDF8" stop-opacity="0.14"/>
+      <stop offset="52%" stop-color="#8EC5FF" stop-opacity="0.14"/>
       <stop offset="100%" stop-color="#0A162C" stop-opacity="0"/>
     </radialGradient>
 
@@ -48,7 +48,7 @@
 
     <!-- Layered wave fills -->
     <linearGradient id="waveFar" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.18"/>
+      <stop offset="0%" stop-color="#8EC5FF" stop-opacity="0.18"/>
       <stop offset="100%" stop-color="#0A1B36" stop-opacity="0.48"/>
     </linearGradient>
     <linearGradient id="waveMid" x1="0%" y1="0%" x2="0%" y2="100%">
@@ -75,7 +75,7 @@
   <ellipse cx="960" cy="700" rx="860" ry="340" fill="url(#horizonRadiance)"/>
 
   <!-- Subtle celestial compass arcs -->
-  <g stroke="#7DD3FC" stroke-opacity="0.09" fill="none">
+  <g stroke="#B5DAFF" stroke-opacity="0.09" fill="none">
     <circle cx="960" cy="700" r="360" stroke-width="1.2" stroke-dasharray="6 10"/>
     <circle cx="960" cy="700" r="540" stroke-width="1" stroke-dasharray="3 10"/>
   </g>

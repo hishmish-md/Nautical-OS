@@ -20,9 +20,9 @@ images:
   productLogo: mark.svg
   productWelcome: welcome.svg
 style:
-  SidebarBackground: "#0E1C30"
-  SidebarText: "#DCEBFA"
-  SidebarTextCurrent: "#101C2E"
-  SidebarBackgroundCurrent: "#DCEBFA"
+  SidebarBackground: "#080D16"
+  SidebarText: "#8B9BB4"
+  SidebarTextCurrent: "#080D16"
+  SidebarBackgroundCurrent: "#8EC5FF"
 slideshow: show.qml
 slideshowAPI: 2

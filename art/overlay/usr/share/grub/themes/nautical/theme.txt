@@ -1,4 +1,4 @@
-# Nautical OS — GRUB2 Theme (Twilight Horizon)
+# Nautical OS — GRUB2 Theme (Deep Space Minimal)
 # Installed path: /usr/share/grub/themes/nautical/theme.txt
 # Compatible with 1024x768 (4:3) and 1920x1080 (16:9).
 # Uses stock Unicode font (Unifont Regular 16) for full non-English / UTF-8
@@ -10,7 +10,7 @@ desktop-image: "background.png"
 desktop-image-scale-method: "crop"
 desktop-image-h-align: "center"
 desktop-image-v-align: "center"
-desktop-color: "#050B18"
+desktop-color: "#080D16"
 
 # GRUB command-line & entry editor box
 terminal-font: "Unifont Regular 16"
@@ -39,7 +39,7 @@ terminal-border: "0"
     align = "center"
     text = "Nautical OS"
     font = "Nautical Title 28"
-    color = "#F8FBFF"
+    color = "#E6EEF8"
 }
 
 # Boot menu — high-contrast dark rows with sky-cyan active highlight
@@ -50,9 +50,9 @@ terminal-border: "0"
     height = 55%
 
     item_font = "Unifont Regular 16"
-    item_color = "#CBD5E1"
+    item_color = "#8B9BB4"
     selected_item_font = "Unifont Regular 16"
-    selected_item_color = "#F8FBFF"
+    selected_item_color = "#E6EEF8"
 
     item_height = 40
     item_padding = 14
@@ -78,10 +78,10 @@ terminal-border: "0"
     height = 28
 
     font = "Unifont Regular 16"
-    text_color = "#E6F1FC"
-    fg_color = "#38BDF8"
-    bg_color = "#0C1B33"
-    border_color = "#254E80"
+    text_color = "#E6EEF8"
+    fg_color = "#8EC5FF"
+    bg_color = "#0F1726"
+    border_color = "#1E2B42"
     text = "@TIMEOUT_NOTIFICATION_MIDDLE@"
 }
 
@@ -93,6 +93,6 @@ terminal-border: "0"
     height = 28
     align = "center"
     font = "Unifont Regular 16"
-    color = "#CBD5E1"
+    color = "#8B9BB4"
     text = "@KEYMAP_MIDDLE@"
 }

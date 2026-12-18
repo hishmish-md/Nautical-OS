@@ -7,19 +7,19 @@ Rectangle {
     id: root
     width: 1920
     height: 1080
-    color: isDark ? "#071120" : "#E6F0FA"
+    color: isDark ? "#080D16" : "#F3F6FA"
 
-    readonly property bool isDark: (config.Variant || "light").toLowerCase() === "twilight"
-    readonly property color glassFill: isDark ? "#CC0E1F3A" : "#D6F8FBFF"
-    readonly property color glassBorder: isDark ? "#6638BDF8" : "#8093C5FD"
-    readonly property color textPrimary: isDark ? "#E6F1FC" : "#0F172A"
-    readonly property color textMuted: isDark ? "#94AFCB" : "#475569"
-    readonly property color accentColor: isDark ? "#38BDF8" : "#2563EB"
-    readonly property color accentHover: isDark ? "#7DD3FC" : "#1D4ED8"
-    readonly property color accentFg: isDark ? "#04101F" : "#FFFFFF"
-    readonly property color inputFill: isDark ? "#B8091426" : "#EBFFFFFF"
-    readonly property color dangerColor: isDark ? "#F87171" : "#DC2626"
-    readonly property string uiFont: config.Font || "Inter"
+    readonly property bool isDark: (config.Variant || "twilight").toLowerCase() === "twilight"
+    readonly property color glassFill: isDark ? "#D60F1726" : "#DCFFFFFF"
+    readonly property color glassBorder: isDark ? "#CC1E2B42" : "#CCD2DCEB"
+    readonly property color textPrimary: isDark ? "#E6EEF8" : "#0E1726"
+    readonly property color textMuted: isDark ? "#8B9BB4" : "#4F607A"
+    readonly property color accentColor: isDark ? "#8EC5FF" : "#1D63B8"
+    readonly property color accentHover: isDark ? "#B5DAFF" : "#164E93"
+    readonly property color accentFg: isDark ? "#080D16" : "#FFFFFF"
+    readonly property color inputFill: isDark ? "#CC080D16" : "#EBFFFFFF"
+    readonly property color dangerColor: isDark ? "#EF4444" : "#DC2626"
+    readonly property string uiFont: config.Font || "IBM Plex Sans"
 
     property int sessionIndex: sessionModel.lastIndex >= 0 ? sessionModel.lastIndex : 0
     property int userIndex: userModel.lastIndex >= 0 ? userModel.lastIndex : 0

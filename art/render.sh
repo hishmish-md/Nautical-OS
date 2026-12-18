@@ -78,8 +78,12 @@ render_svg() {
     "$RSVG_CONVERT" -w "$width" -h "$height" -o "$out_file" "$in_file"
 }
 
-# Canvas background and header Navigation Star mark
-render_svg background 1920 1080
+# Canvas background (prefer heic1215a-rendered starfield PNG; fall back to SVG) and Navigation Star mark
+if [ -f "$SCRIPT_DIR/grub-background.png" ]; then
+    cp "$SCRIPT_DIR/grub-background.png" "$THEME_OUT/background.png"
+else
+    render_svg background 1920 1080
+fi
 render_svg star 56 56
 
 # 9-slice boot menu panel
@@ -105,6 +109,8 @@ done
 # Optional 28px title font via grub-mkfont; simple fallback to stock Unifont if missing
 find_title_font() {
     for candidate in \
+        "$FONT_DIR/TTF/IBMPlexSans-Bold.ttf" \
+        "$FONT_DIR/ibm-plex/IBMPlexSans-Bold.ttf" \
         "$FONT_DIR/truetype/inter/Inter-Bold.ttf" \
         "$FONT_DIR/opentype/inter/Inter-Bold.otf" \
         "$FONT_DIR/TTF/DejaVuSans-Bold.ttf" \
@@ -123,7 +129,7 @@ find_title_font() {
         fi
     done
     if [ -d "$FONT_DIR" ]; then
-        found="$(find "$FONT_DIR" -type f \( -name 'DejaVuSans-Bold.ttf' -o -name 'NotoSans-Bold.ttf' -o -name 'Inter-Bold.ttf' -o -name 'LiberationSans-Bold.ttf' \) 2>/dev/null | head -n 1 || true)"
+        found="$(find "$FONT_DIR" -type f \( -name 'IBMPlexSans-Bold.ttf' -o -name 'DejaVuSans-Bold.ttf' -o -name 'NotoSans-Bold.ttf' -o -name 'Inter-Bold.ttf' -o -name 'LiberationSans-Bold.ttf' \) 2>/dev/null | head -n 1 || true)"
         if [ -n "$found" ]; then
             printf '%s\n' "$found"
             return 0

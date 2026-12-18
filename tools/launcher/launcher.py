@@ -31,31 +31,31 @@ GUIDANCE_LINES = (
 )
 
 PALETTE = {
-    "bg": "#f6f8fb",
-    "surface": "#ffffff",
-    "subtle": "#eef3f9",
-    "ink": "#0f2035",
-    "muted": "#4b6077",
-    "faint": "#647991",
-    "accent": "#1856b8",
-    "accent_hover": "#124496",
-    "accent_active": "#0e3b7a",
-    "accent_soft": "#e6f0fc",
-    "accent_ink": "#0e3b7a",
-    "border": "#d7e2ee",
-    "border_strong": "#b6c8dc",
-    "button_hover": "#eef3f9",
-    "disabled_bg": "#eef2f6",
-    "disabled_fg": "#8a9bb0",
-    "warn_bg": "#fff8ea",
-    "warn_border": "#e2c48c",
-    "warn_ink": "#644006",
-    "ok_bg": "#eaf6f0",
-    "ok_border": "#a9d5be",
-    "ok_ink": "#135334",
-    "header_top": (11, 30, 57),
-    "header_mid": (22, 58, 104),
-    "header_bot": (33, 81, 138),
+    "bg": "#080d16",
+    "surface": "#0f1726",
+    "subtle": "#0c1320",
+    "ink": "#e6eef8",
+    "muted": "#8b9bb4",
+    "faint": "#6b7d99",
+    "accent": "#3b82f6",
+    "accent_hover": "#2563eb",
+    "accent_active": "#1d4ed8",
+    "accent_soft": "#162945",
+    "accent_ink": "#8ec5ff",
+    "border": "#1e2b42",
+    "border_strong": "#2e405e",
+    "button_hover": "#162135",
+    "disabled_bg": "#0c1320",
+    "disabled_fg": "#4b5d78",
+    "warn_bg": "#221a0b",
+    "warn_border": "#f59e0b",
+    "warn_ink": "#fcd34d",
+    "ok_bg": "#0f241f",
+    "ok_border": "#34d399",
+    "ok_ink": "#6ee7b7",
+    "header_top": (8, 13, 22),
+    "header_mid": (15, 23, 38),
+    "header_bot": (22, 41, 69),
 }
 
 
@@ -319,7 +319,7 @@ def _enable_windows_dpi_awareness() -> None:
 
 
 def _draw_header(canvas, width: int, height: int) -> None:
-    """Draw the twilight navy-to-blue header with outlined compass star and tiny horizon."""
+    """Draw the Deep Space Minimal header with starfield pinpoints and compass emblem."""
     canvas.delete("all")
     w, h = max(width, 320), max(height, 88)
     top, mid, bot = PALETTE["header_top"], PALETTE["header_mid"], PALETTE["header_bot"]
@@ -329,34 +329,45 @@ def _draw_header(canvas, width: int, height: int) -> None:
         t = i / max(1, steps - 1)
         color = _blend_hex(top, mid, t * 2.0) if t < 0.5 else _blend_hex(mid, bot, (t - 0.5) * 2.0)
         canvas.create_rectangle(0, int(i * band_h), w, int((i + 1) * band_h) + 1, fill=color, outline="")
-    canvas.create_line(0, h - 1, w, h - 1, fill="#2e65a3", width=1)
+    canvas.create_line(0, h - 1, w, h - 1, fill="#1e2b42", width=1)
+
+    for fx, fy, sr, scol in (
+        (0.28, 0.22, 1.2, "#8ec5ff"),
+        (0.41, 0.72, 1.0, "#e6eef8"),
+        (0.56, 0.28, 1.3, "#e6eef8"),
+        (0.68, 0.64, 1.1, "#8ec5ff"),
+        (0.84, 0.24, 1.5, "#e6eef8"),
+        (0.92, 0.70, 1.1, "#3b82f6"),
+    ):
+        px, py = w * fx, h * fy
+        canvas.create_oval(px - sr, py - sr, px + sr, py + sr, fill=scol, outline="")
 
     cx, cy, r = 42, h // 2, 17
-    canvas.create_oval(cx - r, cy - r, cx + r, cy + r, outline="#7eaee0", width=1.2)
+    canvas.create_oval(cx - r, cy - r, cx + r, cy + r, outline="#3b82f6", width=1.3)
     outer = [cx, cy - 13, cx + 3, cy - 3, cx + 13, cy, cx + 3, cy + 3,
              cx, cy + 13, cx - 3, cy + 3, cx - 13, cy, cx - 3, cy - 3]
-    canvas.create_polygon(outer, fill="", outline="#eaf3ff", width=1.4, joinstyle="miter")
-    canvas.create_line(cx - 6.5, cy - 6.5, cx + 6.5, cy + 6.5, fill="#8db6e6", width=1.0)
-    canvas.create_line(cx - 6.5, cy + 6.5, cx + 6.5, cy - 6.5, fill="#8db6e6", width=1.0)
-    canvas.create_oval(cx - 2, cy - 2, cx + 2, cy + 2, fill="#eaf3ff", outline="")
+    canvas.create_polygon(outer, fill="", outline="#e6eef8", width=1.4, joinstyle="miter")
+    canvas.create_line(cx - 6.5, cy - 6.5, cx + 6.5, cy + 6.5, fill="#8ec5ff", width=1.0)
+    canvas.create_line(cx - 6.5, cy + 6.5, cx + 6.5, cy - 6.5, fill="#8ec5ff", width=1.0)
+    canvas.create_oval(cx - 2, cy - 2, cx + 2, cy + 2, fill="#8ec5ff", outline="")
 
-    canvas.create_text(74, cy - 12, text=HEADER_TITLE, anchor="w", fill="#ffffff",
+    canvas.create_text(74, cy - 12, text=HEADER_TITLE, anchor="w", fill="#e6eef8",
                        font=("Segoe UI Semibold", 17))
-    canvas.create_text(74, cy + 13, text=HEADER_SUBTITLE, anchor="w", fill="#cfe3ff",
+    canvas.create_text(74, cy + 13, text=HEADER_SUBTITLE, anchor="w", fill="#8ec5ff",
                        font=("Segoe UI", 9))
 
     if w >= 620:
         hx1, hx2 = w - 132, w - 26
         hmid, hy = (hx1 + hx2) / 2.0, cy + 9
-        canvas.create_line(hx1, hy, hx2, hy, fill="#8db6e6", width=1.2)
+        canvas.create_line(hx1, hy, hx2, hy, fill="#3b82f6", width=1.2)
         canvas.create_arc(hmid - 16, hy - 14, hmid + 16, hy + 14, start=0, extent=180,
-                          style="arc", outline="#5c8bc4", width=1.1)
+                          style="arc", outline="#8ec5ff", width=1.1)
         sx, sy = hmid, hy - 22
-        canvas.create_line(sx, sy - 5, sx, sy + 5, fill="#eaf3ff", width=1.2)
-        canvas.create_line(sx - 5, sy, sx + 5, sy, fill="#eaf3ff", width=1.2)
-        canvas.create_line(hmid - 26, hy + 6, hmid + 26, hy + 6, fill="#6b9ad0", width=1.0)
-        canvas.create_line(hmid - 16, hy + 11, hmid + 16, hy + 11, fill="#4c7cb5", width=1.0)
-        canvas.create_line(hmid - 8, hy + 16, hmid + 8, hy + 16, fill="#38689f", width=1.0)
+        canvas.create_line(sx, sy - 5, sx, sy + 5, fill="#e6eef8", width=1.2)
+        canvas.create_line(sx - 5, sy, sx + 5, sy, fill="#e6eef8", width=1.2)
+        canvas.create_line(hmid - 26, hy + 6, hmid + 26, hy + 6, fill="#3b82f6", width=1.0)
+        canvas.create_line(hmid - 16, hy + 11, hmid + 16, hy + 11, fill="#2563eb", width=1.0)
+        canvas.create_line(hmid - 8, hy + 16, hmid + 8, hy + 16, fill="#1e2b42", width=1.0)
 
 
 def _make_button(
@@ -417,7 +428,7 @@ def _show_error_window(message: str) -> None:
     root.configure(bg=PALETTE["bg"])
     root.resizable(False, False)
 
-    header = tk.Canvas(root, height=84, highlightthickness=0, bd=0, bg="#0b1e39")
+    header = tk.Canvas(root, height=84, highlightthickness=0, bd=0, bg="#080d16")
     header.pack(fill="x")
     header.bind("<Configure>", lambda e: _draw_header(header, e.width, e.height))
 
@@ -495,7 +506,7 @@ class LauncherApp:
     def _build_ui(self) -> None:
         tk, ttk = self._tk, self._ttk
 
-        self.header = tk.Canvas(self.root, height=88, highlightthickness=0, bd=0, bg="#0b1e39")
+        self.header = tk.Canvas(self.root, height=88, highlightthickness=0, bd=0, bg="#080d16")
         self.header.pack(fill="x", side="top")
         self.header.bind("<Configure>", lambda e: _draw_header(self.header, e.width, e.height))
 

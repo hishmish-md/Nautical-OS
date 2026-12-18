@@ -87,9 +87,12 @@ import xml.etree.ElementTree as ET
 root = sys.argv[1]
 errors = []
 
-# A. Unix LF check across all files
+# A. Unix LF check across all text files (skip binary image assets)
+binary_exts = (".png", ".jpg", ".jpeg", ".webp", ".ico")
 for dirpath, _, filenames in os.walk(root):
     for fn in filenames:
+        if fn.lower().endswith(binary_exts):
+            continue
         path = os.path.join(dirpath, fn)
         with open(path, "rb") as f:
             data = f.read()

@@ -1,18 +1,18 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 440 160" width="440" height="160">
   <defs>
     <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
-      <stop stop-color="#E9F0F7"/>
-      <stop offset=".70" stop-color="#F5F8FC"/>
-      <stop offset=".71" stop-color="#DCEBFA"/>
-      <stop offset="1" stop-color="#A6BCD8"/>
+      <stop stop-color="#0F1726"/>
+      <stop offset=".70" stop-color="#0F1726"/>
+      <stop offset=".71" stop-color="#E6EEF8"/>
+      <stop offset="1" stop-color="#1E2B42"/>
     </linearGradient>
   </defs>
   <rect width="440" height="160" rx="12" fill="url(#sky)"/>
-  <path d="M118 113a102 94 0 0 1 204 0" fill="none" stroke="#446EA8" stroke-opacity=".45" stroke-dasharray="2 5"/>
+  <path d="M118 113a102 94 0 0 1 204 0" fill="none" stroke="#3B82F6" stroke-opacity=".45" stroke-dasharray="2 5"/>
   <g fill="#FFFFFF">
 
   </g>
-  <g fill="#FFFFFF" stroke="#446EA8" stroke-width="1.4">
+  <g fill="#FFFFFF" stroke="#3B82F6" stroke-width="1.4">
     <circle cx="220" cy="74" r="18" fill="none" stroke-dasharray="3 4"/>
   </g>
   <g fill="none" stroke="#FFFFFF" stroke-width="1.5">
