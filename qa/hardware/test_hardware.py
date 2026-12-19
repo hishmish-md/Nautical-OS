@@ -81,7 +81,7 @@ class Fixture:
             self.hashes[path + "/vmlinuz"] = name.encode()
         if live:
             self.kinds[BASE] = "dir"
-            self.files["/usr/lib/calamares/nautical-disk-guard"] = "dedicated-disk-v2"
+            self.files["/usr/lib/calamares/nautical-disk-guard"] = "dedicated-disk-v3"
             self.env.update(XDG_SESSION_TYPE="x11", XDG_CURRENT_DESKTOP="Openbox",
                             WAYLAND_DISPLAY="", HYPRLAND_INSTANCE_SIGNATURE="")
             self.kinds.pop("/sys/module/nvidia")

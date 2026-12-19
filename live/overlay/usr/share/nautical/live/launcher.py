@@ -65,8 +65,8 @@ def launch_detached(
 _LAUNCH_HINTS = {
     "sudo: a password is required":
         "The live installer permission is unavailable. Boot the verified ISO again.",
-    "Could not launch Nautical: No suitable empty disk was found.":
-        "No suitable empty disk was found. Check the dedicated target and its capacity.",
+    "Could not launch Nautical: No eligible internal disk was found.":
+        "No eligible internal disk was found. Check System Check for drive capacity, status, and disk IDs.",
     "Could not launch Nautical: Nautical needs 64-bit UEFI. Boot the live image in UEFI mode.":
         "Boot the verified image in 64-bit UEFI mode.",
     "Could not launch Nautical: Another installer is already running.":

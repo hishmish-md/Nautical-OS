@@ -21,6 +21,8 @@ hdparm
 lvm2
 mdadm
 ntfs-3g
+testdisk
+ddrescue
 gparted
 gnome-disk-utility
 kitty

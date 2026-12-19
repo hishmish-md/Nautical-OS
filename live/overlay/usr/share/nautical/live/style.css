@@ -157,6 +157,13 @@ button.power-trigger:hover {
     color: rgba(255, 236, 200, 0.94);
 }
 
+.artwork-disks {
+    font-family: "JetBrains Mono", "DejaVu Sans Mono", monospace;
+    font-size: 10px;
+    font-weight: 500;
+    color: rgba(226, 240, 255, 0.90);
+}
+
 .artwork-status-chip {
     background-color: rgba(10, 25, 47, 0.58);
     border: 1px solid rgba(255, 255, 255, 0.18);
@@ -372,6 +379,13 @@ button.link-button:hover {
     font-family: "JetBrains Mono", "DejaVu Sans Mono", monospace;
     font-size: 11px;
     color: #365070;
+}
+
+.disk-row {
+    background-color: rgba(15, 39, 71, 0.035);
+    border: 1px solid rgba(15, 39, 71, 0.08);
+    border-radius: 9px;
+    padding: 8px 10px;
 }
 
 /* Status pills */

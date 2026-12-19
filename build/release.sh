@@ -44,7 +44,7 @@ if [[ -z ${NAUTICAL_CALAMARES:-} ]]; then
 fi
 [[ -f $NAUTICAL_CALAMARES && ! -L $NAUTICAL_CALAMARES ]]
 [[ $(pacman -Qqp "$NAUTICAL_CALAMARES") == nautical-calamares ]]
-bsdtar -xOf "$NAUTICAL_CALAMARES" usr/lib/calamares/nautical-disk-guard | grep -Fx 'dedicated-disk-v2'
+bsdtar -xOf "$NAUTICAL_CALAMARES" usr/lib/calamares/nautical-disk-guard | grep -Fx 'dedicated-disk-v3'
 bash build/target-root.sh
 bash build/compile.sh
 bash build/packages.sh "$NAUTICAL_CALAMARES"

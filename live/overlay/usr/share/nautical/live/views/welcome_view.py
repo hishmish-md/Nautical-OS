@@ -107,6 +107,14 @@ class WelcomeView(Gtk.ScrolledWindow):
         self._preflight_models.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
         status_chip.append(self._preflight_models)
 
+        self._preflight_disks = Gtk.Label(label="")
+        self._preflight_disks.add_css_class("artwork-disks")
+        self._preflight_disks.set_xalign(0.0)
+        self._preflight_disks.set_wrap(True)
+        self._preflight_disks.set_wrap_mode(Pango.WrapMode.CHAR)
+        self._preflight_disks.set_visible(False)
+        status_chip.append(self._preflight_disks)
+
         self._preflight_note = Gtk.Label(label="")
         self._preflight_note.add_css_class("artwork-note")
         self._preflight_note.set_xalign(0.0)
@@ -170,8 +178,8 @@ class WelcomeView(Gtk.ScrolledWindow):
 
         facts = (
             (
-                "Dedicated empty internal disk",
-                "Setup erases the whole target. Use 35 GiB+ or 80 GiB+ with AI. Disconnect other system and backup drives first.",
+                "Select an internal target disk",
+                "Setup erases the whole chosen disk (35 GiB+ or 80 GiB+ with AI). Double-check its disk ID, serial, and PCI path first. Disconnect other system or backup drives when unsure.",
             ),
             (
                 "Optional LUKS2 encryption",
@@ -270,6 +278,13 @@ class WelcomeView(Gtk.ScrolledWindow):
             f"{report.firmware.label}  ·  {report.memory.label}"
         )
         self._preflight_models.set_text(f"Media: {report.profiles_summary()}")
+
+        disk_preview = report.disks_preview(max_items=2)
+        if disk_preview:
+            self._preflight_disks.set_text(disk_preview)
+            self._preflight_disks.set_visible(True)
+        else:
+            self._preflight_disks.set_visible(False)
 
         disclosures = [
             p.disclosure for p in report.model_profiles if p.available and p.disclosure

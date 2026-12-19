@@ -115,7 +115,7 @@ def build_pkg(signer, name, version, installed=INSTALLED, bad_profile=False, bad
             "usr/share/pacman/keyrings/nautical-revoked": b"",
         }
     elif name == mod.LIVE_ONLY:
-        files = {"usr/lib/calamares/nautical-disk-guard": b"dedicated-disk-v2\n"}
+        files = {"usr/lib/calamares/nautical-disk-guard": b"dedicated-disk-v3\n"}
     else:
         files = {"usr/share/nautical/desktop.txt": b"desktop-payload\n"}
 

@@ -1,14 +1,14 @@
 # Nautical installer
 
-Start with a [disposable x86-64 UEFI guest](../docs/try.md) and an empty virtual disk. Keep physical disks out of the guest. For a future [hardware trial](../docs/hardware.md), disconnect Windows, Arch and backup drives before booting the installer.
+Start with a [disposable x86-64 UEFI guest](../docs/try.md) and a dedicated virtual disk. Keep physical disks out of the guest. For a [hardware install](../docs/hardware.md), verify the target disk's serial number, `/dev/disk/by-id/...` identifier, and PCI/bus address before erasing it.
 
 ## Install from the live desktop
 
 1. Verify the ISO signature against a trusted project fingerprint and check its SHA-256 digest before booting. Leave the installation medium connected throughout setup.
 2. Choose **Install Nautical** or run `nautical-install` without arguments. This opens the privileged installer from the live account. Preview has no install payload. Desktop supports No model. Complete can offer all three choices depending on disk capacity and the available files.
 3. Select language, time zone, keyboard and model. For Dubai time with English dates and numbers, use the lower **Change…** on **Location** and choose `en_US.UTF-8` or `en_GB.UTF-8`. Test the keyboard layout. The model page shows graphics hardware and RAM. It makes no assumptions about available VRAM. Full identifies the upstream Qwen 7B Instruct fallback when metadata declares `fine_tuned: false`.
-4. Select the dedicated, empty drive. Verify its name and size before choosing **Erase disk**. Optional LUKS2 protects the system, home and application data. The EFI and boot filesystems remain readable before you enter the passphrase.
-5. Create a user with a strong password of at least 10 characters for login and sudo. Root login and automatic login are disabled. Confirm only after checking the exact target. A failure after confirmation may leave the disk partially written.
+4. Select the target internal drive. Verify its device node, model, serial number, `/dev/disk/by-id/...` ID, PCI/bus address, size, and current partition layout before choosing **Erase disk**. Empty, RAW, MBR, GPT, and previously formatted unmounted internal disks can all be selected directly without manual `wipefs` or zeroing. Optional LUKS2 protects the system, home and application data. The EFI and boot filesystems remain readable before you enter the passphrase.
+5. Create a user with a strong password of at least 10 characters for login and sudo. Root login and automatic login are disabled. Confirm only after checking the exact target disk ID, serial number, and PCI address on the Summary page and final confirmation prompt. A failure after confirmation may leave the disk partially written.
 6. When setup finishes, power off, remove the media and select the new disk from the one-time firmware boot menu. A named Nautical entry may be absent. GRUB offers current Linux first, Linux LTS and an LTS text recovery entry. If encrypted, enter the unlock passphrase after GRUB, then sign in with your account password.
 
 | Selection | Minimum drive size | Offline payload |
@@ -23,11 +23,11 @@ The keyboard choice is separate from regional formats. When Calamares pairs a no
 
 ## Disk and boot boundaries
 
-Setup requires 64-bit UEFI. It refuses detected Secure Boot. This release supports a separate internal SSD or an isolated virtual disk. Shared drives, partition resizing, removable and USB targets, manual partitioning, LVM and BIOS boot are excluded.
+Setup requires 64-bit UEFI. It refuses detected Secure Boot. This release supports installing onto any eligible unmounted internal SSD/HDD or virtual disk using whole-disk GPT partitioning (**Erase disk**). Shared drives, partition resizing, removable and USB targets, live boot media, mounted disks, manual partitioning, LVM and BIOS boot are excluded.
 
-The live shell exposes one argument-free sudo entry. The launcher records eligible disk fingerprints in a root-only session. The patched [Calamares](https://codeberg.org/Calamares/calamares) partition module passes only those disks to KPMcore. It skips OS probing and global mount or volume cleanup. A missing guard or session blocks installation.
+The live shell exposes one argument-free sudo entry. The launcher records eligible internal disk fingerprints and hardware identifiers in a root-only session. The patched [Calamares](https://codeberg.org/Calamares/calamares) partition module passes only those disks to KPMcore, displays each drive's device node, model, serial number, `/dev/disk/by-id/...` path, PCI/bus address, size, and existing partition layout in the selector, Partition banner, Summary page, and final confirmation dialog, and skips OS probing and global mount or volume cleanup. A missing guard or session blocks installation.
 
-The guard checks device path, device number, disk sequence, capacity and identifiers. It rejects holders, children, mount points, known filesystems, partition signatures and nonzero data in the first or last MiB. Unrecognized raw data could still exist elsewhere on a disk that passes. Use an intentionally empty disk. Keep a verified backup and access to any BitLocker recovery key before physical testing.
+The guard checks device path, device number, disk sequence, capacity, transport, and active usage. It protects the live boot medium (`/run/archiso/bootmnt` and live mounts), `iso9660` media, read-only or removable drives, USB/non-internal transports, and disks with mounted partitions, active swap, or active dm/LVM/RAID holders. Unmounted internal disks — whether empty, RAW, MBR, GPT, or previously formatted — are selectable directly in the installer and wiped cleanly when you confirm **Erase disk**. Always double-check the serial number, Disk ID, and PCI address on multi-disk systems, and keep verified backups and any BitLocker recovery key before physical testing.
 
 After confirmation, the installer verifies the selected manifests and checks every selected file against its signed digest before partitioning. It then rechecks the drive and permits one target per session. Failure after partitioning can leave the new disk partially installed.
 
@@ -80,6 +80,6 @@ CALAMARES_SOURCE=/path/to/calamares-3.4.3 python3 -B -m unittest discover -s ins
 
 The checks use generated files and a memory-backed synthetic disk. They perform no partitioning or mounting. To add a QEMU witness, create a new sparse file on Linux with `python3 installer/tests/windows_fixture.py /path/to/witness.img`. Pass `--witness /path/to/witness.img` to the boot action in `qa/guest.py`. The fixture contains GPT entries and synthetic FAT and NTFS sectors. It contains no bootable Windows installation.
 
-Confirm only the empty scratch drive is offered. Before closing QEMU, inspect the witness block statistics for writes, discards and write-zero operations. Snapshot mode protects its backing file, so a matching file digest alone cannot establish that the guest made no writes.
+Confirm eligible unmounted disks show their exact serial/ID/PCI metadata while mounted or live boot media are excluded. Before closing QEMU, inspect any untouched witness disk's block statistics for writes, discards and write-zero operations. Snapshot mode protects its backing file, so a matching file digest alone cannot establish that the guest made no writes.
 
 Repeat the offline installation for each model and with LUKS2. Boot current Linux, LTS and text recovery without the ISO. Check the chosen model, keyboard, encrypted unlock and desktop login. A real Windows coexistence test, NVIDIA hardware qualification and a complete snapshot restore remain separate release checks.

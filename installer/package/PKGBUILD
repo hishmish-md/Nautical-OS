@@ -1,8 +1,8 @@
 # Nautical's guarded installer. Intended only for the live image.
 pkgname=nautical-calamares
 pkgver=3.4.3
-pkgrel=2
-pkgdesc='Calamares for Nautical, restricted to a dedicated empty disk'
+pkgrel=3
+pkgdesc='Calamares for Nautical, with disk-ID verification and live-media protection'
 arch=(x86_64)
 url='https://codeberg.org/Calamares/calamares'
 license=('GPL-3.0-or-later')
@@ -18,7 +18,7 @@ options=(!lto !debug)
 source=("$url/releases/download/v$pkgver/calamares-$pkgver.tar.gz"
         'nautical-disk-guard.patch')
 sha256sums=('144cbbf6bdcebfb21685950db4f0777218519df095f62f4aa392f28348110d18'
-            'c007bbec23528861c801434c9d70f03fefa13d7c26515f50537145b60c48d8c9')
+            '25e61f4f51e80e46e73ecd8c251852403af47995add984728a05eae6cd20c760')
 
 _modules=(welcome locale keyboard packagechooser partition users summary
           mount unpackfs machineid localecfg fstab shellprocess umount finished)
@@ -58,5 +58,5 @@ package() {
     done
     # The Nautical launcher is the sole live desktop entry.
     rm -f "$pkgdir/usr/share/applications/calamares.desktop"
-    printf '%s\n' 'dedicated-disk-v2' > "$pkgdir/usr/lib/calamares/nautical-disk-guard"
+    printf '%s\n' 'dedicated-disk-v3' > "$pkgdir/usr/lib/calamares/nautical-disk-guard"
 }

@@ -84,7 +84,7 @@ def configure_choices(disks):
 def launch():
     check(os.geteuid() == 0 and len(sys.argv) == 1, "Run nautical-install from the live desktop.")
     clean_environment()
-    check(Path("/usr/lib/calamares/nautical-disk-guard").read_text().strip() == "dedicated-disk-v2",
+    check(Path("/usr/lib/calamares/nautical-disk-guard").read_text().strip() == "dedicated-disk-v3",
           "This live image is missing Nautical's guarded Calamares package.")
     check_firmware()
     check((MEDIA / SYSTEM).is_file(),
@@ -101,10 +101,12 @@ def launch():
             os.environ["NAUTICAL_INSTALL_SESSION"] = folder
             os.environ["XDG_RUNTIME_DIR"] = folder
             disks = list(candidates())
-            check(disks, "No suitable empty disk was found.\n\n"
-                  "Use a separate internal disk with no partition table, filesystem signatures "
-                  "or data at either end. Minimum size is 35 GiB, or 80 GiB with AI.\n\n"
-                  "Keep existing system drives disconnected. This check left the disks unchanged.")
+            check(disks, "No eligible internal disk was found.\n\n"
+                  "Use an internal, non-removable, unmounted disk of at least 35 GiB "
+                  "(or 80 GiB with Local AI). Existing partitions or partition tables are "
+                  "supported and can be erased in the installer.\n\n"
+                  "Live boot media, removable drives, read-only devices, and disks with "
+                  "mounted filesystems are protected. This check left all disks unchanged.")
             (Path(folder) / "disks.json").write_text(json.dumps(disks))
             configure_choices(disks)
             return subprocess.call(["/usr/bin/calamares"])

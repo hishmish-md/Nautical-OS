@@ -19,6 +19,7 @@ StatusLevel = Literal["ok", "warn", "error", "info"]
 MediaMode = Literal["complete", "desktop", "live-only"]
 
 DEFAULT_MEDIA_ROOT = Path("/run/archiso/bootmnt/nautical")
+DEFAULT_DISK_BY_ID = Path("/dev/disk/by-id")
 SYSTEM_IMAGE = "x86_64/target.sfs"
 RUNTIME_IMAGE = "runtime/runtime.sfs"
 INSTALLER_PATH = Path("/usr/bin/nautical-install")
@@ -27,6 +28,12 @@ WEIGHT_EXTENSIONS = (".gguf", ".safetensors", ".bin", ".pt")
 MAX_MANIFEST_BYTES = 8 * 1024**2
 MAX_MODEL_META_BYTES = 256 * 1024
 SHA256_LINE_RE = re.compile(r"([a-fA-F0-9]{64}) [ *]([^\x00-\x1f\\]+)")
+PCI_ADDRESS_RE = re.compile(
+    r"(?<![0-9a-fA-F])([0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-7])(?![0-9a-fA-F])"
+)
+NVME_CTRL_RE = re.compile(r"^nvme[0-9]+$")
+NVME_NS_RE = re.compile(r"^nvme[0-9]+n([0-9]+)$")
+PART_LINK_SUFFIX_RE = re.compile(r"-part[0-9]+$")
 SECURE_BOOT_VAR = "SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c"
 
 
@@ -100,10 +107,19 @@ class DiskDeviceInfo:
     model: str
     removable: bool | None
     partition_count: int | None
+    serial: str | None = None
+    disk_id: str | None = None
+    pci_address: str | None = None
 
-    def summary(self) -> str:
-        # A fixed USB bridge may report removable=0. Only the installer can
-        # determine transport, signatures, active use and target eligibility.
+    @property
+    def device_path(self) -> str:
+        return f"/dev/{self.name}"
+
+    @property
+    def disk_by_id_path(self) -> str | None:
+        return f"/dev/disk/by-id/{self.disk_id}" if self.disk_id else None
+
+    def partition_status(self) -> str:
         details = []
         if self.removable:
             details.append("removable")
@@ -114,7 +130,36 @@ class DiskDeviceInfo:
         else:
             count = self.partition_count
             details.append(f"{count} partition{'s' if count != 1 else ''}")
-        return f"/dev/{self.name} · {self.size_human} · {self.model} ({', '.join(details)})"
+        return ", ".join(details)
+
+    def identity_details(self) -> str:
+        parts = []
+        if self.serial:
+            parts.append(f"Serial: {self.serial}")
+        if self.pci_address:
+            parts.append(f"PCI: {self.pci_address}")
+        if self.disk_id:
+            parts.append(f"ID: /dev/disk/by-id/{self.disk_id}")
+        return " · ".join(parts)
+
+    def compact_summary(self) -> str:
+        parts = [f"/dev/{self.name}", self.size_human]
+        if self.serial:
+            parts.append(f"SN {self.serial}")
+        if self.pci_address:
+            parts.append(self.pci_address)
+        elif self.disk_id:
+            parts.append(self.disk_id)
+        return " · ".join(parts)
+
+    def summary(self) -> str:
+        # A fixed USB bridge may report removable=0. Only the installer can
+        # determine transport, signatures, active use and target eligibility.
+        base = f"/dev/{self.name} · {self.size_human} · {self.model} ({self.partition_status()})"
+        ident = self.identity_details()
+        if ident:
+            return f"{base} — {ident}"
+        return base
 
 
 @dataclass(frozen=True)
@@ -159,6 +204,15 @@ class PreflightReport:
         else:
             parts.append("No bundled model detected")
         return "  ·  ".join(parts)
+
+    def disks_preview(self, max_items: int = 2) -> str:
+        if not self.disks:
+            return "Disks: None detected"
+        lines = [disk.compact_summary() for disk in self.disks[:max_items]]
+        if len(self.disks) > max_items:
+            extra = len(self.disks) - max_items
+            lines.append(f"+ {extra} more (see System Check)")
+        return "\n".join(lines)
 
 
 def probe_firmware(efi_dir: Path | None = None) -> FirmwareInfo:
@@ -541,11 +595,267 @@ def probe_media_payload(
     return payload, profiles
 
 
-def probe_disks(sys_block: Path | None = None) -> tuple[DiskDeviceInfo, ...]:
-    """Read-only enumeration of block devices via /sys/block (no mutations or elevation)."""
+def _clean_hw_text(value: str, *, max_len: int) -> str | None:
+    """Normalize untrusted sysfs/udev hardware strings safely."""
+    cleaned = " ".join(value.split())
+    if not cleaned or not cleaned.isprintable():
+        return None
+    return cleaned[:max_len]
+
+
+def _extract_pci_address(text: str) -> str | None:
+    """Return the endpoint (last) PCI BDF address found in a path or attribute."""
+    matches = PCI_ADDRESS_RE.findall(text)
+    if not matches:
+        return None
+    return matches[-1].lower()
+
+
+def _read_link_candidates(path: Path) -> list[str]:
+    """Return raw symlink target and resolved path strings without failing."""
+    candidates: list[str] = []
+    try:
+        if path.is_symlink():
+            candidates.append(os.readlink(path))
+    except OSError:
+        pass
+    try:
+        candidates.append(str(path.resolve()))
+    except OSError:
+        pass
+    return candidates
+
+
+def _probe_pci_address(entry: Path) -> str | None:
+    """Read-only extraction of PCI BDF address (e.g. 0000:0c:00.0) from sysfs."""
+    dev_link = entry / "device"
+
+    # 1. Inspect /sys/block/<dev>/device symlink target and resolved path.
+    for candidate in _read_link_candidates(dev_link):
+        addr = _extract_pci_address(candidate)
+        if addr:
+            return addr
+
+    # 2. Inspect /sys/block/<dev> itself (real sysfs symlinks into /sys/devices/pci...).
+    for candidate in _read_link_candidates(entry):
+        addr = _extract_pci_address(candidate)
+        if addr:
+            return addr
+
+    # 3. NVMe controller sysfs exposes /sys/block/<dev>/device/address.
+    addr_file = dev_link / "address"
+    try:
+        if addr_file.is_file():
+            addr = _extract_pci_address(addr_file.read_text(encoding="utf-8", errors="ignore"))
+            if addr:
+                return addr
+    except OSError:
+        pass
+
+    # 4. Nested device symlink (/sys/block/<dev>/device/device -> ../../../0000:0c:00.0).
+    for candidate in _read_link_candidates(dev_link / "device"):
+        addr = _extract_pci_address(candidate)
+        if addr:
+            return addr
+
+    # 5. NVMe multipath subsystems (/sys/devices/virtual/nvme-subsystem/nvme-subsys0/nvme0).
+    try:
+        if dev_link.is_dir():
+            for child in sorted(dev_link.iterdir(), key=lambda p: p.name):
+                if not NVME_CTRL_RE.fullmatch(child.name):
+                    continue
+                child_addr_file = child / "address"
+                try:
+                    if child_addr_file.is_file():
+                        addr = _extract_pci_address(
+                            child_addr_file.read_text(encoding="utf-8", errors="ignore")
+                        )
+                        if addr:
+                            return addr
+                except OSError:
+                    pass
+                for candidate in _read_link_candidates(child) + _read_link_candidates(child / "device"):
+                    addr = _extract_pci_address(candidate)
+                    if addr:
+                        return addr
+    except OSError:
+        pass
+
+    return None
+
+
+def _disk_id_rank(link_name: str) -> tuple[int, int, str]:
+    """Rank /dev/disk/by-id names, preferring model/serial IDs over WWN/EUI."""
+    lower = link_name.lower()
+    if lower.startswith("nvme-"):
+        tier = 5 if lower.startswith(("nvme-eui.", "nvme-nvme.")) else 0
+    elif lower.startswith("ata-"):
+        tier = 1
+    elif lower.startswith("scsi-"):
+        tier = 2
+    elif lower.startswith("virtio-"):
+        tier = 3
+    elif lower.startswith(("usb-", "mmc-", "pmem-")):
+        tier = 4
+    elif lower.startswith(("wwn-", "eui.")):
+        tier = 6
+    else:
+        tier = 7
+    return (tier, len(link_name), link_name)
+
+
+def _index_disk_by_id(by_id_root: Path | None) -> dict[str, list[str]]:
+    """Map whole block device names (e.g. nvme0n1) to ranked /dev/disk/by-id names."""
+    if by_id_root is None or not by_id_root.is_dir():
+        return {}
+    mapping: dict[str, list[str]] = {}
+    try:
+        entries = sorted(by_id_root.iterdir(), key=lambda p: p.name)
+    except OSError:
+        return {}
+
+    for link in entries:
+        link_name = link.name
+        if (
+            not link_name
+            or len(link_name) > 255
+            or not link_name.isprintable()
+            or PART_LINK_SUFFIX_RE.search(link_name)
+        ):
+            continue
+        try:
+            if not link.is_symlink():
+                continue
+            raw_target = os.readlink(link)
+        except OSError:
+            continue
+        target_name = PurePosixPath(raw_target.replace("\\", "/")).name
+        if not target_name or target_name in (".", ".."):
+            continue
+        mapping.setdefault(target_name, []).append(link_name)
+
+    for dev_name, names in mapping.items():
+        mapping[dev_name] = sorted(names, key=_disk_id_rank)
+
+    return mapping
+
+
+def _serial_from_vpd_pg80(path: Path) -> str | None:
+    """Parse ASCII unit serial number from SCSI VPD page 0x80 (read-only)."""
+    try:
+        if not path.is_file():
+            return None
+        data = path.read_bytes()
+    except OSError:
+        return None
+    if len(data) < 4 or data[1] != 0x80:
+        return None
+    page_len = int.from_bytes(data[2:4], "big")
+    raw = data[4 : 4 + page_len].decode("ascii", errors="ignore")
+    return _clean_hw_text(raw, max_len=64)
+
+
+def _serial_from_disk_id(disk_id: str, *, name: str, model: str) -> str | None:
+    """Extract a fallback hardware serial from a /dev/disk/by-id symlink name."""
+    lower = disk_id.lower()
+    if lower.startswith(("wwn-", "eui.", "nvme-eui.", "nvme-nvme.")):
+        return None
+
+    if lower.startswith("virtio-"):
+        return _clean_hw_text(disk_id[len("virtio-"):], max_len=64)
+
+    is_nvme = False
+    if lower.startswith("nvme-"):
+        body = disk_id[len("nvme-"):]
+        is_nvme = True
+    elif lower.startswith("ata-"):
+        body = disk_id[len("ata-"):]
+    elif lower.startswith("scsi-"):
+        body = disk_id[len("scsi-"):]
+    elif lower.startswith("usb-"):
+        body = re.sub(r"-\d+:\d+$", "", disk_id[len("usb-"):])
+    else:
+        return None
+
+    if not body:
+        return None
+
+    if is_nvme:
+        ns_match = NVME_NS_RE.fullmatch(name)
+        if ns_match:
+            ns_suffix = f"_{ns_match.group(1)}"
+            if body.endswith(ns_suffix) and body.count("_") >= 2:
+                body = body[: -len(ns_suffix)]
+
+    # Prefer stripping the normalized model prefix when available. For NVMe,
+    # sysfs device/model matches udev's ID_MODEL verbatim (preserving serials
+    # containing underscores). For SATA/SCSI, sysfs device/model can be 16-byte
+    # truncated, so only accept a prefix strip that yields a single serial token.
+    if model and model != "Storage device":
+        norm_model = re.sub(r"[^A-Za-z0-9.+-]+", "_", model).strip("_")
+        if norm_model:
+            model_pat = re.escape(norm_model).replace(r"\_", r"_+")
+            match = re.match(rf"^(?:[^_]+_)?{model_pat}_+(.+)$", body)
+            if match:
+                candidate = match.group(1)
+                if is_nvme or "_" not in candidate:
+                    cleaned = _clean_hw_text(candidate, max_len=64)
+                    if cleaned:
+                        return cleaned
+
+    if "_" in body:
+        candidate = body.rsplit("_", 1)[1]
+        return _clean_hw_text(candidate, max_len=64)
+    return None
+
+
+def _probe_serial(
+    entry: Path,
+    *,
+    name: str,
+    model: str,
+    ranked_disk_ids: list[str],
+) -> str | None:
+    """Read hardware serial from sysfs, falling back to /dev/disk/by-id names."""
+    for rel in ("device/serial", "serial"):
+        serial_path = entry / rel
+        try:
+            if serial_path.is_file():
+                cleaned = _clean_hw_text(
+                    serial_path.read_text(encoding="utf-8", errors="ignore"),
+                    max_len=64,
+                )
+                if cleaned:
+                    return cleaned
+        except OSError:
+            continue
+
+    vpd_serial = _serial_from_vpd_pg80(entry / "device" / "vpd_pg80")
+    if vpd_serial:
+        return vpd_serial
+
+    for disk_id in ranked_disk_ids:
+        extracted = _serial_from_disk_id(disk_id, name=name, model=model)
+        if extracted:
+            return extracted
+
+    return None
+
+
+def probe_disks(
+    sys_block: Path | None = None,
+    disk_by_id: Path | None = None,
+) -> tuple[DiskDeviceInfo, ...]:
+    """Read-only enumeration of block devices via /sys/block and /dev/disk/by-id."""
     root = sys_block or Path("/sys/block")
     if not root.is_dir():
         return ()
+
+    if disk_by_id is None:
+        by_id_root = DEFAULT_DISK_BY_ID if sys_block is None else None
+    else:
+        by_id_root = disk_by_id
+    by_id_map = _index_disk_by_id(by_id_root)
 
     devices: list[DiskDeviceInfo] = []
     try:
@@ -576,16 +886,17 @@ def probe_disks(sys_block: Path | None = None) -> tuple[DiskDeviceInfo, ...]:
         except OSError:
             pass
 
-        model = ""
+        raw_model = ""
         for model_rel in ("device/model", "device/name"):
             model_path = entry / model_rel
             try:
                 if model_path.is_file():
-                    model = " ".join(model_path.read_text(encoding="utf-8", errors="ignore").split())
-                    if model:
+                    raw_model = model_path.read_text(encoding="utf-8", errors="ignore")
+                    if raw_model.strip():
                         break
             except OSError:
                 continue
+        model = _clean_hw_text(raw_model, max_len=80) or "Storage device"
 
         partition_count: int | None = 0
         try:
@@ -595,14 +906,22 @@ def probe_disks(sys_block: Path | None = None) -> tuple[DiskDeviceInfo, ...]:
         except OSError:
             partition_count = None
 
+        ranked_ids = by_id_map.get(name, [])
+        preferred_id = ranked_ids[0] if ranked_ids else None
+        serial = _probe_serial(entry, name=name, model=model, ranked_disk_ids=ranked_ids)
+        pci_address = _probe_pci_address(entry)
+
         devices.append(
             DiskDeviceInfo(
                 name=name,
                 size_bytes=size_bytes,
                 size_human=format_bytes(size_bytes),
-                model=model[:80] if model and model.isprintable() else "Storage device",
+                model=model,
                 removable=removable,
                 partition_count=partition_count,
+                serial=serial,
+                disk_id=preferred_id,
+                pci_address=pci_address,
             )
         )
 
@@ -657,6 +976,7 @@ def collect_preflight(
     meminfo_path: Path | None = None,
     media_root: Path | None = None,
     sys_block: Path | None = None,
+    disk_by_id: Path | None = None,
     installer_path: Path | None = None,
 ) -> PreflightReport:
     """Run all read-only hardware and live media preflight checks."""
@@ -666,7 +986,7 @@ def collect_preflight(
         memory=probe_memory(meminfo_path),
         media=media,
         model_profiles=profiles,
-        disks=probe_disks(sys_block),
+        disks=probe_disks(sys_block, disk_by_id=disk_by_id),
         system=probe_system(installer_path),
         collected_at=datetime.now().strftime("%H:%M:%S"),
     )

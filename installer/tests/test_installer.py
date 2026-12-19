@@ -2,6 +2,7 @@
 import hashlib
 import json
 import os
+import re
 import runpy
 import shutil
 import subprocess
@@ -106,10 +107,40 @@ class ConfigTests(unittest.TestCase):
         for script in scripts:
             compile(script.read_bytes(), str(script), "exec")
 
+    def test_pkgbuild_patch_hash_and_guard_version_aligned(self):
+        pkg_dir = HERE / "package"
+        pkgbuild = (pkg_dir / "PKGBUILD").read_text(encoding="utf-8")
+        patch_hash = sha(pkg_dir / "nautical-disk-guard.patch")
+        self.assertIn(patch_hash, pkgbuild)
+        self.assertIn("dedicated-disk-v3", pkgbuild)
+        self.assertIn("dedicated-disk-v3", (LIB / "start").read_text(encoding="utf-8"))
+        repo = HERE.parent
+        for rel in ("build/release.sh", "qa/verify-image.sh"):
+            path = repo / rel
+            if path.is_file():
+                self.assertIn("dedicated-disk-v3", path.read_text(encoding="utf-8"))
+
+    def test_overlay_and_package_files_use_lf_line_endings(self):
+        files = [
+            HERE / "package/PKGBUILD",
+            HERE / "package/nautical-disk-guard.patch",
+            LIB / "disk_guard.py",
+            LIB / "eligible",
+            LIB / "start",
+            CONFIG / "modules/partition.conf",
+            CONFIG / "branding/nautical/stylesheet.qss",
+            OVERLAY / "usr/share/nautical-installer/models.conf",
+            OVERLAY / "usr/share/applications/nautical-install.desktop",
+            HERE / "README.md",
+        ]
+        for path in files:
+            with self.subTest(path=str(path)):
+                self.assertNotIn(b"\r\n", path.read_bytes())
+
 
 class DiskTests(TempCase):
     @unittest.skipUnless(hasattr(os, "memfd_create") and shutil.which("sfdisk"), "Uses a Linux memory file")
-    def test_windows_witness_contains_real_gpt_but_cannot_be_selected(self):
+    def test_windows_witness_gpt_is_selectable_when_unmounted_and_blocked_when_mounted(self):
         fd = os.memfd_create("nautical-synthetic-windows-disk")
         with os.fdopen(fd, "w+b") as disk:
             for sector, block in windows_fixture.extents():
@@ -123,30 +154,221 @@ class DiskTests(TempCase):
             self.assertEqual(table["label"], "gpt")
             self.assertEqual([item["type"].lower() for item in table["partitions"]],
                              [item[0] for item in windows_fixture.LAYOUT])
-            populated = dict(path="/dev/vdb", type="disk", ro=False, rm=False, tran=None,
+            populated = dict(path="/dev/vdb", type="disk", ro=False, rm=False, tran="virtio",
                              fstype=None, pttype=table["label"], mountpoints=[None],
                              children=table["partitions"], size=disk.tell())
-            with self.assertRaises(InstallError):
-                disk_guard.validate_record("/dev/vdb", populated, 80)
+            disk_guard.validate_record("/dev/vdb", populated, 80)
+            summary, has_data = disk_guard.summarize_layout(populated)
+            self.assertTrue(has_data)
+            self.assertIn("GPT (4 partitions:", summary)
 
-    def test_reject_foreign_disks_and_unknown_layouts(self):
+            mounted_children = [dict(table["partitions"][0], mountpoints=["/mnt/windows"]),
+                                *table["partitions"][1:]]
+            with self.assertRaises(InstallError):
+                disk_guard.validate_record("/dev/vdb", {**populated, "children": mounted_children}, 80)
+
+    def test_accept_unmounted_internal_disks_and_reject_protected_or_invalid_ones(self):
         blank = dict(path="/dev/vda", type="disk", ro=False, rm=False, tran=None, fstype=None,
                      pttype=None, mountpoints=[None], size=80 * GIB)
-        disk_guard.validate_record("/dev/vda", blank, 80)
-        for edit in (dict(type="part"), dict(path="/dev/vdb"), dict(ro=True), dict(rm=True),
-                     dict(pttype="gpt"), dict(pttype="dos"), dict(fstype="BitLocker"),
-                     dict(fstype="ntfs"), dict(fstype="crypto_LUKS"), dict(fstype="iso9660"),
-                     dict(children=[{"path": "/dev/vda1"}]), dict(tran="usb"), dict(mountpoints=["/"]),
-                     dict(size=80 * GIB - 1)):
+        # Empty/RAW, MBR with 0 partitions, GPT with partitions, and whole-disk formatted are all allowed.
+        for allowed in (
+            blank,
+            {**blank, "pttype": "dos", "children": []},
+            {**blank, "pttype": "gpt", "children": [{"path": "/dev/vda1", "fstype": "ntfs", "mountpoints": [None]}]},
+            {**blank, "fstype": "ext4"},
+            {**blank, "fstype": "ntfs"},
+            {**blank, "fstype": "crypto_LUKS"},
+            {**blank, "tran": "nvme"},
+            {**blank, "tran": "sata"},
+        ):
+            with self.subTest(allowed=allowed):
+                disk_guard.validate_record("/dev/vda", allowed, 80)
+
+        # Live boot media, removable, USB, read-only, mounted, active swap, iso9660, undersized rejected.
+        for edit in (
+            dict(type="part"),
+            dict(path="/dev/vdb"),
+            dict(ro=True),
+            dict(ro=1),
+            dict(rm=True),
+            dict(rm=1),
+            dict(tran="usb"),
+            dict(tran="mmc"),
+            dict(fstype="iso9660"),
+            dict(children=[{"path": "/dev/vda1", "fstype": "iso9660", "mountpoints": [None]}]),
+            dict(mountpoints=["/"]),
+            dict(children=[{"path": "/dev/vda1", "fstype": "vfat", "mountpoints": ["/run/archiso/bootmnt"]}]),
+            dict(children=[{"path": "/dev/vda2", "fstype": "swap", "mountpoints": ["[SWAP]"]}]),
+            dict(children=[{"path": "/dev/vda1", "children": [{"path": "/dev/mapper/crypt", "mountpoints": ["/mnt"]}]}]),
+            dict(size=80 * GIB - 1),
+        ):
             with self.subTest(edit=edit), self.assertRaises(InstallError):
                 disk_guard.validate_record("/dev/vda", {**blank, **edit}, 80)
 
-    def test_confirmation_binds_one_original_disk_and_verified_profile(self):
-        record = dict(node="/dev/vda", fingerprint="initial", size=100 * GIB)
+        with self.assertRaisesRegex(InstallError, "live boot medium"):
+            disk_guard.validate_record("/dev/vda", blank, 80, protected=frozenset({"/dev/vda"}))
+
+    def test_protected_live_disks_resolves_bootmnt_partitions_and_slaves(self):
+        mountinfo = self.folder / "mountinfo"
+        mountinfo.write_text(
+            "25 1 0:23 / / rw,relatime - overlay airootfs rw\n"
+            "35 25 8:17 / /run/archiso/bootmnt ro,relatime - iso9660 /dev/sdb1 ro\n"
+            "36 25 259:1 / /run/archiso/extra ro,relatime - ext4 /dev/nvme0n1p1 ro\n"
+            "40 25 253:0 / /run/archiso/ventoy ro,relatime - iso9660 /dev/mapper/ventoy ro\n"
+            "45 25 8:33 / /mnt/data rw,relatime - ext4 /dev/sdc1 rw\n",
+            encoding="utf-8",
+        )
+        sys_block = self.folder / "sys/class/block"
+        sys_dev = self.folder / "sys/dev/block"
+        real_sdd = self.folder / "sys/devices/virtual/block/sdd"
+        (real_sdd / "sdd1").mkdir(parents=True)
+        (real_sdd / "sdd1/partition").write_text("1\n")
+        (sys_block / "dm-0/slaves").mkdir(parents=True)
+        (sys_block / "dm-0/slaves/sdd1").mkdir(parents=True)
+        sys_dev.mkdir(parents=True)
+        if os.name == "posix":
+            (sys_block / "sdd").symlink_to(real_sdd)
+            (sys_block / "sdd1").symlink_to(real_sdd / "sdd1")
+            (sys_dev / "253:0").symlink_to(sys_block / "dm-0")
+        protected = disk_guard.protected_live_disks(
+            mountinfo=mountinfo, sys_block=sys_block, sys_dev_block=sys_dev
+        )
+        self.assertIn("/dev/sdb", protected)
+        self.assertIn("/dev/nvme0n1", protected)
+        self.assertNotIn("/dev/sdc", protected)
+        if os.name == "posix":
+            self.assertIn("/dev/sdd", protected)
+
+    def test_active_holders_detected_on_disk_or_partition(self):
+        sysdev = self.folder / "nvme1n1"
+        (sysdev / "holders").mkdir(parents=True)
+        (sysdev / "nvme1n1p1/holders").mkdir(parents=True)
+        (sysdev / "nvme1n1p1/partition").write_text("1\n")
+        self.assertFalse(disk_guard._has_active_holders(sysdev))
+        (sysdev / "nvme1n1p1/holders/dm-0").touch()
+        self.assertTrue(disk_guard._has_active_holders(sysdev))
+        (sysdev / "nvme1n1p1/holders/dm-0").unlink()
+        (sysdev / "holders/dm-1").touch()
+        self.assertTrue(disk_guard._has_active_holders(sysdev))
+
+    def test_identical_dual_nvme_disambiguation_and_html_escaping(self):
+        mbr_summary, mbr_has_data = disk_guard.summarize_layout(
+            {"pttype": "dos", "fstype": None, "children": []}
+        )
+        raw_summary, raw_has_data = disk_guard.summarize_layout(
+            {"pttype": None, "fstype": None, "children": []}
+        )
+        self.assertEqual(mbr_summary, "MBR (0 partitions)")
+        self.assertTrue(mbr_has_data)
+        self.assertEqual(raw_summary, "Empty / RAW (no partition table)")
+        self.assertFalse(raw_has_data)
+
+        disk_a = disk_guard.format_disk_presentation(
+            "/dev/nvme2n1",
+            model="Synthetic NVMe Pro 250GB",
+            size=250_059_350_016,
+            serial="TEST_SER_ALPHA_1111.",
+            wwn="eui.0000111122223333",
+            tran="nvme",
+            by_id="/dev/disk/by-id/nvme-Synthetic_NVMe_Pro_250GB_TEST_SER_ALPHA_1111",
+            pci="0000:06:00.0",
+            layout_summary=mbr_summary,
+            has_existing_data=mbr_has_data,
+        )
+        disk_b = disk_guard.format_disk_presentation(
+            "/dev/nvme3n1",
+            model="Synthetic NVMe Pro 250GB",
+            size=250_059_350_016,
+            serial="TEST_SER_BETA_2222.",
+            wwn="eui.0000111122224444",
+            tran="nvme",
+            by_id="/dev/disk/by-id/nvme-Synthetic_NVMe_Pro_250GB_TEST_SER_BETA_2222",
+            pci="0000:0c:00.0",
+            layout_summary=raw_summary,
+            has_existing_data=raw_has_data,
+        )
+        self.assertNotEqual(disk_a["dropdown_label"], disk_b["dropdown_label"])
+        for field in ("dropdown_label", "tooltip", "summary_html", "banner_html", "erase_label_html", "confirm_html"):
+            self.assertIn("TEST_SER_ALPHA_1111.", disk_a[field])
+            self.assertIn("0000:06:00.0", disk_a[field])
+            self.assertIn("TEST_SER_BETA_2222.", disk_b[field])
+            self.assertIn("0000:0c:00.0", disk_b[field])
+        for field in ("tooltip", "summary_html", "banner_html", "confirm_html"):
+            self.assertIn("/dev/disk/by-id/nvme-Synthetic_NVMe_Pro_250GB_TEST_SER_ALPHA_1111", disk_a[field])
+            self.assertIn("MBR (0 partitions)", disk_a[field])
+        self.assertIn("Existing partition table or data", disk_a["banner_html"])
+        self.assertNotIn("Existing partition table or data", disk_b["banner_html"])
+
+        # Untrusted model/serial strings must be HTML-escaped and stripped of bidi controls.
+        evil = disk_guard.format_disk_presentation(
+            "/dev/vda",
+            model=disk_guard._clean_text("Bad<script>alert(1)</script>\u202eDrive"),
+            size=50 * GIB,
+            serial=disk_guard._clean_text("SN<img src=x>"),
+            wwn="",
+            tran="virtio",
+            by_id="",
+            pci="",
+            layout_summary="Empty / RAW (no partition table)",
+            has_existing_data=False,
+        )
+        self.assertNotIn("<script>", evil["banner_html"])
+        self.assertNotIn("<img", evil["banner_html"])
+        self.assertNotIn("\u202e", evil["dropdown_label"])
+
+    @unittest.skipUnless(os.name == "posix", "Requires symlinks")
+    def test_probe_by_id_and_pci_address_ranking(self):
+        fake_dev = self.folder / "dev"
+        fake_dev.mkdir()
+        target_node = fake_dev / "nvme2n1"
+        target_node.touch()
+        other_node = fake_dev / "nvme3n1"
+        other_node.touch()
+        by_id = self.folder / "by-id"
+        by_id.mkdir()
+        (by_id / "wwn-0x5000000000000001").symlink_to(target_node)
+        (by_id / "nvme-eui.0000111122223333").symlink_to(target_node)
+        (by_id / "nvme-Synth_SSD_SER1111_1").symlink_to(target_node)
+        (by_id / "nvme-Synth_SSD_SER1111").symlink_to(target_node)
+        (by_id / "nvme-Synth_SSD_SER1111-part1").symlink_to(target_node)
+        (by_id / "nvme-Synth_SSD_SER2222").symlink_to(other_node)
+        self.assertEqual(
+            disk_guard.probe_by_id(str(target_node), by_id_dir=by_id),
+            "/dev/disk/by-id/nvme-Synth_SSD_SER1111",
+        )
+
+        # Direct device/address file and NVMe multipath /sys/class/nvme fallback.
+        sys_block = self.folder / "sys/class/block"
+        sys_nvme = self.folder / "sys/class/nvme"
+        (sys_block / "nvme2n1/device").mkdir(parents=True)
+        (sys_block / "nvme2n1/device/address").write_text("0000:06:00.0\n")
+        self.assertEqual(
+            disk_guard.probe_pci_address("/dev/nvme2n1", sys_block=sys_block, sys_nvme=sys_nvme),
+            "0000:06:00.0",
+        )
+        (sys_block / "nvme3n1").mkdir(parents=True)
+        (sys_nvme / "nvme3").mkdir(parents=True)
+        (sys_nvme / "nvme3/address").write_text("0000:0C:00.0\n")
+        (sys_nvme / "nvme3/serial").write_text("TEST_SER_BETA_2222.\n")
+        self.assertEqual(
+            disk_guard.probe_pci_address("/dev/nvme3n1", sys_block=sys_block, sys_nvme=sys_nvme),
+            "0000:0c:00.0",
+        )
+        self.assertEqual(
+            disk_guard.probe_sysfs_serial("/dev/nvme3n1", sys_block=sys_block, sys_nvme=sys_nvme),
+            "TEST_SER_BETA_2222.",
+        )
+
+    def test_confirmation_and_describe_bind_one_original_disk_and_verified_profile(self):
+        record = dict(node="/dev/vda", fingerprint="initial", size=100 * GIB,
+                      dropdown_label="Virtual disk - 100.0 GiB (/dev/vda)")
         (self.folder / "disks.json").write_text(json.dumps([record]))
         with patch.object(disk_guard, "session", return_value=self.folder), \
                 patch.object(disk_guard, "check_firmware"), \
                 patch.object(disk_guard, "identity", return_value=record) as identity:
+            self.assertEqual(disk_guard.describe("/dev/vda")["dropdown_label"], record["dropdown_label"])
+            with self.assertRaises(InstallError):
+                disk_guard.describe("/dev/vdb")
             disk_guard.authorize("scan", record["node"])
             with self.assertRaises(FileNotFoundError):
                 disk_guard.authorize("confirm", record["node"])

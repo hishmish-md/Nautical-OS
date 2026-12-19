@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -289,6 +290,315 @@ class FirmwareMemoryDiskTests(unittest.TestCase):
             self.assertNotIn("preserved", summary)
             self.assertNotIn("Unsafe", summary)
 
+    def test_identical_dual_nvme_disambiguation_cross_platform(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            sb = base / "sys_block"
+
+            # Two identical 233 GiB NVMe SSDs differing only in serial, PCI path, and partitions.
+            nvme0 = sb / "nvme0n1"
+            (nvme0 / "device").mkdir(parents=True)
+            (nvme0 / "size").write_text("488397168\n", encoding="utf-8")
+            (nvme0 / "removable").write_text("0\n", encoding="utf-8")
+            (nvme0 / "device" / "model").write_text(
+                "Seagate FireCuda 510 SSD ZP250GM30001   \n", encoding="utf-8"
+            )
+            (nvme0 / "device" / "serial").write_text("1234_5678_9ABC_0001.\n", encoding="utf-8")
+            (nvme0 / "device" / "address").write_text("0000:0a:00.0\n", encoding="utf-8")
+            for idx in (1, 2):
+                p = nvme0 / f"nvme0n1p{idx}"
+                p.mkdir()
+                (p / "partition").write_text(f"{idx}\n", encoding="utf-8")
+
+            nvme1 = sb / "nvme1n1"
+            (nvme1 / "device").mkdir(parents=True)
+            (nvme1 / "size").write_text("488397168\n", encoding="utf-8")
+            (nvme1 / "removable").write_text("0\n", encoding="utf-8")
+            (nvme1 / "device" / "model").write_text(
+                "Seagate FireCuda 510 SSD ZP250GM30001   \n", encoding="utf-8"
+            )
+            (nvme1 / "device" / "serial").write_text("1234_5678_9ABC_0002.\n", encoding="utf-8")
+            (nvme1 / "device" / "address").write_text("0000:04:00.0\n", encoding="utf-8")
+
+            fake_by_id = {
+                "nvme0n1": sorted(
+                    [
+                        "wwn-0x5000c50000000001",
+                        "nvme-eui.123456789abc0001",
+                        "nvme-Seagate_FireCuda_510_SSD_ZP250GM30001_1234_5678_9ABC_0001._1",
+                        "nvme-Seagate_FireCuda_510_SSD_ZP250GM30001_1234_5678_9ABC_0001.",
+                    ],
+                    key=preflight._disk_id_rank,
+                ),
+                "nvme1n1": sorted(
+                    [
+                        "nvme-eui.123456789abc0002",
+                        "nvme-Seagate_FireCuda_510_SSD_ZP250GM30001_1234_5678_9ABC_0002._1",
+                    ],
+                    key=preflight._disk_id_rank,
+                ),
+            }
+
+            with mock.patch.object(preflight, "_index_disk_by_id", return_value=fake_by_id):
+                disks = preflight.probe_disks(sb, disk_by_id=base / "by-id")
+
+            self.assertEqual(len(disks), 2)
+            d0, d1 = disks
+            self.assertEqual(d0.model, d1.model)
+            self.assertEqual(d0.size_human, "233 GiB")
+            self.assertEqual(d1.size_human, "233 GiB")
+
+            self.assertEqual(d0.serial, "1234_5678_9ABC_0001.")
+            self.assertEqual(d0.pci_address, "0000:0a:00.0")
+            self.assertEqual(
+                d0.disk_id,
+                "nvme-Seagate_FireCuda_510_SSD_ZP250GM30001_1234_5678_9ABC_0001.",
+            )
+            self.assertEqual(d0.partition_count, 2)
+
+            self.assertEqual(d1.serial, "1234_5678_9ABC_0002.")
+            self.assertEqual(d1.pci_address, "0000:04:00.0")
+            self.assertEqual(
+                d1.disk_id,
+                "nvme-Seagate_FireCuda_510_SSD_ZP250GM30001_1234_5678_9ABC_0002._1",
+            )
+            self.assertEqual(d1.partition_count, 0)
+
+            s0, s1 = d0.summary(), d1.summary()
+            self.assertIn("Serial: 1234_5678_9ABC_0001.", s0)
+            self.assertIn("PCI: 0000:0a:00.0", s0)
+            self.assertIn(
+                "/dev/disk/by-id/nvme-Seagate_FireCuda_510_SSD_ZP250GM30001_1234_5678_9ABC_0001.",
+                s0,
+            )
+            self.assertIn("2 partitions", s0)
+
+            self.assertIn("Serial: 1234_5678_9ABC_0002.", s1)
+            self.assertIn("PCI: 0000:04:00.0", s1)
+            self.assertIn(
+                "/dev/disk/by-id/nvme-Seagate_FireCuda_510_SSD_ZP250GM30001_1234_5678_9ABC_0002._1",
+                s1,
+            )
+            self.assertIn("no partitions detected", s1)
+            self.assertNotEqual(d0.compact_summary(), d1.compact_summary())
+
+            report = preflight.PreflightReport(
+                firmware=preflight.probe_firmware(base / "no-efi"),
+                memory=preflight.probe_memory(base / "no-mem"),
+                media=preflight.probe_media_payload(base / "no-media")[0],
+                model_profiles=(),
+                disks=disks,
+                system=preflight.probe_system(base / "no-installer"),
+                collected_at="12:00:00",
+            )
+            preview = report.disks_preview(max_items=2)
+            self.assertIn("SN 1234_5678_9ABC_0001.", preview)
+            self.assertIn("0000:0a:00.0", preview)
+            self.assertIn("SN 1234_5678_9ABC_0002.", preview)
+            self.assertIn("0000:04:00.0", preview)
+            self.assertIn("+ 1 more", report.disks_preview(max_items=1))
+
+    def test_disk_id_ranking_serial_fallbacks_and_pci_extraction(self) -> None:
+        # Ranking preference: nvme- > ata- > scsi- > virtio- > usb- > nvme-eui. > wwn-/eui.
+        ranked = sorted(
+            [
+                "wwn-0x5000c50000000001",
+                "eui.0025385a00000001",
+                "nvme-eui.123456789abc0001",
+                "usb-Vendor_Model_USB123-0:0",
+                "virtio-VMSERIAL01",
+                "scsi-0QEMU_QEMU_HARDDISK_drive-scsi0",
+                "ata-Samsung_SSD_870_EVO_500GB_S621NX0R999",
+                "nvme-Seagate_FireCuda_510_SSD_ZP250GM30001_SER01_1",
+                "nvme-Seagate_FireCuda_510_SSD_ZP250GM30001_SER01",
+            ],
+            key=preflight._disk_id_rank,
+        )
+        self.assertEqual(ranked[0], "nvme-Seagate_FireCuda_510_SSD_ZP250GM30001_SER01")
+        self.assertEqual(ranked[1], "nvme-Seagate_FireCuda_510_SSD_ZP250GM30001_SER01_1")
+        self.assertEqual(ranked[2], "ata-Samsung_SSD_870_EVO_500GB_S621NX0R999")
+        self.assertEqual(ranked[3], "scsi-0QEMU_QEMU_HARDDISK_drive-scsi0")
+        self.assertEqual(ranked[4], "virtio-VMSERIAL01")
+        self.assertEqual(ranked[5], "usb-Vendor_Model_USB123-0:0")
+        self.assertEqual(ranked[6], "nvme-eui.123456789abc0001")
+        self.assertEqual(ranked[-2:], ["eui.0025385a00000001", "wwn-0x5000c50000000001"])
+
+        # Fallback serial extraction from /dev/disk/by-id names
+        self.assertEqual(
+            preflight._serial_from_disk_id(
+                "nvme-Seagate_FireCuda_510_SSD_ZP250GM30001_1234_5678_9ABC_0002._1",
+                name="nvme1n1",
+                model="Seagate FireCuda 510 SSD ZP250GM30001",
+            ),
+            "1234_5678_9ABC_0002.",
+        )
+        self.assertEqual(
+            preflight._serial_from_disk_id(
+                "ata-Samsung_SSD_870_EVO_500GB_S621NX0R999",
+                name="sda",
+                model="Samsung SSD 870 EVO 500GB",
+            ),
+            "S621NX0R999",
+        )
+        # 16-char SCSI INQUIRY truncation must not leak tail of model into serial
+        self.assertEqual(
+            preflight._serial_from_disk_id(
+                "ata-Samsung_SSD_870_EVO_500GB_S621NX0R999",
+                name="sda",
+                model="Samsung SSD 870",
+            ),
+            "S621NX0R999",
+        )
+        self.assertEqual(
+            preflight._serial_from_disk_id(
+                "scsi-0QEMU_QEMU_HARDDISK_drive-scsi0",
+                name="sda",
+                model="QEMU HARDDISK",
+            ),
+            "drive-scsi0",
+        )
+        self.assertEqual(
+            preflight._serial_from_disk_id("virtio-TESTMBR01", name="vda", model="Storage device"),
+            "TESTMBR01",
+        )
+        self.assertIsNone(
+            preflight._serial_from_disk_id("wwn-0x5000c50000000001", name="sda", model="Storage device")
+        )
+        self.assertIsNone(
+            preflight._serial_from_disk_id("nvme-eui.123456789abc0001", name="nvme0n1", model="Storage device")
+        )
+
+        # PCI endpoint (last BDF) extraction & validation
+        self.assertEqual(
+            preflight._extract_pci_address(
+                "/sys/devices/pci0000:00/0000:00:01.2/0000:02:00.0/0000:03:01.0/0000:0C:00.0/nvme/nvme0"
+            ),
+            "0000:0c:00.0",
+        )
+        self.assertIsNone(preflight._extract_pci_address("0000:0c:00.8"))
+        self.assertIsNone(preflight._extract_pci_address("10000:0c:00.0"))
+
+        # VirtIO direct serial, SCSI VPD page 0x80, NVMe multipath controller address, unsafe serial rejection
+        with tempfile.TemporaryDirectory() as td:
+            sb = Path(td) / "sys_block"
+
+            vda = sb / "vda"
+            (vda / "device").mkdir(parents=True)
+            (vda / "size").write_text("104857600\n", encoding="utf-8")
+            (vda / "removable").write_text("0\n", encoding="utf-8")
+            (vda / "serial").write_text("VIRTIO_TEST_01\n", encoding="utf-8")
+
+            sda = sb / "sda"
+            (sda / "device").mkdir(parents=True)
+            (sda / "size").write_text("209715200\n", encoding="utf-8")
+            (sda / "removable").write_text("0\n", encoding="utf-8")
+            (sda / "device" / "model").write_text("Test SATA Drive\n", encoding="utf-8")
+            vpd_payload = b"SATA_VPD_98765  "
+            (sda / "device" / "vpd_pg80").write_bytes(
+                bytes([0x00, 0x80, 0x00, len(vpd_payload)]) + vpd_payload
+            )
+
+            nvme2 = sb / "nvme2n1"
+            (nvme2 / "device" / "nvme2").mkdir(parents=True)
+            (nvme2 / "size").write_text("209715200\n", encoding="utf-8")
+            (nvme2 / "removable").write_text("0\n", encoding="utf-8")
+            (nvme2 / "device" / "serial").write_text("Unsafe\u202eserial\n", encoding="utf-8")
+            (nvme2 / "device" / "nvme2" / "address").write_text("0000:08:00.0\n", encoding="utf-8")
+
+            by_name = {d.name: d for d in preflight.probe_disks(sb)}
+            self.assertEqual(by_name["vda"].serial, "VIRTIO_TEST_01")
+            self.assertEqual(by_name["sda"].serial, "SATA_VPD_98765")
+            self.assertIsNone(by_name["nvme2n1"].serial)
+            self.assertEqual(by_name["nvme2n1"].pci_address, "0000:08:00.0")
+
+    def test_real_symlinks_dual_nvme_and_by_id(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            probe_link = base / "symlink_check"
+            try:
+                os.symlink("target", probe_link)
+            except (OSError, NotImplementedError):
+                self.skipTest("OS symlink creation requires elevated/developer privilege on this host")
+
+            # Build realistic /sys/devices, /sys/block, and /dev/disk/by-id trees
+            sys_root = base / "sys"
+            sb = sys_root / "block"
+            sb.mkdir(parents=True)
+
+            # NVMe 0 behind PCI 0000:0a:00.0 (2 partitions, serial from sysfs)
+            ctrl0 = sys_root / "devices" / "pci0000:00" / "0000:00:01.2" / "0000:0a:00.0" / "nvme" / "nvme0"
+            ns0 = ctrl0 / "nvme0n1"
+            ns0.mkdir(parents=True)
+            (ctrl0 / "model").write_text("Seagate FireCuda 510 SSD ZP250GM30001\n", encoding="utf-8")
+            (ctrl0 / "serial").write_text("FC510TEST0001A\n", encoding="utf-8")
+            (ns0 / "size").write_text("488397168\n", encoding="utf-8")
+            (ns0 / "removable").write_text("0\n", encoding="utf-8")
+            os.symlink(ctrl0, ns0 / "device")
+            (ns0 / "nvme0n1p1").mkdir()
+            (ns0 / "nvme0n1p1" / "partition").write_text("1\n", encoding="utf-8")
+            os.symlink(ns0, sb / "nvme0n1")
+
+            # NVMe 1 behind PCI 0000:04:00.0 (no sysfs serial -> fallback from /dev/disk/by-id)
+            ctrl1 = sys_root / "devices" / "pci0000:00" / "0000:00:01.1" / "0000:04:00.0" / "nvme" / "nvme1"
+            ns1 = ctrl1 / "nvme1n1"
+            ns1.mkdir(parents=True)
+            (ctrl1 / "model").write_text("Seagate FireCuda 510 SSD ZP250GM30001\n", encoding="utf-8")
+            (ns1 / "size").write_text("488397168\n", encoding="utf-8")
+            (ns1 / "removable").write_text("0\n", encoding="utf-8")
+            os.symlink(ctrl1, ns1 / "device")
+            os.symlink(ns1, sb / "nvme1n1")
+
+            # /dev/disk/by-id symlinks (relative ../../<dev>, including partitions & lower-priority WWN/EUI)
+            by_id = base / "dev" / "disk" / "by-id"
+            by_id.mkdir(parents=True)
+            os.symlink("../../nvme0n1", by_id / "wwn-0x5000c50000000001")
+            os.symlink("../../nvme0n1", by_id / "nvme-eui.0000000000000001")
+            os.symlink(
+                "../../nvme0n1",
+                by_id / "nvme-Seagate_FireCuda_510_SSD_ZP250GM30001_FC510TEST0001A",
+            )
+            os.symlink(
+                "../../nvme0n1",
+                by_id / "nvme-Seagate_FireCuda_510_SSD_ZP250GM30001_FC510TEST0001A_1",
+            )
+            os.symlink(
+                "../../nvme0n1p1",
+                by_id / "nvme-Seagate_FireCuda_510_SSD_ZP250GM30001_FC510TEST0001A-part1",
+            )
+
+            os.symlink("../../nvme1n1", by_id / "nvme-eui.0000000000000002")
+            os.symlink(
+                "../../nvme1n1",
+                by_id / "nvme-Seagate_FireCuda_510_SSD_ZP250GM30001_FC510TEST0002B_1",
+            )
+
+            disks = preflight.probe_disks(sb, disk_by_id=by_id)
+            self.assertEqual(len(disks), 2)
+            d0, d1 = disks
+
+            self.assertEqual(d0.name, "nvme0n1")
+            self.assertEqual(d0.serial, "FC510TEST0001A")
+            self.assertEqual(d0.pci_address, "0000:0a:00.0")
+            self.assertEqual(
+                d0.disk_id,
+                "nvme-Seagate_FireCuda_510_SSD_ZP250GM30001_FC510TEST0001A",
+            )
+            self.assertEqual(d0.partition_count, 1)
+
+            self.assertEqual(d1.name, "nvme1n1")
+            self.assertEqual(d1.serial, "FC510TEST0002B")
+            self.assertEqual(d1.pci_address, "0000:04:00.0")
+            self.assertEqual(
+                d1.disk_id,
+                "nvme-Seagate_FireCuda_510_SSD_ZP250GM30001_FC510TEST0002B_1",
+            )
+            self.assertEqual(d1.partition_count, 0)
+
+            # Ensure synthetic sys_block without disk_by_id never reads host /dev/disk/by-id
+            disks_no_by_id = preflight.probe_disks(sb)
+            self.assertIsNone(disks_no_by_id[0].disk_id)
+            self.assertIsNone(disks_no_by_id[1].disk_id)
+
 
 class LauncherAndSafeguardTests(unittest.TestCase):
     def test_installer_exit_formatting(self) -> None:
@@ -298,10 +608,10 @@ class LauncherAndSafeguardTests(unittest.TestCase):
         err = launcher.format_installer_exit(
             1,
             "",
-            "Could not launch Nautical: No suitable empty disk was found.\n\nPrivate details.",
+            "Could not launch Nautical: No eligible internal disk was found.\n\nPrivate details.",
         )
         self.assertFalse(err.ok)
-        self.assertIn("No suitable empty disk", err.message)
+        self.assertIn("No eligible internal disk", err.message)
         self.assertNotIn("Private details", err.message)
 
         sudo_err = launcher.format_installer_exit(1, "", "sudo: a password is required")
@@ -420,8 +730,12 @@ class CopyStyleAndAssetConstraintTests(unittest.TestCase):
         self.assertIn("partially written", combined)
         self.assertIn("Disconnect", combined)
         self.assertIn("lower Change…", combined)
+        self.assertIn("/dev/disk/by-id", combined)
+        self.assertIn("serial", combined.lower())
+        self.assertIn("pci", combined.lower())
         for claim in ("no disks are changed", "preserved and unmodified", "always supported",
-                      "boot order is left untouched", "external backups read-only"):
+                      "boot order is left untouched", "external backups read-only",
+                      "dedicated empty", "data at either end", "detected signatures"):
             self.assertNotIn(claim, combined.lower())
 
     def test_gtk4_css_constraints(self) -> None:
@@ -453,6 +767,9 @@ class CopyStyleAndAssetConstraintTests(unittest.TestCase):
         for svg in (LIVE_ROOT / "overlay").rglob("*.svg"):
             ET.parse(svg)
             self.assertNotIn(b"\r\n", svg.read_bytes(), f"CRLF line ending found in {svg}")
+
+        for extra in (SHARE_NAUTICAL / "live" / "style.css", LIVE_ROOT / "README.md"):
+            self.assertNotIn(b"\r\n", extra.read_bytes(), f"CRLF line ending found in {extra}")
 
 
 if __name__ == "__main__":

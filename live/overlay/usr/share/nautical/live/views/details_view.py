@@ -173,7 +173,100 @@ class DetailsView(Gtk.ScrolledWindow):
         )
         self._cards_box.append(top_grid)
 
-        # Row 2: Strict Installation Media & Bundled Model Profiles
+        # Row 2: Detected Storage & Disk IDs (read-only, full-width for clear disambiguation)
+        storage_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        storage_card.add_css_class("info-card")
+        storage_card.set_hexpand(True)
+
+        s_head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        s_title = Gtk.Label(label="DETECTED STORAGE & DISK IDS (READ-ONLY)")
+        s_title.add_css_class("info-card-title")
+        s_title.set_xalign(0.0)
+        s_title.set_hexpand(True)
+        s_head.append(s_title)
+        s_head.append(self._make_pill("info", "Read-Only"))
+        storage_card.append(s_head)
+
+        if report.disks:
+            s_count = Gtk.Label(
+                label=f"{len(report.disks)} block device{'s' if len(report.disks) != 1 else ''} visible"
+            )
+            s_count.add_css_class("info-card-value")
+            s_count.set_xalign(0.0)
+            storage_card.append(s_count)
+
+            for disk in report.disks[:8]:
+                d_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+                d_row.add_css_class("disk-row")
+                d_row.set_hexpand(True)
+
+                d_left = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+                d_left.set_hexpand(True)
+
+                d_headline = Gtk.Label(
+                    label=f"{disk.device_path}  ·  {disk.size_human}  ·  {disk.model}"
+                )
+                d_headline.add_css_class("fact-title")
+                d_headline.set_xalign(0.0)
+                d_headline.set_wrap(True)
+                d_headline.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
+                d_headline.set_selectable(True)
+                d_left.append(d_headline)
+
+                serial_str = disk.serial or "Unavailable"
+                pci_str = disk.pci_address or "Unavailable"
+                by_id_str = disk.disk_by_id_path or "Unavailable"
+                d_meta = Gtk.Label(
+                    label=(
+                        f"Serial: {serial_str}  ·  PCI: {pci_str}\n"
+                        f"Disk ID: {by_id_str}"
+                    )
+                )
+                d_meta.add_css_class("mono-text")
+                d_meta.set_xalign(0.0)
+                d_meta.set_wrap(True)
+                d_meta.set_wrap_mode(Pango.WrapMode.CHAR)
+                d_meta.set_selectable(True)
+                d_left.append(d_meta)
+
+                d_row.append(d_left)
+
+                pill_status: StatusLevel = "warn" if disk.removable else "info"
+                d_row.append(self._make_pill(pill_status, disk.partition_status()))
+                storage_card.append(d_row)
+
+            if len(report.disks) > 8:
+                more_label = Gtk.Label(
+                    label=f"+ {len(report.disks) - 8} additional device(s)"
+                )
+                more_label.add_css_class("info-card-detail")
+                more_label.set_xalign(0.0)
+                storage_card.append(more_label)
+
+            storage_note_text = (
+                "Double-check the serial number, PCI address, and /dev/disk/by-id path before erasing any drive. "
+                "Identical disk models can share the same capacity and name. A disk can contain data even when no partitions appear."
+            )
+        else:
+            s_empty = Gtk.Label(label="No block devices enumerated")
+            s_empty.add_css_class("info-card-value")
+            s_empty.set_xalign(0.0)
+            storage_card.append(s_empty)
+            storage_note_text = (
+                "No drive information was available. "
+                "The installer selects from eligible internal disks (35 GiB+ or 80 GiB+ with AI). "
+                "Verify the disk ID and serial number in the installer before erasing."
+            )
+
+        storage_note = Gtk.Label(label=storage_note_text)
+        storage_note.add_css_class("info-card-detail")
+        storage_note.set_xalign(0.0)
+        storage_note.set_wrap(True)
+        storage_note.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
+        storage_card.append(storage_note)
+        self._cards_box.append(storage_card)
+
+        # Row 3: Strict Installation Media & Bundled Model Profiles
         models_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         models_card.add_css_class("info-card")
         models_card.set_hexpand(True)
@@ -253,44 +346,14 @@ class DetailsView(Gtk.ScrolledWindow):
         models_card.append(payload_note)
         self._cards_box.append(models_card)
 
-        # Row 3: Detected Storage (read-only) + Environment
-        bottom_grid = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        bottom_grid.set_hexpand(True)
-        bottom_grid.set_homogeneous(True)
-
-        if report.disks:
-            disk_lines = [disk.summary() for disk in report.disks[:6]]
-            if len(report.disks) > 6:
-                disk_lines.append(f"+ {len(report.disks) - 6} additional device(s)")
-            disk_value = f"{len(report.disks)} block device{'s' if len(report.disks) != 1 else ''} visible"
-            disk_lines.append("A disk can contain data even when no partitions appear.")
-            disk_detail = "\n".join(disk_lines)
-            disk_status: StatusLevel = "info"
-        else:
-            disk_value = "No block devices enumerated"
-            disk_detail = (
-                "No drive information was available. "
-                "The installer requires a whole, dedicated empty internal disk (35 GiB+ or 80 GiB+ with AI)."
-            )
-            disk_status = "info"
-
-        bottom_grid.append(
-            self._make_card(
-                kicker="STORAGE OVERVIEW (READ-ONLY)",
-                value=disk_value,
-                detail=disk_detail,
-                status=disk_status,
-                pill_text="Read-Only",
-            )
-        )
-
+        # Row 4: Live Environment
         cores = f"{report.system.cpu_cores} threads" if report.system.cpu_cores else "unknown cores"
         env_detail = (
             f"CPU: {report.system.cpu_model} ({cores})\n"
             f"Kernel: {report.system.kernel} ({report.system.arch}) · Session: {report.system.session_type}\n"
             f"Installer: {report.system.installer_path}"
         )
-        bottom_grid.append(
+        self._cards_box.append(
             self._make_card(
                 kicker="LIVE ENVIRONMENT",
                 value="Launcher found" if report.system.installer_ready else "Launcher unavailable",
@@ -299,5 +362,3 @@ class DetailsView(Gtk.ScrolledWindow):
                 pill_text="Executable" if report.system.installer_ready else "Missing",
             )
         )
-
-        self._cards_box.append(bottom_grid)

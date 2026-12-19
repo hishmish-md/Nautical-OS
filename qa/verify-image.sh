@@ -50,7 +50,7 @@ for archive in nautical.{db,files}.tar.gz; do
     gpgv --keyring "$key" "$subset.sig" "$subset"
     unsquashfs -cat "$root" "usr/share/nautical/repo/$archive" | cmp - "$subset"
 done
-unsquashfs -cat "$live" usr/lib/calamares/nautical-disk-guard | grep -Fx 'dedicated-disk-v2'
+unsquashfs -cat "$live" usr/lib/calamares/nautical-disk-guard | grep -Fx 'dedicated-disk-v3'
 unsquashfs -cat "$live" usr/share/pacman/keyrings/nautical.gpg | cmp - "$key"
 unsquashfs -cat "$live" usr/share/nautical/release.json | cmp - "$media/release.json"
 unsquashfs -cat "$live" usr/bin/nautical-hardware-check | python -IB -c \

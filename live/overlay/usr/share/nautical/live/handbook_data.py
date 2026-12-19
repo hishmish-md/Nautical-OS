@@ -24,17 +24,18 @@ HANDBOOK_TOPICS: tuple[HandbookTopic, ...] = (
     HandbookTopic(
         slug="before-install",
         title="Before You Install",
-        subtitle="Use an empty virtual disk first. Disconnect other drives for hardware trials.",
+        subtitle="Test in a VM first. Double-check disk IDs, serials, and PCI paths before hardware trials.",
         sections=(
             HandbookSection(
-                heading="Dedicated Empty Internal Disk Only",
+                heading="Internal Target Disk Selection",
                 paragraphs=(
-                    "Setup erases the entire selected disk. Back up important files first. For a physical trial, power off and disconnect your Windows, Arch and backup drives before booting this image.",
+                    "Setup erases the entire selected disk. Back up important files first. For a physical trial, verify the target disk's serial number, PCI address, and /dev/disk/by-id path, and disconnect your Windows, Arch and backup drives when unsure.",
                 ),
                 bullets=(
-                    "Minimum dedicated disk size: 35 GiB for No model, or 80 GiB with Light or Full local AI.",
-                    "The installer excludes removable drives, partitions, detected signatures and disks with data at either end. A disk can still have data in the middle.",
-                    "Check the model and capacity before choosing Erase disk. Cancel if you cannot identify the drive.",
+                    "Minimum target disk size: 35 GiB for No model, or 80 GiB with Light or Full local AI.",
+                    "Any eligible unmounted internal disk (empty, RAW, MBR, GPT, or previously formatted) can be selected directly in the installer—manual pre-clearing is not required.",
+                    "The installer protects the live boot media, mounted live filesystems, removable and USB drives, read-only devices, and disks with mounted partitions or active LVM/RAID/device-mapper holders.",
+                    "Double-check the device node, model, serial number, PCI address, and /dev/disk/by-id path in System Check and in the installer before choosing Erase disk. Cancel if you cannot identify the drive, especially when identical disk models are installed.",
                 ),
             ),
             HandbookSection(
@@ -94,8 +95,8 @@ HANDBOOK_TOPICS: tuple[HandbookTopic, ...] = (
                     "System Check looks for the files on the ISO. Before writing to the disk, the installer verifies the signatures and SHA-256 checksums for your selection.",
                 ),
                 bullets=(
-                    "No model is the default and the only choice on the Desktop ISO. A dedicated empty disk of at least 35 GiB gives you the desktop, development tools and assistant.",
-                    "The Complete ISO also offers Light and Full on a dedicated empty disk of at least 80 GiB. Only the selected model is installed. Start it from Models after login.",
+                    "No model is the default and the only choice on the Desktop ISO. An eligible internal disk of at least 35 GiB gives you the desktop, development tools and assistant.",
+                    "The Complete ISO also offers Light and Full on an eligible internal disk of at least 80 GiB. Only the selected model is installed. Start it from Models after login.",
                     "To add a model later, import your own in Models or use nautical-media with a read-only Complete ISO. Add the GPU runtime separately if needed. Check free space first.",
                 ),
             ),
@@ -151,8 +152,8 @@ HANDBOOK_TOPICS: tuple[HandbookTopic, ...] = (
                     "System Check is read-only. Install Nautical opens an installer with administrator privileges. If it stops after confirmation, the selected disk may be partially written. Stop and check its state before retrying.",
                 ),
                 bullets=(
-                    "If a drive is missing, check its capacity and identity. Never erase an unfamiliar drive to make it appear.",
-                    "If setup fails after writing to a test VM disk, keep it for inspection and start a fresh trial with a new blank disk.",
+                    "If a drive is missing, check its capacity, removable status, and disk ID in System Check. Never erase an unfamiliar drive to make it appear.",
+                    "If setup fails after writing to a test VM disk, keep it for inspection and start a fresh trial with a separate virtual disk.",
                     "The live launcher needs no password. If permission fails or the system image is unavailable, boot a verified Desktop or Complete ISO again.",
                     "Right-click the desktop for the menu. Super+Space reopens Welcome. Super+Enter opens a terminal.",
                 ),

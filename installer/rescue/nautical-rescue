@@ -118,7 +118,8 @@ def live(rows):
     require(sys.platform == "linux" and os.uname().machine == "x86_64" and os.geteuid() == 0,
             "Boot the Nautical offline rescue entry on x86-64 and use its local root console.")
     require("nautical.rescue=1" in Path("/proc/cmdline").read_text().split()
-            and Path("/usr/lib/calamares/nautical-disk-guard").read_text().strip() == "dedicated-disk-v2",
+            and Path("/usr/lib/calamares/nautical-disk-guard").read_text().strip()
+            in ("dedicated-disk-v2", "dedicated-disk-v3"),
             "Use Nautical offline rescue (local root console) from trusted installation media.")
     discs = [r for r in rows if r.location == "/run/archiso/bootmnt"]
     require(len(discs) == 1 and discs[0].filesystem == "iso9660" and "ro" in discs[0].options,

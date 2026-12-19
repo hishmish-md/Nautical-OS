@@ -1,3 +1,146 @@
+--- a/src/libcalamaresui/ViewManager.cpp
++++ b/src/libcalamaresui/ViewManager.cpp
+@@ -14,6 +14,7 @@
+ #include "ViewManager.h"
+ 
+ #include "Branding.h"
++#include "GlobalStorage.h"
+ #include "JobQueue.h"
+ #include "Settings.h"
+ 
+@@ -353,9 +354,20 @@
+                 = settings->isSetupMode() ? tr( "&Set Up Now", "@button" ) : tr( "&Install Now", "@button" );
+ 
+             const auto* branding = Calamares::Branding::instance();
++            QString formattedQuestion = question.arg( branding->shortProductName(), branding->shortVersionedName() );
++            if ( auto* jq = Calamares::JobQueue::instance(); jq && jq->globalStorage() )
++            {
++                const QString diskHtml
++                    = jq->globalStorage()->value( QStringLiteral( "nauticalTargetDiskHtml" ) ).toString();
++                if ( !diskHtml.isEmpty() )
++                {
++                    formattedQuestion.append( QStringLiteral( "<br/><br/>" ) );
++                    formattedQuestion.append( diskHtml );
++                }
++            }
+             int reply = questionBox( m_widget,
+                                      title,
+-                                     question.arg( branding->shortProductName(), branding->shortVersionedName() ),
++                                     formattedQuestion,
+                                      confirm,
+                                      tr( "Go &Back", "@button" ) );
+             if ( reply == 1 )
+--- a/src/modules/partition/PartitionViewStep.cpp
++++ b/src/modules/partition/PartitionViewStep.cpp
+@@ -38,7 +38,10 @@
+ #include <kpmcore/core/partition.h>
+ 
+ #include <QFormLayout>
++#include <QJsonDocument>
++#include <QJsonObject>
+ #include <QMessageBox>
++#include <QProcess>
+ #include <QStackedWidget>
+ #include <QtConcurrent/QtConcurrent>
+ 
+@@ -180,10 +183,31 @@
+  * is used to provide context; when more than one disk is in use, the description
+  * works differently.
+  */
++static QJsonObject
++nauticalSummaryDiskInfo( const QString& deviceNode )
++{
++    if ( deviceNode.isEmpty() )
++    {
++        return {};
++    }
++    QProcess proc;
++    proc.start( QStringLiteral( "/usr/lib/nautical-installer/eligible" ),
++                { QStringLiteral( "describe" ), deviceNode } );
++    if ( !proc.waitForFinished( 15000 ) || proc.exitStatus() != QProcess::NormalExit || proc.exitCode() != 0 )
++    {
++        return {};
++    }
++    const QJsonDocument doc = QJsonDocument::fromJson( proc.readAllStandardOutput() );
++    return doc.isObject() ? doc.object() : QJsonObject {};
++}
++
+ static QString
+ diskDescription( int listLength, const PartitionCoreModule::SummaryInfo& info, Config::InstallChoice choice )
+ {
+     const auto* branding = Calamares::Branding::instance();
++    const QJsonObject diskInfo = nauticalSummaryDiskInfo( info.deviceNode );
++    const QString customName = diskInfo.value( QStringLiteral( "inline_id_html" ) ).toString();
++    const QString displayName = customName.isEmpty() ? info.deviceName.toHtmlEscaped() : customName;
+ 
+     if ( listLength == 1 )  // this is the only disk preview
+     {
+@@ -197,14 +221,14 @@
+                        "@info" )
+                 .arg( branding->shortVersionedName() )
+                 .arg( info.deviceNode )
+-                .arg( info.deviceName );
++                .arg( displayName );
+         case Config::Erase:
+             return QCoreApplication::translate( "PartitionViewStep",
+                                                 "<strong>Erase</strong> disk <strong>%2</strong> (%3) and install %1",
+                                                 "@info" )
+                 .arg( branding->shortVersionedName() )
+                 .arg( info.deviceNode )
+-                .arg( info.deviceName );
++                .arg( displayName );
+         case Config::Replace:
+             return QCoreApplication::translate(
+                        "PartitionViewStep",
+@@ -212,14 +236,14 @@
+                        "@info" )
+                 .arg( branding->shortVersionedName() )
+                 .arg( info.deviceNode )
+-                .arg( info.deviceName );
++                .arg( displayName );
+         case Config::NoChoice:
+         case Config::Manual:
+             return QCoreApplication::translate( "PartitionViewStep",
+                                                 "<strong>Manual</strong> partitioning on disk <strong>%1</strong> (%2)",
+                                                 "@info" )
+                 .arg( info.deviceNode )
+-                .arg( info.deviceName );
++                .arg( displayName );
+         }
+         return QString();
+     }
+@@ -227,7 +251,7 @@
+     {
+         return QCoreApplication::translate( "PartitionViewStep", "Disk <strong>%1</strong> (%2)", "@info" )
+             .arg( info.deviceNode )
+-            .arg( info.deviceName );
++            .arg( displayName );
+     }
+ }
+ 
+@@ -300,8 +324,22 @@
+     for ( const auto& info : list )
+     {
+         QLabel* diskInfoLabel = new QLabel;
++        diskInfoLabel->setWordWrap( true );
+         diskInfoLabel->setText( diskDescription( list.length(), info, choice ) );
+         formLayout->addRow( diskInfoLabel );
++
++        const QString summaryHtml
++            = nauticalSummaryDiskInfo( info.deviceNode ).value( QStringLiteral( "summary_html" ) ).toString();
++        if ( !summaryHtml.isEmpty() )
++        {
++            QLabel* diskIdBanner = new QLabel;
++            diskIdBanner->setObjectName( QStringLiteral( "nauticalDiskIdBanner" ) );
++            diskIdBanner->setWordWrap( true );
++            diskIdBanner->setTextFormat( Qt::RichText );
++            diskIdBanner->setTextInteractionFlags( Qt::TextSelectableByMouse );
++            diskIdBanner->setText( summaryHtml );
++            formLayout->addRow( diskIdBanner );
++        }
+ 
+         PartitionBarsView* preview;
+         PartitionLabelsView* previewLabels;
 --- a/src/modules/partition/core/DeviceList.cpp
 +++ b/src/modules/partition/core/DeviceList.cpp
 @@ -129,7 +129,24 @@
@@ -5,8 +148,8 @@
          return {};
      }
 -    DeviceList devices = backend->scanDevices( /* not includeReadOnly, not includeLoopback */ ScanFlag( 0 ) );
-+    // Only hand verified empty disks to KPMcore. It must never enumerate
-+    // other disks, their filesystems or the host's volume groups.
++    // Only hand eligible internal, non-live disks to KPMcore. Never expose
++    // live boot media, removable drives, mounted disks, or active volume groups.
 +    QProcess guard;
 +    guard.start( QStringLiteral( "/usr/lib/nautical-installer/eligible" ), { QStringLiteral( "list" ) } );
 +    if ( !guard.waitForFinished( 120000 ) || guard.exitStatus() != QProcess::NormalExit || guard.exitCode() != 0 )
@@ -40,6 +183,126 @@
          else if ( writableOnly && hasRootPartition( *it ) )
          {
              cDebug() << Logger::SubEntry << "Removing device with root filesystem (/) on it" << it;
+--- a/src/modules/partition/core/DeviceModel.h
++++ b/src/modules/partition/core/DeviceModel.h
+@@ -11,6 +11,8 @@
+ #define DEVICEMODEL_H
+ 
+ #include <QAbstractListModel>
++#include <QHash>
++#include <QJsonObject>
+ #include <QList>
+ #include <QScopedPointer>
+ 
+@@ -47,7 +49,10 @@
+     void removeDevice( Device* device );
+ 
+ private:
++    void refreshDiskMetadata();
++
+     DeviceList m_devices;
++    QHash< QString, QJsonObject > m_diskMetadata;
+ };
+ 
+ #endif /* DEVICEMODEL_H */
+--- a/src/modules/partition/core/DeviceModel.cpp
++++ b/src/modules/partition/core/DeviceModel.cpp
+@@ -20,6 +20,9 @@
+ #include <kpmcore/core/device.h>
+ 
+ #include <QIcon>
++#include <QJsonArray>
++#include <QJsonDocument>
++#include <QProcess>
+ #include <QStandardItemModel>
+ 
+ // STL
+@@ -41,11 +44,39 @@
+ DeviceModel::~DeviceModel() {}
+ 
+ void
++DeviceModel::refreshDiskMetadata()
++{
++    m_diskMetadata.clear();
++    QProcess proc;
++    proc.start( QStringLiteral( "/usr/lib/nautical-installer/eligible" ), { QStringLiteral( "describe-all" ) } );
++    if ( !proc.waitForFinished( 15000 ) || proc.exitStatus() != QProcess::NormalExit || proc.exitCode() != 0 )
++    {
++        return;
++    }
++    const QJsonDocument doc = QJsonDocument::fromJson( proc.readAllStandardOutput() );
++    if ( !doc.isArray() )
++    {
++        return;
++    }
++    const QJsonArray array = doc.array();
++    for ( const QJsonValue& item : array )
++    {
++        const QJsonObject obj = item.toObject();
++        const QString node = obj.value( QStringLiteral( "node" ) ).toString();
++        if ( !node.isEmpty() )
++        {
++            m_diskMetadata.insert( node, obj );
++        }
++    }
++}
++
++void
+ DeviceModel::init( const DeviceList& devices )
+ {
+     beginResetModel();
+     m_devices = devices;
+     sortDevices( m_devices );
++    refreshDiskMetadata();
+     endResetModel();
+ }
+ 
+@@ -66,10 +97,29 @@
+ 
+     Device* device = m_devices.at( row );
+ 
++    const auto metaIt = m_diskMetadata.constFind( device->deviceNode() );
++
+     switch ( role )
+     {
+     case Qt::DisplayRole:
++        if ( metaIt != m_diskMetadata.constEnd() )
++        {
++            const QString label = metaIt.value().value( QStringLiteral( "dropdown_label" ) ).toString();
++            if ( !label.isEmpty() )
++            {
++                return label;
++            }
++        }
++        [[fallthrough]];
+     case Qt::ToolTipRole:
++        if ( role == Qt::ToolTipRole && metaIt != m_diskMetadata.constEnd() )
++        {
++            const QString tip = metaIt.value().value( QStringLiteral( "tooltip" ) ).toString();
++            if ( !tip.isEmpty() )
++            {
++                return tip;
++            }
++        }
+         if ( device->name().isEmpty() )
+         {
+             return device->deviceNode();
+@@ -127,6 +177,7 @@
+     }
+ 
+     m_devices[ indexOfOldDevice ] = newDevice;
++    refreshDiskMetadata();
+ 
+     Q_EMIT dataChanged( index( indexOfOldDevice ), index( indexOfOldDevice ) );
+ }
+@@ -137,6 +188,7 @@
+     beginResetModel();
+     m_devices << device;
+     sortDevices( m_devices );
++    refreshDiskMetadata();
+     endResetModel();
+ }
+ 
 --- a/src/modules/partition/core/PartitionCoreModule.cpp
 +++ b/src/modules/partition/core/PartitionCoreModule.cpp
 @@ -291,9 +291,8 @@
@@ -49,7 +312,7 @@
 -    // The following PartUtils::runOsprober call in turn calls PartUtils::canBeResized,
 -    // which relies on a working DeviceModel.
 -    m_osproberLines = PartUtils::runOsprober( this->deviceModel() );
-+    // The other disks may contain Windows or another OS. Never probe them.
++    // Other disks may contain Windows or another OS. Never probe or mount them.
 +    m_osproberLines.clear();
  
      // We perform a best effort of filling out filesystem UUIDs in m_osproberLines
@@ -72,7 +335,19 @@
  
  #ifdef DEBUG_PARTITION_SKIP
      cWarning() << "Partitioning actions are skipped.";
-@@ -776,7 +775,7 @@
+@@ -690,7 +689,10 @@
+ #else
+         lst << info->jobs();
+ #endif
+-        devices << info->device.data();
++        if ( info->isDirty() )
++        {
++            devices << info->device.data();
++        }
+     }
+     lst << Calamares::job_ptr( new FillGlobalStorageJob( config, devices, m_bootLoaderInstallPath ) );
+     lst << automountControl;
+@@ -776,7 +778,7 @@
      updateIsDirty();
      m_bootLoaderModel->update();
  
@@ -81,21 +356,230 @@
  
      //FIXME: this should be removed in favor of
      //       proper KPM support for EFI
+--- a/src/modules/partition/gui/ChoicePage.h
++++ b/src/modules/partition/gui/ChoicePage.h
+@@ -125,6 +125,7 @@
+     void applyDeviceChoice();  // Start scanning new device
+     void continueApplyDeviceChoice();  // .. called after scan
+ 
++    void updateDiskIdentityBanner();
+     void updateDeviceStatePreview();
+     void updateActionChoicePreview( Config::InstallChoice choice );
+     bool shouldShowEncryptWidget( Config::InstallChoice choice ) const;
+@@ -158,6 +159,7 @@
+ 
+ 
+     DeviceInfoWidget* m_deviceInfoWidget;
++    QLabel* m_diskIdBanner = nullptr;
+ 
+     QPointer< PartitionBarsView > m_beforePartitionBarsView;
+     QPointer< PartitionLabelsView > m_beforePartitionLabelsView;
+--- a/src/modules/partition/gui/ChoicePage.cpp
++++ b/src/modules/partition/gui/ChoicePage.cpp
+@@ -47,13 +47,17 @@
+ #include <kpmcore/core/device.h>
+ #include <kpmcore/core/softwareraid.h>
+ 
++#include <QAbstractItemView>
+ #include <QBoxLayout>
+ #include <QButtonGroup>
+ #include <QComboBox>
+ #include <QDir>
+ #include <QFutureWatcher>
++#include <QJsonDocument>
++#include <QJsonObject>
+ #include <QLabel>
+ #include <QListView>
++#include <QProcess>
+ #include <QtConcurrent/QtConcurrent>
+ 
+ using Calamares::Partition::findPartitionByPath;
+@@ -62,6 +66,24 @@
+ using Calamares::Widgets::PrettyRadioButton;
+ using InstallChoice = Config::InstallChoice;
+ using SwapChoice = Config::SwapChoice;
++
++static QJsonObject
++nauticalDiskInfo( const QString& deviceNode )
++{
++    if ( deviceNode.isEmpty() )
++    {
++        return {};
++    }
++    QProcess proc;
++    proc.start( QStringLiteral( "/usr/lib/nautical-installer/eligible" ),
++                { QStringLiteral( "describe" ), deviceNode } );
++    if ( !proc.waitForFinished( 15000 ) || proc.exitStatus() != QProcess::NormalExit || proc.exitCode() != 0 )
++    {
++        return {};
++    }
++    const QJsonDocument doc = QJsonDocument::fromJson( proc.readAllStandardOutput() );
++    return doc.isObject() ? doc.object() : QJsonObject {};
++}
+ 
+ /**
+  * @brief ChoicePage::ChoicePage is the default constructor. Called on startup as part of
+@@ -101,15 +123,25 @@
+     m_drivesLayout->insertSpacing( 1, Calamares::defaultFontHeight() / 2 );
+ 
+     m_drivesCombo = new QComboBox( this );
++    m_drivesCombo->setSizePolicy( QSizePolicy::Expanding, QSizePolicy::Fixed );
++    m_drivesCombo->setSizeAdjustPolicy( QComboBox::AdjustToMinimumContentsLengthWithIcon );
++    m_drivesCombo->setMinimumContentsLength( 24 );
+     m_mainLayout->setStretchFactor( m_drivesLayout, 0 );
+     m_mainLayout->setStretchFactor( m_rightLayout, 1 );
+     m_drivesLabel->setBuddy( m_drivesCombo );
+ 
+-    m_drivesLayout->addWidget( m_drivesCombo );
++    m_drivesLayout->addWidget( m_drivesCombo, 1 );
+ 
+     m_deviceInfoWidget = new DeviceInfoWidget;
+     m_drivesLayout->addWidget( m_deviceInfoWidget );
+-    m_drivesLayout->addStretch();
++
++    m_diskIdBanner = new QLabel( this );
++    m_diskIdBanner->setObjectName( QStringLiteral( "nauticalDiskIdBanner" ) );
++    m_diskIdBanner->setWordWrap( true );
++    m_diskIdBanner->setTextFormat( Qt::RichText );
++    m_diskIdBanner->setTextInteractionFlags( Qt::TextSelectableByMouse );
++    m_diskIdBanner->hide();
++    m_rightLayout->insertWidget( 0, m_diskIdBanner );
+ 
+     m_messageLabel->setWordWrap( true );
+     m_messageLabel->hide();
+@@ -163,8 +195,17 @@
+     {
+         QStyleOptionViewItem options;
+         options.initFrom( box );
+-        auto delegateSize = box->itemDelegate()->sizeHint( options, model->index( 0, 0 ) );
+-        box->setMinimumWidth( delegateSize.width() );
++        int maxWidth = 0;
++        for ( int row = 0; row < model->rowCount(); ++row )
++        {
++            const auto delegateSize = box->itemDelegate()->sizeHint( options, model->index( row, 0 ) );
++            maxWidth = qMax( maxWidth, delegateSize.width() );
++        }
++        box->setMinimumWidth( qMin( maxWidth, 420 ) );
++        if ( box->view() )
++        {
++            box->view()->setMinimumWidth( qMin( maxWidth + 28, 760 ) );
++        }
+     }
+ }
+ 
+@@ -439,6 +480,7 @@
+         return;
+     }
+ 
++    updateDiskIdentityBanner();
+     updateDeviceStatePreview();
+ 
+     // Preview setup done. Now we show/hide choices as needed.
+@@ -692,6 +734,15 @@
+ ChoicePage::onLeave()
+ {
+     Calamares::GlobalStorage* gs = Calamares::JobQueue::instance()->globalStorage();
++    QString targetDiskHtml;
++    if ( m_core && m_core->deviceModel() && m_drivesCombo && m_drivesCombo->currentIndex() >= 0 )
++    {
++        if ( Device* currd = selectedDevice() )
++        {
++            targetDiskHtml = nauticalDiskInfo( currd->deviceNode() ).value( QStringLiteral( "confirm_html" ) ).toString();
++        }
++    }
++    gs->insert( QStringLiteral( "nauticalTargetDiskHtml" ), targetDiskHtml );
+     const bool useLuksPassphrase = ( m_encryptWidget->state() == EncryptWidget::Encryption::Confirmed );
+     const QString storedLuksPassphrase
+         = useLuksPassphrase ? Calamares::String::obscure( m_encryptWidget->passphrase() ) : QString();
+@@ -945,6 +996,36 @@
+  * PCM to get a Device* copy that's unaffected by subsequent PCM changes.
+  */
+ void
++ChoicePage::updateDiskIdentityBanner()
++{
++    if ( !m_diskIdBanner )
++    {
++        return;
++    }
++    Device* currd = ( m_core && m_core->deviceModel() && m_drivesCombo && m_drivesCombo->currentIndex() >= 0 )
++        ? selectedDevice()
++        : nullptr;
++    if ( !currd )
++    {
++        m_diskIdBanner->hide();
++        return;
++    }
++    const QJsonObject info = nauticalDiskInfo( currd->deviceNode() );
++    const QString bannerHtml = info.value( QStringLiteral( "banner_html" ) ).toString();
++    if ( !bannerHtml.isEmpty() )
++    {
++        m_diskIdBanner->setText( bannerHtml );
++    }
++    else
++    {
++        m_diskIdBanner->setText(
++            tr( "<b>Target disk:</b> %1 · <b>%2</b>" )
++                .arg( currd->name().toHtmlEscaped(), currd->deviceNode().toHtmlEscaped() ) );
++    }
++    m_diskIdBanner->show();
++}
++
++void
+ ChoicePage::updateDeviceStatePreview()
+ {
+     //FIXME: this needs to be made async because the rescan can block the UI thread for
+@@ -1305,6 +1386,7 @@
+ {
+     Logger::Once o;
+ 
++    m_messageLabel->hide();
+     Device* currentDevice = selectedDevice();
+     OsproberEntryList osproberEntriesForCurrentDevice = getOsproberEntriesForDevice( currentDevice );
+ 
+@@ -1366,6 +1448,10 @@
+             atLeastOneIsMounted = true;
+         }
+     }
++
++    // Nautical always installs its dedicated 3-partition GPT layout on the whole chosen disk.
++    atLeastOneCanBeResized = false;
++    atLeastOneCanBeReplaced = false;
+ 
+     m_osproberEntriesCount = osproberEntriesForCurrentDevice.count();
+     if ( m_osproberEntriesCount == 0 )
+@@ -1818,4 +1904,16 @@
+     {
+         cWarning() << "Invalid osprober count, labels and buttons not updated.";
+     }
+-}
++    if ( m_eraseButton && m_core && m_core->deviceModel() && m_drivesCombo && m_drivesCombo->currentIndex() >= 0 )
++    {
++        if ( Device* currd = selectedDevice() )
++        {
++            const QString customErase
++                = nauticalDiskInfo( currd->deviceNode() ).value( QStringLiteral( "erase_label_html" ) ).toString();
++            if ( !customErase.isEmpty() )
++            {
++                m_eraseButton->setText( customErase );
++            }
++        }
++    }
++}
 --- a/src/modules/partition/jobs/ClearMountsJob.cpp
 +++ b/src/modules/partition/jobs/ClearMountsJob.cpp
-@@ -384,34 +384,26 @@
+@@ -384,34 +384,27 @@
  QString
  ClearMountsJob::prettyName() const
  {
 -    return tr( "Clear mounts for partitioning operations on %1", "@title" ).arg( m_deviceNode );
-+    return tr( "Verify the identity and empty state of %1", "@title" ).arg( m_deviceNode );
++    return tr( "Verify the identity and eligibility of %1", "@title" ).arg( m_deviceNode );
  }
  
  QString
  ClearMountsJob::prettyStatusMessage() const
  {
 -    return tr( "Clearing mounts for partitioning operations on %1…", "@status" ).arg( m_deviceNode );
-+    return tr( "Verifying the identity and empty state of %1…", "@status" ).arg( m_deviceNode );
++    return tr( "Verifying the identity and eligibility of %1…", "@status" ).arg( m_deviceNode );
  }
  
  Calamares::JobResult
@@ -120,14 +604,15 @@
 -
 -    return ok;
 -}
-+    // A Nautical target must still be the very same empty disk. Do not
-+    // deactivate unrelated logical volumes, swaps, or encrypted mappings.
++    // Confirm the selected internal target is unchanged, unmounted, and eligible.
++    // Never deactivate unrelated logical volumes, swaps, or encrypted mappings.
 +    if ( QProcess::execute( QStringLiteral( "/usr/lib/nautical-installer/eligible" ),
 +                            { QStringLiteral( "confirm" ), m_deviceNode } ) != 0 )
 +    {
 +        return Calamares::JobResult::error(
 +            tr( "The installation disk is no longer safe to use." ),
-+            tr( "No changes were made to %1. Restart the installer with a dedicated empty drive." ).arg( m_deviceNode ) );
++            tr( "No changes were made to %1. The selected disk changed, is mounted, or no longer meets requirements. Restart the installer." )
++                .arg( m_deviceNode ) );
 +    }
 +    return Calamares::JobResult::ok();
 +}
