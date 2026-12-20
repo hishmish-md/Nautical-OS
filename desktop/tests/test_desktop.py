@@ -277,8 +277,15 @@ class TestNauticalDesktop(unittest.TestCase):
         self.assertFalse((SKEL_CFG / "dunst" / "dunstrc").exists())
 
         lua_text = (SKEL_CFG / "hypr" / "hyprland.lua").read_text(encoding="utf-8")
-        self.assertIn('systemctl --user start swaync.service || swaync', lua_text)
+        self.assertIn("systemctl --user start --no-block swaync.service", lua_text)
+        self.assertNotIn("|| swaync", lua_text)
         self.assertNotIn('hl.exec_cmd("swaync")', lua_text)
+        self.assertLess(
+            lua_text.index("systemctl --user import-environment"),
+            lua_text.index("systemctl --user start --no-block swaync.service"),
+        )
+        self.assertIn('parts[2] == "disable"', lua_text)
+        self.assertIn('key == "transform"', lua_text)
         self.assertIn('LIBVA_DRIVER_NAME', lua_text)
         self.assertIn('NVD_BACKEND', lua_text)
         self.assertIn('MOZ_DISABLE_RDD_SANDBOX', lua_text)

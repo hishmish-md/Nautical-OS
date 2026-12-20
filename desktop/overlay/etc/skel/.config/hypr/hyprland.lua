@@ -123,15 +123,33 @@ if not custom_monitors_loaded then
                 for field in (body .. ","):gmatch("([^,]*),") do
                     table.insert(parts, field:match("^%s*(.-)%s*$"))
                 end
-                if #parts >= 4 and parts[1] ~= "" then
-                    local spec = {
-                        output = parts[1],
-                        mode = parts[2] ~= "" and parts[2] or "preferred",
-                        position = parts[3] ~= "" and parts[3] or "auto",
-                        scale = parts[4] ~= "" and parts[4] or "auto",
-                    }
-                    custom_monitors_loaded = true
-                    orig_hl_monitor(spec)
+                if parts[1] ~= "" then
+                    if #parts >= 2 and (parts[2] == "disable" or parts[2] == "disabled") then
+                        custom_monitors_loaded = true
+                        orig_hl_monitor({
+                            output = parts[1],
+                            disabled = true,
+                        })
+                    elseif #parts >= 4 then
+                        local raw_scale = parts[4] ~= "" and parts[4] or "auto"
+                        local spec = {
+                            output = parts[1],
+                            mode = parts[2] ~= "" and parts[2] or "preferred",
+                            position = parts[3] ~= "" and parts[3] or "auto",
+                            scale = (raw_scale ~= "auto" and tonumber(raw_scale)) or raw_scale,
+                        }
+                        for i = 5, #parts - 1, 2 do
+                            local key = parts[i]
+                            local val = parts[i + 1]
+                            if key == "transform" or key == "vrr" or key == "bitdepth" then
+                                spec[key] = tonumber(val) or val
+                            elseif key == "mirror" or key == "cm" then
+                                spec[key] = val
+                            end
+                        end
+                        custom_monitors_loaded = true
+                        orig_hl_monitor(spec)
+                    end
                 end
             end
         end
@@ -467,25 +485,20 @@ hl.bind("XF86ScreenSaver", hl.dsp.exec_cmd("hyprlock"), { locked = true })
 ---- AUTOSTART --------
 -----------------------
 hl.on("hyprland.start", function()
-    hl.exec_cmd("dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE XDG_SESSION_DESKTOP HYPRLAND_INSTANCE_SIGNATURE QT_QPA_PLATFORM MOZ_ENABLE_WAYLAND LIBVA_DRIVER_NAME NVD_BACKEND MOZ_DISABLE_RDD_SANDBOX")
-    hl.exec_cmd("systemctl --user import-environment WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE XDG_SESSION_DESKTOP HYPRLAND_INSTANCE_SIGNATURE QT_QPA_PLATFORM MOZ_ENABLE_WAYLAND LIBVA_DRIVER_NAME NVD_BACKEND MOZ_DISABLE_RDD_SANDBOX")
-
-    -- Generate/refresh theme files, wallpaper PNG cache, live installer shortcut, and first-login welcome
-    hl.exec_cmd("nautical-session-init")
-
-    -- Polkit agent (systemd user unit with direct binary fallback)
-    hl.exec_cmd("systemctl --user start hyprpolkitagent || /usr/lib/hyprpolkitagent")
-
-    -- Core shell services (swaync is owned exclusively by systemd --user to prevent crash loops)
-    hl.exec_cmd("waybar")
-    hl.exec_cmd("systemctl --user start swaync.service || swaync")
-    hl.exec_cmd("hypridle")
-
-    -- Opt-in clipboard history watcher (disabled by default for privacy)
-    hl.exec_cmd("nautical-clipboard-service sync")
-
-    -- First-login welcome via nautical-ui (silent no-op if nautical-ui is absent)
-    hl.exec_cmd("nautical-launch-ui --welcome-once")
+    -- Publish Wayland/NVIDIA env vars and run first-boot init synchronously before
+    -- launching systemd user services (swaync.service requires ConditionEnvironment=WAYLAND_DISPLAY
+    -- and exclusively owns org.freedesktop.Notifications).
+    hl.exec_cmd(table.concat({
+        "dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE XDG_SESSION_DESKTOP HYPRLAND_INSTANCE_SIGNATURE QT_QPA_PLATFORM MOZ_ENABLE_WAYLAND LIBVA_DRIVER_NAME NVD_BACKEND MOZ_DISABLE_RDD_SANDBOX",
+        "systemctl --user import-environment WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE XDG_SESSION_DESKTOP HYPRLAND_INSTANCE_SIGNATURE QT_QPA_PLATFORM MOZ_ENABLE_WAYLAND LIBVA_DRIVER_NAME NVD_BACKEND MOZ_DISABLE_RDD_SANDBOX",
+        "nautical-session-init",
+        "(if systemctl --user cat hyprpolkitagent.service >/dev/null 2>&1; then systemctl --user start --no-block hyprpolkitagent.service; else /usr/lib/hyprpolkitagent >/dev/null 2>&1 & fi)",
+        "systemctl --user start --no-block swaync.service",
+        "(waybar >/dev/null 2>&1 &)",
+        "(hypridle >/dev/null 2>&1 &)",
+        "(nautical-clipboard-service sync >/dev/null 2>&1 &)",
+        "(nautical-launch-ui --welcome-once >/dev/null 2>&1 &)",
+    }, "; "))
 end)
 
 -- User-writable local overrides (BUG-03)

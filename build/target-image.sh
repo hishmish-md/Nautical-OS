@@ -57,8 +57,11 @@ for service in sddm NetworkManager bluetooth systemd-timesyncd nautical-session-
     systemctl --root "$root" enable "$service.service"
 done
 systemctl --root "$root" enable fstrim.timer
-systemctl --root "$root" --global preset \
-    nautical-model.service nautical-model-idle.timer llama-server.service nautical-diagnostics.timer
+for user_unit in nautical-model.service nautical-model-idle.timer llama-server.service nautical-diagnostics.timer; do
+    if [[ -f "$root/usr/lib/systemd/user/$user_unit" ]]; then
+        systemctl --root "$root" --global preset "$user_unit"
+    fi
+done
 systemctl --root "$root" set-default graphical.target
 # Cache only installed Nautical packages. Re-sign the smaller local database.
 offline="$root/usr/share/nautical/repo"

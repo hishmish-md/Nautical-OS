@@ -176,7 +176,7 @@
   },
 
   "custom/theme": {
-    "exec": "t=$(awk -F'\"' '/^active[[:space:]]*=/{print $2; exit}' \"${XDG_CONFIG_HOME:-$HOME/.config}/nautical/theme.toml\" 2>/dev/null); t=${t:-twilight}; if [ \"$t\" = \"twilight\" ]; then printf '{\"text\":\"󰖔\",\"tooltip\":\"Theme: Nautical Twilight (click for Light · SUPER + T)\",\"class\":\"twilight\"}'; else printf '{\"text\":\"󰖙\",\"tooltip\":\"Theme: Nautical Light (click for Twilight · SUPER + T)\",\"class\":\"light\"}'; fi",
+    "exec": "t=$(tr -d \"\\\"'\" < \"${XDG_CONFIG_HOME:-$HOME/.config}/nautical/theme.toml\" 2>/dev/null | awk -F'[= ]+' '/^active[ =]/{print $2; exit}'); t=${t:-twilight}; if [ \"$t\" = \"twilight\" ]; then printf '{\"text\":\"󰖔\",\"tooltip\":\"Theme: Nautical Twilight (click for Light · SUPER + T)\",\"class\":\"twilight\"}'; else printf '{\"text\":\"󰖙\",\"tooltip\":\"Theme: Nautical Light (click for Twilight · SUPER + T)\",\"class\":\"light\"}'; fi",
     "return-type": "json",
     "signal": 8,
     "on-click": "nautical-theme toggle"

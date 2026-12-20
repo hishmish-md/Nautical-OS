@@ -56,8 +56,24 @@ impl<'a> LocalModel<'a> {
             .build();
         Ok(Self { prefs, agent })
     }
+    fn is_managed_endpoint(&self) -> bool {
+        if env::var_os("NAUTICAL_API_KEY_PATH").is_some() {
+            return true;
+        }
+        let managed_port = env::var("NAUTICAL_PORT")
+            .ok()
+            .and_then(|v| v.parse::<u16>().ok())
+            .filter(|p| *p > 0)
+            .unwrap_or(8787);
+        url::Url::parse(&self.prefs.endpoint)
+            .ok()
+            .and_then(|u| u.port_or_known_default())
+            == Some(managed_port)
+    }
     fn auth(&self, req: ureq::Request) -> ureq::Request {
-        if let Some(key) = local_api_key() {
+        if self.is_managed_endpoint()
+            && let Some(key) = local_api_key()
+        {
             req.set("Authorization", &format!("Bearer {key}"))
         } else {
             req
@@ -123,5 +139,22 @@ impl Model for LocalModel<'_> {
             "Invalid model response size"
         );
         Ok(output.trim().to_owned())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn managed_endpoint_scopes_api_key_to_nautical_port() {
+        let mut prefs = Prefs::default();
+        prefs.endpoint = "http://127.0.0.1:8787/v1".into();
+        let managed = LocalModel::new(&prefs).expect("managed endpoint");
+        assert!(managed.is_managed_endpoint());
+
+        prefs.endpoint = "http://127.0.0.1:11434/v1".into();
+        let byoe = LocalModel::new(&prefs).expect("byoe endpoint");
+        assert!(!byoe.is_managed_endpoint());
     }
 }
