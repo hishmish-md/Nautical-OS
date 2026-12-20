@@ -27,6 +27,7 @@ PACKAGES = (
     "nautical-model", "nautical-assistant", "nautical-ui", "nautical-recovery", "llama-cpp",
 )
 SERVICES = ("pipewire", "pipewire-pulse", "wireplumber", "nautical-model")
+SLEEP_HOOKS = ("suspend", "resume", "hibernate")
 PORTALS = {"broker": "org.freedesktop.portal.Desktop",
            "hyprland": "org.freedesktop.impl.portal.desktop.hyprland",
            "gtk": "org.freedesktop.impl.portal.desktop.gtk"}
@@ -90,6 +91,29 @@ class Local:
             pass
         return None
 
+    def var_tmp_available(self):
+        # Only inspect the fixed backing directory. Never follow a configured
+        # custom path, write a test file or include disk totals in the report.
+        try:
+            fd = os.open("/var/tmp", os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC | os.O_NOFOLLOW)
+            try:
+                stats = os.fstatvfs(fd)
+            finally:
+                os.close(fd)
+        except FileNotFoundError:
+            return 0
+        except OSError:
+            return None
+        if stats.f_flag & os.ST_RDONLY:
+            return 0
+        if stats.f_frsize <= 0 or stats.f_bavail < 0:
+            return None
+        # A large memory-backed temporary filesystem is not disk headroom.
+        kind = self.query("findmnt", "--noheadings", "--output", "FSTYPE", "--target", "/var/tmp")
+        if (kind or "").strip() not in ("btrfs", "ext4", "xfs"):
+            return None
+        return stats.f_bavail * stats.f_frsize
+
     def query(self, *args):
         # Commands and arguments are constructed by the checks, never supplied by the operator.
         env = {"PATH": "/usr/bin", "HOME": "/nonexistent", "LC_ALL": "C", "SYSTEMD_COLORS": "0",
@@ -122,6 +146,74 @@ def allowed(value, pattern):
 
 def flag(value):
     return {"1": True, "0": False, "Y": True, "N": False}.get(value)
+
+
+def nvidia_sleep_evidence(host, vram_mib):
+    params = text(host, "/proc/driver/nvidia/params", 65536)
+
+    def parameter(name):
+        matches = re.findall(rf"(?m)^[ \t]*{name}:[ \t]*([012])[ \t]*$", params)
+        return matches[0] if len(matches) == 1 else None
+
+    notifiers = flag(parameter("UseKernelSuspendNotifiers"))
+    preserve = parameter("PreserveVideoMemoryAllocations")
+    # The driver resolves its automatic setting (2) from the notifier path.
+    preservation = notifiers if preserve == "2" else flag(preserve)
+    names = {f"nvidia-{key}.service": key for key in SLEEP_HOOKS}
+    files = {}
+    for name, key in names.items():
+        kind = host.kind("/usr/lib/systemd/system/" + name)
+        files[key] = None if kind == "unavailable" else kind in ("file", "link")
+    listing = host.query("systemctl", "--system", "--no-pager", "--no-legend", "--plain",
+                         "list-unit-files", *names)
+    enabled = dict.fromkeys(SLEEP_HOOKS)
+    if listing is not None:
+        rows = [line.split() for line in listing.splitlines() if line.strip()]
+        for name, key in names.items():
+            matches = [row for row in rows if row[0] == name]
+            if not matches and files[key] is False:
+                enabled[key] = False
+            elif len(matches) == 1 and len(matches[0]) >= 2:
+                enabled[key] = {"enabled": True, "disabled": False, "masked": False}.get(matches[0][1])
+    paths = re.findall(r"(?m)^[ \t]*TemporaryFilePath:[ \t]*([^\r\n]*)$", params)
+    path = paths[0].strip() if len(paths) == 1 else ""
+    standard = path in ("/var/tmp", "/var/tmp/", '"/var/tmp"', '"/var/tmp/"') if path else None
+    required = adequate = None
+    if preservation is True and vram_mib:
+        required = (105 * vram_mib + 99) // 100
+        if standard:
+            available = host.var_tmp_available()
+            if available is not None:
+                adequate = available >= required * MIB
+    return dict(preserve_video_memory=preservation, kernel_suspend_notifiers=notifiers,
+                unit_files=files, unit_enabled=enabled,
+                backing_store=dict(var_tmp=standard, required_mib=required, adequate=adequate))
+
+
+def nvidia_sleep_status(policy):
+    preserve = policy["preserve_video_memory"]
+    notifiers = policy["kernel_suspend_notifiers"]
+    units = policy["unit_enabled"].values()
+    files = policy["unit_files"].values()
+    store = policy["backing_store"]
+    if store["adequate"] is False:
+        return "warn", (f"Before suspend, ensure /var/tmp can store at least {store['required_mib']} MiB "
+                        "for all NVIDIA memory plus 5%. Review sleep settings too.")
+    if preserve is False:
+        return "warn", "Video memory preservation is off. Review the loaded NVIDIA policy before suspend."
+    if notifiers is True and True in units:
+        return "warn", "Kernel notifiers and legacy NVIDIA sleep hooks overlap. Review the enabled units before suspend."
+    if notifiers is False and (False in units or False in files):
+        return "warn", "Kernel notifiers are off. Review missing or disabled NVIDIA sleep hooks before suspend."
+    if preserve is None or notifiers is None or None in units or (not notifiers and None in files):
+        return "skip", "NVIDIA sleep policy is incomplete. Check the loaded parameters and system unit states."
+    if store["adequate"] is None:
+        if store["required_mib"] is None:
+            return "skip", "Sleep storage unverified. Check total VRAM on all NVIDIA GPUs and allow 5% extra before suspend."
+        return "skip", (f"Verify at least {store['required_mib']} MiB of disk space at the configured NVIDIA "
+                        "temporary directory before suspend.")
+    method = "Kernel suspend notifiers" if notifiers else "Legacy NVIDIA sleep hooks"
+    return "pass", method + ", memory preservation and disk headroom checked. Test resume separately."
 
 
 def efi_flag(host, name):
@@ -235,15 +327,21 @@ class Report:
         self.note("system.reference", "skip" if not cpu or not ram else "pass" if reference else "warn",
                   "Reference CPU and usable memory.", ryzen_5_9600x=reference,
                   usable_memory_mib=int(ram[1]) // 1024 if ram else None)
-        out = host.query("pacman", "-Q", "--", *PACKAGES)
+
+    def package_inventory(self):
+        out = self.h.query("pacman", "-Q", "--", *PACKAGES)
         self.packages = versions(out)
         required = ["linux", "systemd", "mkinitcpio"]
         if self.mode == "installed":
             required.extend(("linux-lts", "grub", "hyprland", "sddm", "pipewire", "wireplumber",
                              "xdg-desktop-portal", "xdg-desktop-portal-hyprland", "xdg-desktop-portal-gtk"))
+            if self.has_nvidia:
+                required.extend(("nvidia-utils", "nvidia-open", "nvidia-open-lts"))
         absent = [pkg for pkg in required if not self.packages[pkg]]
         self.note("packages", "skip" if not out else "warn" if absent else "pass",
-                  "Selected revisions from the local package database." if out else "Package query unavailable.",
+                  "Package query unavailable." if not out else
+                  "Review missing or unrecognized packages in the installed package database." if absent else
+                  "Selected revisions from the local package database.",
                   missing_or_unrecognized=absent if out else [])
 
     def firmware(self):
@@ -287,6 +385,7 @@ class Report:
             if vendor == "NVIDIA":
                 power.append(text(host, path + "/power/runtime_status"))
         self.has_nvidia = bool(power)
+        self.package_inventory()
         self.note("graphics.adapters", "pass" if adapters else "skip",
                   "Display adapters and bound drivers." if adapters else "No display adapter identified.",
                   adapters=adapters)
@@ -422,7 +521,11 @@ class Report:
         mismatch = bool(installed and self.driver and self.driver != installed)
         status = ("fail" if (deps and absent) or exact is False or mismatch else
                   "skip" if not deps or exact is None or not installed else "pass")
-        self.note(key + ".nvidia", status, "NVIDIA module metadata compared with this kernel.",
+        package = "nvidia-open-lts" if key == "kernel.linux-lts" else "nvidia-open"
+        self.note(key + ".nvidia", status,
+                  "NVIDIA module metadata compared with this kernel." if status == "pass" else
+                  f"Check {package} and its matching kernel. Module evidence is incomplete." if status == "skip" else
+                  f"Review {package} for missing modules or a kernel or driver version mismatch.",
                   missing=absent if deps else [], vermagic_matches=exact, version=installed,
                   differs_from_running_driver=mismatch)
 
@@ -491,13 +594,14 @@ class Report:
         if self.mode == "live" or not self.has_nvidia:
             self.note("power.nvidia", "skip", "Check the installed NVIDIA system.")
             return
-        params = text(host, "/proc/driver/nvidia/params", 65536)
-        preserve = re.search(r"(?m)^PreserveVideoMemoryAllocations:\s*([01])\s*$", params)
-        services = {name: host.kind("/usr/lib/systemd/system/nvidia-" + name + ".service") in ("file", "link")
-                    for name in ("suspend", "resume")}
-        self.note("power.nvidia", "pass" if preserve or any(services.values()) else "skip",
-                  "Driver policy evidence only. No power transition was requested.",
-                  preserve_video_memory=flag(preserve[1]) if preserve else None, unit_files=services)
+        adapters = self.checks["graphics.adapters"]["evidence"]["adapters"]
+        count = sum(adapter["vendor"] == "NVIDIA" for adapter in adapters)
+        query = self.checks["nvidia.telemetry"]
+        gpus = query["evidence"].get("gpus", [])
+        # A partial inventory could underestimate the size of the backing store.
+        vram = sum(gpu["total_mib"] for gpu in gpus) if query["status"] == "pass" and len(gpus) == count else None
+        policy = nvidia_sleep_evidence(host, vram)
+        self.note("power.nvidia", *nvidia_sleep_status(policy), **policy)
 
     def models(self):
         host = self.h
@@ -517,7 +621,9 @@ class Report:
         detail = "Installer choice and local file presence. No model was loaded."
         if not profile:
             detail = "Installer choice unavailable."
-        elif profile != "none":
+        elif profile == "none":
+            detail = "No bundled model selected. A download suggestion in Welcome does not install weights."
+        else:
             info = available[profile]
             if not ((info["hf_files"] and gpu) or (info["gguf_header"] and cpu)):
                 status = "fail"

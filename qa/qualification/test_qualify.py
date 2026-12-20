@@ -169,6 +169,64 @@ class Tests(unittest.TestCase):
             with self.subTest(key=key), self.assertRaises(Invalid):
                 Sample(doc)
 
+    def test_current_and_legacy_nvidia_power_evidence(self):
+        for preserve, expected in [(True, "skip"), (None, "skip"), (False, "warn")]:
+            doc = export()
+            doc["checks"]["power.nvidia"]["evidence"] = dict(
+                preserve_video_memory=preserve, unit_files={"suspend": True, "resume": True})
+            before = copy.deepcopy(doc)
+            sample = Sample(doc)
+            self.assertEqual(doc, before)
+            self.assertEqual(sample.status["power.nvidia"], expected)
+            self.assertEqual(sample.counts["pass"], doc["counts"]["pass"] - 1)
+            self.assertEqual(sample.counts[expected], doc["counts"][expected] + 1)
+            self.assertIn("Check NVIDIA sleep policy", TOOL["render_text"]([sample]))
+        for field, value in [("preserve_video_memory", False), ("kernel_suspend_notifiers", 1),
+                             ("kernel_suspend_notifiers", None), ("kernel_suspend_notifiers", False),
+                             ("unit_enabled", {"resume": True}),
+                             ("unit_enabled", {"resume": None, "suspend": False, "hibernate": False})]:
+            doc = export()
+            doc["checks"]["power.nvidia"]["evidence"][field] = value
+            with self.subTest(field=field, value=value), self.assertRaises(Invalid):
+                Sample(doc)
+
+    def test_nvidia_policy_and_missing_package_round_trip(self):
+        host = MOCK["Fixture"]()
+        host.missing_packages.add("nvidia-open-lts")
+        host.files["/proc/driver/nvidia/params"] = ("UseKernelSuspendNotifiers: 0\nPreserveVideoMemoryAllocations: 1\n"
+                                                    "TemporaryFilePath: /var/tmp")
+        host.hooks = dict.fromkeys(host.hooks, "enabled")
+        for state, expected in [("enabled", "pass"), ("disabled", "warn"), ("unknown", "skip")]:
+            host.hooks["resume"] = state
+            doc = MOCK["PROBE"]["Report"](host, True).run()
+            sample = Sample(doc)
+            self.assertEqual(sample.status["power.nvidia"], expected)
+            self.assertEqual(sample.status["packages"], "warn")
+            doc["checks"]["packages"]["evidence"]["missing_or_unrecognized"] = []
+            with self.assertRaises(Invalid):
+                Sample(doc)
+
+    def test_space_requirements_and_legacy_power_rollup(self):
+        doc = export()
+        del doc["checks"]["power.nvidia"]["evidence"]["backing_store"]
+        self.assertEqual(Sample(doc).status["power.nvidia"], "skip")
+        host = MOCK["Fixture"]()
+        host.available = 123456789
+        doc = MOCK["PROBE"]["Report"](host, True).run()
+        sample = Sample(doc)
+        self.assertEqual(sample.status["power.nvidia"], "warn")
+        for render in (TOOL["render_text"], TOOL["render_html"]):
+            report = render([sample])
+            self.assertIn("/var/tmp", report)
+            self.assertIn("17127 MiB", report)
+            self.assertNotIn(str(host.available), report)
+        for field, value in (("var_tmp", False), ("required_mib", True), ("adequate", True),
+                             ("required_mib", 16311), ("raw_path", "private")):
+            altered = copy.deepcopy(doc)
+            altered["checks"]["power.nvidia"]["evidence"]["backing_store"][field] = value
+            with self.subTest(field=field), self.assertRaises(Invalid):
+                Sample(altered)
+
     def test_malformed_input_never_creates_output(self):
         dest = self.root / "out.html"
         broken = self.root / "broken.json"

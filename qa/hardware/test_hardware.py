@@ -55,7 +55,8 @@ class Fixture:
             "/sys/module/nvidia_drm/parameters/fbdev": "Y",
             "/sys/class/drm/card0-DP-1/status": "connected", "/sys/class/drm/card0-DP-1/enabled": "enabled",
             "/sys/power/state": "freeze mem disk", "/sys/power/mem_sleep": "s2idle [deep]",
-            "/proc/driver/nvidia/params": "PreserveVideoMemoryAllocations: 1\nOtherField: " + SERIAL,
+            "/proc/driver/nvidia/params": ("UseKernelSuspendNotifiers: 1\nPreserveVideoMemoryAllocations: 1\n"
+                                           'TemporaryFilePath: "/var/tmp"\nOtherField: ' + SERIAL),
             "/etc/nautical/model-profile": "light",
             MODELS + "/light/model.safetensors": b"test", MODELS + "/light/config.json": "{}",
             MODELS + "/light/tokenizer.json": "{}", MODELS + "/light/SHA256SUMS": "fixture",
@@ -88,6 +89,12 @@ class Fixture:
         self.gpu_csv = "NVIDIA GeForce RTX 5060 Ti, 599.80.01, 16311, 15042, 12.0\n"
         self.portal = True
         self.audio = "active"
+        self.space_checks = 0
+        self.available = 24 * 1024 * PROBE["MIB"] + 123
+        self.hooks = dict.fromkeys(PROBE["SLEEP_HOOKS"], "disabled")
+        for key in self.hooks:
+            self.kinds[f"/usr/lib/systemd/system/nvidia-{key}.service"] = "file"
+        self.missing_packages = set()
         self.broken_module = False
         self.unavailable = set()
 
@@ -107,6 +114,10 @@ class Fixture:
     def digest(self, path):
         return self.hashes.get(path)
 
+    def var_tmp_available(self):
+        self.space_checks += 1
+        return self.available
+
     def raw(self, path, limit):
         if any(p in path for p in ("/home/", "/var/log/", "edid", "shadow", "keyring", "/etc/passwd")):
             raise AssertionError("Private data request")
@@ -121,7 +132,7 @@ class Fixture:
             return None
         if args[0] == "pacman":
             return "\n".join(name + (" 599.80.01-1" if name == "nvidia-utils" else " 1.0-1")
-                             for name in PROBE["PACKAGES"]) + "\n" + PRIVATE + " 1.0-1\n"
+                             for name in PROBE["PACKAGES"] if name not in self.missing_packages) + "\n" + PRIVATE + " 1.0-1\n"
         if args[0] == "nvidia-smi":
             return self.gpu_csv
         if args[0] == "modinfo":
@@ -129,6 +140,8 @@ class Fixture:
                 return "599.80.01"
             return ("wrong-version" if self.broken_module else args[2]) + " SMP"
         if args[0] == "systemctl":
+            if "--system" in args:
+                return "".join(f"nvidia-{name}.service {state} {PRIVATE}\n" for name, state in self.hooks.items())
             return (f"pipewire.service loaded {self.audio} running {PRIVATE}\n"
                     "wireplumber.service loaded active running WirePlumber\n"
                     "pipewire-pulse.service loaded active running Pulse service\n")
@@ -160,7 +173,7 @@ class HardwareChecks(unittest.TestCase):
         self.assertEqual(report["counts"]["fail"], 0)
         for key in ("kernel.linux", "kernel.linux-lts", "kernel.linux.nvidia", "kernel.linux-lts.nvidia",
                     "boot.uefi", "desktop.session", "desktop.portals", "desktop.audio", "power.suspend",
-                    "nvidia.driver", "nvidia.telemetry", "models.install", "models.light"):
+                    "nvidia.driver", "nvidia.telemetry", "power.nvidia", "models.install", "models.light"):
             self.assertEqual(checks[key]["status"], "pass", key)
         self.assertEqual(checks["models.full"]["status"], "skip")
         self.assertEqual(checks["models.service"]["evidence"]["state"], "not-loaded")
@@ -172,8 +185,133 @@ class HardwareChecks(unittest.TestCase):
         for args in host.calls:
             if args[0] == "busctl":
                 self.assertIn("NameHasOwner", args)
-            if args[0] == "systemctl":
+            if args[0] == "systemctl" and "--user" in args:
                 self.assertIn("list-units", args)
+            if args[0] == "systemctl" and "--system" in args:
+                self.assertEqual(args, ("systemctl", "--system", "--no-pager", "--no-legend", "--plain",
+                                        "list-unit-files", "nvidia-suspend.service", "nvidia-resume.service",
+                                        "nvidia-hibernate.service"))
+
+    def test_nvidia_sleep_modes_need_matching_policy_and_enabled_state(self):
+        for notifier, preserve, state, expected in (
+                ("1", "1", "disabled", "pass"), ("1", "2", "disabled", "pass"),
+                ("1", "2", "enabled", "warn"), ("1", "0", "disabled", "warn"),
+                ("1", "1", "static", "skip"), ("1", "1", "enabled-runtime", "skip"),
+                ("0", "1", "enabled", "pass"), ("0", "1", "masked", "warn"),
+                ("0", "1", "disabled", "warn"), ("0", "2", "enabled", "warn"),
+                ("0", "0", "enabled", "warn"), ("?", "1", "enabled", "skip"),
+                ("1", "?", "disabled", "skip"), ("?", "?", "disabled", "skip")):
+            with self.subTest(notifier=notifier, preserve=preserve, state=state):
+                host = Fixture()
+                host.files["/proc/driver/nvidia/params"] = (
+                    f"UseKernelSuspendNotifiers: {notifier}\nPreserveVideoMemoryAllocations: {preserve}\n"
+                    "TemporaryFilePath: /var/tmp\n")
+                host.hooks = dict.fromkeys(host.hooks, state)
+                check = self.collect(host)["checks"]["power.nvidia"]
+                self.assertEqual(check["status"], expected)
+        host = Fixture()
+        host.hooks["resume"] = "enabled"
+        self.assertEqual(self.collect(host)["checks"]["power.nvidia"]["status"], "warn")
+        host.unavailable.add("systemctl")
+        self.assertEqual(self.collect(host)["checks"]["power.nvidia"]["status"], "skip")
+        host = Fixture()
+        host.hooks.pop("suspend")
+        self.assertEqual(self.collect(host)["checks"]["power.nvidia"]["status"], "skip")
+        del host.kinds["/usr/lib/systemd/system/nvidia-suspend.service"]
+        self.assertEqual(self.collect(host)["checks"]["power.nvidia"]["status"], "pass")
+        host.files["/proc/driver/nvidia/params"] = "UseKernelSuspendNotifiers: 0\nPreserveVideoMemoryAllocations: 1"
+        host.hooks = dict.fromkeys(host.hooks, "enabled")
+        self.assertEqual(self.collect(host)["checks"]["power.nvidia"]["status"], "warn")
+
+    def test_backing_store_uses_all_nvidia_vram_and_rounds_up(self):
+        host = Fixture()
+        host.gpu_csv = "NVIDIA GeForce RTX 5060 Ti, 599.80.01, 16384, 5100, 12.0\n"
+        for gpu_count, required in [(1, 17204), (2, 25805)]:
+            if gpu_count == 2:
+                second = "0000:02:00.0"
+                host.directories["/sys/bus/pci/devices"].append(second)
+                for suffix in ("/class", "/vendor", "/power/runtime_status"):
+                    host.files["/sys/bus/pci/devices/" + second + suffix] = host.files[GPU + suffix]
+                incomplete = self.collect(host)["checks"]["power.nvidia"]
+                self.assertEqual(incomplete["status"], "skip")
+                self.assertIsNone(incomplete["evidence"]["backing_store"]["required_mib"])
+                host.gpu_csv += "NVIDIA GeForce RTX 2060, 599.80.01, 8192, 7000, 7.5\n"
+            for deficit in (0, 1):
+                host.available = required * PROBE["MIB"] - deficit
+                report = self.collect(host)
+                policy = report["checks"]["power.nvidia"]
+                self.assertEqual(policy["status"], "warn" if deficit else "pass")
+                self.assertEqual(policy["evidence"]["backing_store"],
+                                 dict(var_tmp=True, required_mib=required, adequate=not deficit))
+                self.assertNotIn(str(host.available), json.dumps(report))
+                if deficit:
+                    self.assertEqual(report["result"], "warn")
+                    self.assertIn("/var/tmp", policy["message"])
+                    self.assertIn(str(required), policy["message"])
+
+    def test_backing_store_unknown_states_and_privacy(self):
+        for mode in ("off", "live", "unavailable", "custom", "suspended", "missing", "duplicate"):
+            host = Fixture(live=mode == "live")
+            params = "/proc/driver/nvidia/params"
+            if mode == "unavailable":
+                host.available = None
+            if mode == "custom":
+                host.files[params] = host.files[params].replace("/var/tmp", "/home/" + PRIVATE)
+            if mode == "suspended":
+                host.files[GPU + "/power/runtime_status"] = "suspended"
+            if mode == "missing":
+                host.files[params] = host.files[params].replace("TemporaryFilePath:", "Other:")
+            if mode == "duplicate":
+                host.files[params] += "\nTemporaryFilePath: /home/" + PRIVATE
+            check = self.collect(host, mode != "off")["checks"]["power.nvidia"]
+            self.assertEqual(check["status"], "skip", mode)
+            self.assertEqual(host.space_checks, int(mode == "unavailable"))
+            if mode != "live":
+                self.assertIsNone(check["evidence"]["backing_store"]["adequate"])
+
+    def test_var_tmp_probe_reads_fixed_location_and_no_disk_identifiers(self):
+        # Exercise the Linux-specific boundary with all files and commands mocked.
+        host = SimpleNamespace(query=lambda *args: "btrfs\n")
+        stats = SimpleNamespace(f_flag=0, f_bavail=17, f_frsize=4096)
+        with patch.object(os, "open", return_value=85) as opened, patch.object(os, "close") as closed, \
+                patch.object(os, "fstatvfs", return_value=stats, create=True), \
+                patch.object(os, "O_DIRECTORY", 128, create=True), patch.object(os, "O_CLOEXEC", 256, create=True), \
+                patch.object(os, "O_NOFOLLOW", 512, create=True), patch.object(os, "ST_RDONLY", 1, create=True):
+            probe = PROBE["Local"].var_tmp_available
+            self.assertEqual(probe(host), 17 * 4096)
+            opened.assert_called_once_with("/var/tmp", os.O_RDONLY | 128 | 256 | 512)
+            closed.assert_called_once_with(85)
+            stats.f_flag = 1
+            self.assertEqual(probe(host), 0)
+            stats.f_flag = 0
+            host.query = lambda *args: "tmpfs"
+            self.assertIsNone(probe(host))
+            opened.side_effect = PermissionError(PRIVATE)
+            self.assertIsNone(probe(host))
+            opened.side_effect = FileNotFoundError(PRIVATE)
+            self.assertEqual(probe(host), 0)
+
+    def test_missing_nvidia_package_alerts_only_on_installed_nvidia(self):
+        for package in ("nvidia-utils", "nvidia-open", "nvidia-open-lts"):
+            host = Fixture()
+            host.missing_packages.add(package)
+            check = self.collect(host)["checks"]["packages"]
+            self.assertEqual(check["status"], "warn")
+            self.assertEqual(check["evidence"]["missing_or_unrecognized"], [package])
+            for alternate in (Fixture(live=True), Fixture()):
+                if BASE not in alternate.kinds:
+                    alternate.files[GPU + "/vendor"] = "0x1002"
+                    alternate.driver = lambda _: "amdgpu"
+                alternate.missing_packages.add(package)
+                self.assertEqual(self.collect(alternate)["checks"]["packages"]["status"], "pass")
+                self.assertFalse(any("--system" in c for c in alternate.calls))
+        host = Fixture()
+        deps = f"/usr/lib/modules/{host.lts}/modules.dep"
+        host.files[deps] = "kernel/fs/btrfs/btrfs.ko:"
+        checks = self.collect(host)["checks"]
+        self.assertEqual(checks["kernel.linux.nvidia"]["status"], "pass")
+        self.assertEqual(checks["kernel.linux-lts.nvidia"]["status"], "fail")
+        self.assertIn("nvidia-open-lts", checks["kernel.linux-lts.nvidia"]["message"])
 
     def test_live_skip_and_secure_boot_warning(self):
         host = Fixture(live=True)
@@ -289,7 +427,7 @@ class HardwareChecks(unittest.TestCase):
         self.assertEqual(report["result"], "partial")
         self.assertTrue(report["checks"]["kernel.linux-lts"]["evidence"]["running"])
         self.assertEqual(report["checks"]["desktop.audio"]["status"], "skip")
-        self.assertFalse(any(c[0] in ("busctl", "systemctl", "nvidia-smi") for c in host.calls))
+        self.assertFalse(any(c[0] in ("busctl", "nvidia-smi") or "--user" in c for c in host.calls))
 
     def test_command_boundary_uses_fixed_environment_and_discards_stderr(self):
         mock_host = SimpleNamespace(session="/run/user/1000")

@@ -36,7 +36,7 @@ SECTIONS = {
 }
 CHECKS = {k: name for rows in SECTIONS.values() for k, name in rows.items()}
 MANUAL = {
-    "current-and-lts-boot": ("Both kernels", "Remove the USB. Boot Linux and Linux LTS separately. Sign in through SDDM and check acceleration in Hyprland on both."),
+    "current-and-lts-boot": ("Both kernels", "Remove the USB. Boot Linux and Linux LTS separately. Sign in through SDDM. Check acceleration, keyboard layout and Caps Lock in Hyprland on both."),
     "fallback-and-unlock": ("Recovery", "Try the LTS text recovery entry and a console login. If encrypted, check unlock on both paths. Keep passphrases off this sheet."),
     "monitor-vrr-video": ("Displays", "Check native resolution, refresh, scaling, hotplug, window motion and local video on each display. Verify variable refresh where supported."),
     "audio-and-screen-share": ("Audio and sharing", "Test playback and microphone levels. Open a file chooser, share a harmless window, stop sharing and cancel a new request."),
@@ -157,7 +157,7 @@ class Sample:
         result = next(k for k in order if tally[k])
         require(data["result"] == ("partial" if result == "skip" else result),
                 "Overall result disagrees with individual checks.")
-        self.counts = counts
+        self.counts = counts.copy()
         self.packages = packages
         require(set(packages) == (set() if self.mode == "unknown" else PACKAGES)
                 and all(REVISION(value) for value in packages.values()), "Invalid package inventory.")
@@ -188,6 +188,9 @@ class Sample:
         if not self.live:
             required.update(("linux-lts", "grub", "hyprland", "sddm", "pipewire", "wireplumber",
                              "xdg-desktop-portal", "xdg-desktop-portal-hyprland", "xdg-desktop-portal-gtk"))
+            # Updated v1 exports for installed NVIDIA systems also check both drivers.
+            if "unit_enabled" in e["power.nvidia"]:
+                required.update(("nvidia-utils", "nvidia-open", "nvidia-open-lts"))
         absent = {p for p in required if self.packages[p] is None}
         missing = e["packages"]["missing_or_unrecognized"]
         if self.status["packages"] == "skip":
@@ -332,11 +335,52 @@ class Sample:
         if self.live or not self.nvidia:
             require(not policy)
             self.expect("power.nvidia", "skip")
-        else:
+        elif "unit_enabled" not in policy:
             fields(policy, preserve_video_memory=BOOL, unit_files=lambda v: type(v) is dict)
             fields(policy["unit_files"], suspend=flag, resume=flag)
             found = policy["preserve_video_memory"] is not None or any(policy["unit_files"].values())
             self.expect("power.nvidia", "pass" if found else "skip")
+            # Older exports counted mere file presence as a pass. Never present
+            # that as proof of an enabled policy, or mutate the source export.
+            if found:
+                revised = "warn" if policy["preserve_video_memory"] is False else "skip"
+                self.status["power.nvidia"] = revised
+                self.counts["pass"] -= 1
+                self.counts[revised] += 1
+        else:
+            store = policy.get("backing_store")
+            additional = {}
+            if "backing_store" in policy:
+                fields(store, var_tmp=BOOL, required_mib=optional(natural), adequate=BOOL)
+                additional["backing_store"] = lambda v: type(v) is dict
+            fields(policy, preserve_video_memory=BOOL, kernel_suspend_notifiers=BOOL,
+                   unit_files=lambda v: type(v) is dict, unit_enabled=lambda v: type(v) is dict, **additional)
+            for key in ("unit_files", "unit_enabled"):
+                fields(policy[key], suspend=BOOL, resume=BOOL, hibernate=BOOL)
+            files, units = policy["unit_files"].values(), policy["unit_enabled"].values()
+            preserve, notifiers = policy["preserve_video_memory"], policy["kernel_suspend_notifiers"]
+            if store:
+                gpus = self.get("nvidia.telemetry", "gpus", [])
+                count = sum(a["vendor"] == "NVIDIA" for a in self.get("graphics.adapters", "adapters"))
+                required = None
+                if preserve is True and self.status["nvidia.telemetry"] == "pass" and len(gpus) == count:
+                    required = (105 * sum(g["total_mib"] for g in gpus) + 99) // 100
+                require(store["required_mib"] == required and (store["adequate"] is None or
+                        (required is not None and store["var_tmp"] is True)),
+                        "Inconsistent NVIDIA backing storage estimate.")
+            if (preserve is False or (store and store["adequate"] is False)
+                    or (notifiers is True and True in units)
+                    or (notifiers is False and (False in units or False in files))):
+                self.expect("power.nvidia", "warn")
+            elif (preserve is None or notifiers is None or None in units or (not notifiers and None in files)
+                  or (store and store["adequate"] is None)):
+                self.expect("power.nvidia", "skip")
+            else:
+                self.expect("power.nvidia", "pass")
+                if store is None:
+                    self.status["power.nvidia"] = "skip"
+                    self.counts["pass"] -= 1
+                    self.counts["skip"] += 1
 
     def check_models(self):
         e = self.evidence
@@ -393,7 +437,7 @@ def observations(sample):
         "Connected screens": str(get("graphics.outputs", "connected", "Unknown")),
         "VRAM used / total (GiB)": memory,
         "Default GPU budget fits": estimate,
-        "Installer choice": (get("models.install", "profile") or "unknown").title(),
+        "Bundled profile": (get("models.install", "profile") or "unknown").title(),
         "Model files seen": payload if ROLES.issubset(sample.status) else "Unknown",
         "Model service": (get("models.service", "state") or "unknown").capitalize(),
     }
@@ -434,6 +478,14 @@ def highlights(samples):
         yield "Basic graphics is expected in LTS text recovery. Use a normal boot to assess desktop acceleration."
     if any(s.status.get(k) == "warn" for s in samples for k in ("desktop.audio", "desktop.portals")):
         yield "Repeat the desktop check after using audio and the file chooser. Some services start only on demand."
+    space = [s.get("power.nvidia", "backing_store", {}) for s in samples]
+    low = [r["required_mib"] for r in space if r.get("adequate") is False]
+    if low:
+        yield f"Before suspend, check /var/tmp has at least {max(low)} MiB of writable disk space for all NVIDIA memory plus 5%."
+    elif any(s.mode == "installed" and s.nvidia and s.status["power.nvidia"] != "pass" for s in samples):
+        yield "Check NVIDIA sleep policy before suspend. Repeat with the current checker in a normal desktop session."
+    if any(s.status.get("kernel.linux-lts.nvidia") == "fail" for s in samples):
+        yield "Review nvidia-open-lts and its kernel and driver versions. Test Linux LTS separately."
     if not any(s.mode == "installed" and s.status.get("nvidia.telemetry") == "pass" for s in samples):
         yield "No installed NVIDIA sample. GPU readiness remains unknown. Repeat as the regular desktop user on the test machine."
 
