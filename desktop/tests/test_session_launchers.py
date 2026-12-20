@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
@@ -12,6 +13,81 @@ from pathlib import Path
 
 OVERLAY = Path(__file__).resolve().parents[1] / "overlay"
 BIN = OVERLAY / "usr/bin"
+
+# Exercise the real shell control flow, including on the Windows build host.
+SHELL = Path("/bin/bash") if os.name == "posix" else Path(
+    os.environ.get("ProgramFiles", r"C:\Program Files")) / "Git/bin/bash.exe"
+
+
+@unittest.skipUnless(SHELL.is_file(), "Requires Bash for the shell fixtures")
+class SessionStartTest(unittest.TestCase):
+    def test_waybar_handles_missing_microphone_without_claiming_voice_is_ready(self):
+        config = OVERLAY / "etc/skel/.config/waybar/config.jsonc"
+        voice = json.loads(config.read_text(encoding="utf-8"))["custom/voice"]
+        mocks = r"""
+            wpctl() { [ "$MIC" != unavailable ] || return 1
+                if [ "$1" = get-volume ]; then
+                    if [ "$MIC" = muted ]; then echo 'Volume: 0.25 [MUTED]'; else echo 'Volume: 0.25'; fi
+                fi
+            }
+            pkill() { echo refresh; }
+            pavucontrol() { echo mixer; }
+        """
+        for state in ("unavailable", "muted", "ready"):
+            with self.subTest(state=state):
+                def execute(action):
+                    return subprocess.run(
+                        [SHELL, "--noprofile", "--norc", "-c", mocks + voice[action]],
+                        env={**os.environ, "MIC": state}, capture_output=True, text=True,
+                        encoding="utf-8", check=True, timeout=5,
+                    ).stdout.strip()
+                self.assertEqual(json.loads(execute("exec"))["class"], state)
+                self.assertEqual(execute("on-click-right"), "mixer" if state == "unavailable" else "refresh")
+
+    def test_wallpaper_failure_does_not_block_remaining_desktop_startup(self):
+        init = (BIN / "nautical-session-init").read_text(encoding="utf-8")
+        init = init.replace("/usr/bin/nautical-wallpaper", "/bin/sh ./wallpaper")
+        # The fallback deliberately waits for the next Hyprland startup step.
+        # A foreground exec deadlocks here until the fixture's bounded timeout.
+        wallpaper = """
+            for n in 1 2 3 4 5 6 7 8 9 10; do
+                if [ -f continued ]; then echo ok > result; exit 0; fi
+                sleep 0.1
+            done
+            echo blocked > result
+        """
+        for failure in ("import-environment", "restart", "none"):
+            with self.subTest(failure=failure), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                (root / "wallpaper").write_text(wallpaper, newline="\n")
+                (root / "init").write_text(init, newline="\n")
+                test = r"""
+                    export HOME="$PWD" XDG_CONFIG_HOME="$PWD/config" XDG_STATE_HOME="$PWD/state"
+                    export HYPRLAND_INSTANCE_SIGNATURE=fixture WAYLAND_DISPLAY=fixture
+                    systemctl() { echo "$2" >> calls; [ "$2" != "$FAIL" ]; }
+                    nautical-theme() { :; }
+                    nautical-theme-schedule() { :; }
+                    ( . ./init ) || exit 1
+                    : >continued
+                    [ "$FAIL" != none ] || exit 0
+                    for n in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+                        [ ! -s result ] || exit 0
+                        sleep 0.1
+                    done
+                    exit 2
+                """
+                subprocess.run([SHELL, "--noprofile", "--norc", "-c", test], cwd=root, check=True, timeout=6,
+                               env={**os.environ, "FAIL": failure}, capture_output=True)
+                self.assertTrue((root / "continued").exists())
+                expected = ["start", "import-environment"]
+                if failure != "import-environment":
+                    expected.append("restart")
+                self.assertEqual((root / "calls").read_text().splitlines(), expected)
+                if failure == "none":
+                    self.assertFalse((root / "result").exists())
+                else:
+                    self.assertEqual((root / "result").read_text().strip(), "ok")
+
 
 # Each helper runs inside a PATH containing only these scripts and Python.
 # Never invoke a system clipboard client, graphical application or display.

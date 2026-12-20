@@ -288,6 +288,13 @@ def apply_theme_command(action: str = "apply", *, nautical_theme_bin: str = "nau
     return action in ("apply", "light", "twilight") and _helper(nautical_theme_bin, action, 40) is not None
 
 
+def configure_input(prefs: InputSettings) -> tuple[bool, str]:
+    save_input_settings(prefs)
+    if not apply_theme_command("apply"):
+        return False, "Scrolling preference saved, but the desktop refresh failed. Sign in again to retry."
+    return True, "Middle-click scrolling preference saved."
+
+
 def run_theme_schedule(
     action: str,
     *extra_args: str,

@@ -47,5 +47,7 @@ if [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ] && [ -n "${WAYLAND_DISPLAY:-}" ]; t
         systemctl --user restart nautical-wallpaper.service; then
         exit 0
     fi
-    exec /usr/bin/nautical-wallpaper
+    # Hyprland waits for this helper before starting the lock agent, panel
+    # and notifications. A fallback wallpaper lives for the whole session.
+    /usr/bin/nautical-wallpaper </dev/null >/dev/null 2>&1 &
 fi

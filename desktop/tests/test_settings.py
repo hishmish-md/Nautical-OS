@@ -213,6 +213,20 @@ class SettingsTest(unittest.TestCase):
         settings.save_input_settings(settings.InputSettings(False))
         self.assertEqual(settings.load_input_settings(), settings.InputSettings(False))
 
+    def test_input_save_and_refresh_failures_are_distinct(self):
+        with patch.object(settings, "apply_theme_command", return_value=False) as refresh:
+            ok, message = settings.configure_input(settings.InputSettings(True))
+            self.assertFalse(ok)
+            self.assertIn("refresh failed", message)
+            self.assertTrue(settings.load_input_settings().middle_button_scroll)
+            refresh.assert_called_once_with("apply")
+        with patch.object(settings, "apply_theme_command") as refresh, \
+                patch.object(settings.os, "replace", side_effect=PermissionError):
+            with self.assertRaises(PermissionError):
+                settings.configure_input(settings.InputSettings(False))
+            refresh.assert_not_called()
+            self.assertTrue(settings.load_input_settings().middle_button_scroll)
+
 
 if __name__ == "__main__":
     unittest.main()
