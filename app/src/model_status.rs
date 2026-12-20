@@ -332,11 +332,13 @@ impl Inventory {
         let mut out = Self::default();
         let mut section = "";
         let mut target = None;
+        let mut source_index: Option<usize> = None;
         for raw in text.lines() {
             let line = raw.trim();
             if matches!(line, "MODELS" | "CUSTOM MODELS" | "PROVIDERS") {
                 section = line;
                 target = None;
+                source_index = None;
                 if line == "MODELS" {
                     out.recognized = true;
                 }
@@ -385,18 +387,20 @@ impl Inventory {
                     }
                 }
                 "CUSTOM MODELS" => {
-                    if let Some(src) = line.strip_prefix("source:")
-                        && raw.starts_with("    ")
-                    {
-                        if let Some(last) = out.choices.last_mut() {
-                            last.hf_source = Some(src.trim().to_owned());
+                    if raw.starts_with("    ") {
+                        if let Some(src) = line.strip_prefix("source:")
+                            && let Some(index) = source_index.take()
+                        {
+                            out.choices[index].hf_source = Some(src.trim().to_owned());
                         }
                         continue;
                     }
+                    // A skipped or missing alias still owns its following metadata.
+                    source_index = None;
                     let Some((name, rest)) = line.split_once(' ') else {
                         continue;
                     };
-                    if !valid_alias(name) || !raw.starts_with("  ") || raw.starts_with("    ") {
+                    if !valid_alias(name) || !raw.starts_with("  ") {
                         continue;
                     }
                     let Some((tags, format)) = rest.split_once('(') else {
@@ -410,6 +414,7 @@ impl Inventory {
                     if !gguf && !format.starts_with("hf,") && !format.starts_with("huggingface,") {
                         continue;
                     }
+                    source_index = Some(out.choices.len());
                     out.choices.push(Choice {
                         target: Target::Custom(name.into()),
                         hf: !gguf,
@@ -744,6 +749,31 @@ mod tests {
         assert_eq!(inventory.preferred(None), 1);
         assert!(Inventory::parse("unsupported").choices.is_empty());
     }
+    #[test]
+    fn a_missing_download_cannot_attach_its_update_to_another_alias() {
+        let inventory = Inventory::parse(
+            "MODELS\nCUSTOM MODELS\n  imported (gguf, 2 GiB, checksums=1)\n    path: /local/imported.gguf\n  absent [missing] (gguf, 1 GiB, checksums=1)\n    source: hf:test/old/missing.gguf@main\n  valid (gguf, 1 GiB, checksums=1)\n    path: /local/valid.gguf\n    source: hf:test/new/valid.gguf@r2\n",
+        );
+        assert_eq!(inventory.choices.len(), 2);
+        assert!(inventory.choices[0].hf_source.is_none());
+        assert_eq!(
+            inventory.choices[1].hf_source.as_deref(),
+            Some("hf:test/new/valid.gguf@r2")
+        );
+    }
+
+    #[test]
+    fn gguf_only_download_offers_both_auto_and_cpu_with_a_gpu_present() {
+        let inventory = Inventory::parse(
+            "MODELS\nCUSTOM MODELS\n  demo [default] (gguf, 3 GiB, checksums=1)\nPROVIDERS\n  llama-server: available\n  llama_gpu: available (vulkan/cuda)",
+        );
+        let item = &inventory.choices[0];
+        assert!(inventory.prefer_gguf(item));
+        assert!(inventory.launch_hint(item, 3).is_ok());
+        assert!(inventory.launch_hint(item, 4).unwrap().contains("CPU-only"));
+        assert!(inventory.launch_hint(item, 1).is_err());
+    }
+
     #[test]
     fn light_in_a_vm_distinguishes_an_installed_gpu_runtime_from_a_gpu() {
         let raw = "MODELS\n  light\n    hf: /m/light -> present (hf, bnb4, 1 GiB)\n    gguf: /m/light.gguf -> present (1 GiB)\nPROVIDERS\n  nvidia_gpu: none (cuda only)\n  vllm-gpu: available (/bin/vllm)\n  vllm-cpu: missing (/cpu/vllm)\n  llama-server: available (/bin/llama-server)";

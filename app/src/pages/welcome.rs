@@ -2,21 +2,43 @@ use crate::{
     Page, Ui,
     bridge::{Job, Stop},
     model_status::{CatalogEntry, Install},
-    visual,
     widgets::*,
 };
 use gtk::{Align, prelude::*};
 use std::{cell::RefCell, rc::Rc};
 
+#[derive(Default)]
+struct Picker {
+    generation: u64,
+    download: Option<Stop>,
+}
+
+impl Picker {
+    fn refresh(&mut self) -> Option<u64> {
+        if self.download.is_some() {
+            return None;
+        }
+        self.generation += 1;
+        Some(self.generation)
+    }
+
+    fn current(&self, generation: u64) -> bool {
+        self.generation == generation && self.download.is_none()
+    }
+
+    fn cancel(&self) {
+        if let Some(stop) = &self.download {
+            stop.cancel();
+        }
+    }
+}
+
 pub(super) fn build(ui: &Rc<Ui>) -> gtk::ScrolledWindow {
     let welcome = column(18);
     margin(&welcome, 30, 28);
-    let art = visual::banner(
-        "Welcome aboard",
-        "Your Nautical desktop is ready",
-        ui.settings.borrow().dark,
-        false,
-    );
+    let art = column(0);
+    ui.welcome_art.set(Some(&art));
+    ui.refresh_welcome_art();
     welcome.append(&art);
 
     let picker = card();
@@ -42,13 +64,11 @@ pub(super) fn build(ui: &Rc<Ui>) -> gtk::ScrolledWindow {
     footer_actions.append(&open_models_btn);
 
     let status = info("");
-    let active_pull: Rc<RefCell<Option<Stop>>> = Rc::new(RefCell::new(None));
+    let active_pull = Rc::new(RefCell::new(Picker::default()));
     let pull_cancel = active_pull.clone();
     cancel_btn.connect_clicked(move |btn| {
         btn.set_sensitive(false);
-        if let Some(stop) = pull_cancel.borrow().as_ref() {
-            stop.cancel();
-        }
+        pull_cancel.borrow().cancel();
     });
 
     let render_entries = {
@@ -93,7 +113,7 @@ pub(super) fn build(ui: &Rc<Ui>) -> gtk::ScrolledWindow {
                     let entry_repo = entry.repo.clone();
                     let dl_weak = dl.downgrade();
                     dl.connect_clicked(move |_| {
-                        if active_ref.borrow().is_some() {
+                        if active_ref.borrow().download.is_some() {
                             return;
                         }
                         let Some(list_done) = list_ref.upgrade() else { return };
@@ -116,7 +136,7 @@ pub(super) fn build(ui: &Rc<Ui>) -> gtk::ScrolledWindow {
                         let p_done = picker_w.clone();
                         let entry_done = entry_name.clone();
                         let stop = start(job, move |reply| {
-                            active_done.borrow_mut().take();
+                            active_done.borrow_mut().download.take();
                             cancel_done.set_visible(false);
                             list_done.set_sensitive(true);
                             if reply.ok {
@@ -136,7 +156,7 @@ pub(super) fn build(ui: &Rc<Ui>) -> gtk::ScrolledWindow {
                                 report(&status_done, &reply);
                             }
                         });
-                        active_ref.replace(Some(stop));
+                        active_ref.borrow_mut().download = Some(stop);
                     });
                     r.append(&dl);
                 }
@@ -144,19 +164,6 @@ pub(super) fn build(ui: &Rc<Ui>) -> gtk::ScrolledWindow {
             }
         }
     };
-
-    let loading = label("Loading model choices…", "muted");
-    list.append(&loading);
-    start(Job::model(&["catalog", "--json"]), move |reply| {
-        if reply.ok
-            && let Some(entries) = CatalogEntry::parse_json(&reply.message)
-            && !entries.is_empty()
-        {
-            render_entries(entries);
-        } else {
-            loading.set_text(CatalogEntry::UNAVAILABLE);
-        }
-    });
 
     picker.append(&list);
     picker.append(&footer_actions);
@@ -212,5 +219,63 @@ pub(super) fn build(ui: &Rc<Ui>) -> gtk::ScrolledWindow {
     bottom.append(&text);
     bottom.append(&start_btn);
     welcome.append(&bottom);
-    scroller(&welcome)
+    let scroll = scroller(&welcome);
+    // The stack caches Welcome. Models or the terminal may have added or
+    // removed files while it was hidden. Keep an active transfer cancellable.
+    scroll.connect_map(move |_| {
+        let Some(generation) = active_pull.borrow_mut().refresh() else {
+            return;
+        };
+        clear(&list);
+        status.set_visible(false);
+        open_models_btn.set_visible(false);
+        let loading = label("Loading model choices…", "muted");
+        list.append(&loading);
+        let active = active_pull.clone();
+        let render = render_entries.clone();
+        start(Job::model(&["catalog", "--json"]), move |reply| {
+            if !active.borrow().current(generation) {
+                return;
+            }
+            if reply.ok
+                && let Some(entries) = CatalogEntry::parse_json(&reply.message)
+                && !entries.is_empty()
+            {
+                render(entries);
+            } else {
+                loading.set_text(CatalogEntry::UNAVAILABLE);
+            }
+        });
+    });
+    scroll
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn returning_from_models_requests_a_fresh_catalog_and_ignores_old_replies() {
+        let mut picker = Picker::default();
+        let old = picker.refresh().unwrap();
+        let latest = picker.refresh().unwrap();
+        assert!(!picker.current(old));
+        assert!(picker.current(latest));
+    }
+
+    #[test]
+    fn remapping_welcome_preserves_the_original_cancel_handle_until_completion() {
+        let stop = Stop::default();
+        let mut picker = Picker::default();
+        let original = picker.refresh().unwrap();
+        picker.download = Some(stop.clone());
+        assert!(picker.refresh().is_none());
+        assert!(!picker.current(original));
+        picker.cancel();
+        assert!(stop.cancelled());
+        assert!(picker.refresh().is_none());
+        picker.download.take();
+        assert!(picker.refresh().is_some());
+        assert!(!picker.current(original));
+    }
 }

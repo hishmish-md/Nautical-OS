@@ -119,6 +119,7 @@ struct Ui {
     chat: chat::Chat,
     chat_only: glib::WeakRef<gtk::Switch>,
     guide_filter: glib::WeakRef<gtk::Entry>,
+    welcome_art: glib::WeakRef<gtk::Box>,
     watches: RefCell<Vec<gio::FileMonitor>>,
 }
 
@@ -390,6 +391,7 @@ impl Ui {
             chat,
             chat_only: glib::WeakRef::new(),
             guide_filter: glib::WeakRef::new(),
+            welcome_art: glib::WeakRef::new(),
             watches: RefCell::new(Vec::new()),
         });
         ui.apply_theme();
@@ -788,7 +790,19 @@ impl Ui {
         self.refresh_heading();
         self.refresh_engine_badge();
         self.chat.welcome(self);
-        self.rebuild(Page::Welcome);
+        self.refresh_welcome_art();
+    }
+    fn refresh_welcome_art(&self) {
+        // Replacing the whole Welcome page would detach the live Cancel button.
+        if let Some(art) = self.welcome_art.upgrade() {
+            clear(&art);
+            art.append(&visual::banner(
+                "Welcome aboard",
+                "Your Nautical desktop is ready",
+                self.settings.borrow().dark,
+                false,
+            ));
+        }
     }
     fn toggle_theme(self: &Rc<Self>) {
         let dark = !self.settings.borrow().dark;

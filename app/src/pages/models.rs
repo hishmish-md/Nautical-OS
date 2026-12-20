@@ -383,9 +383,10 @@ impl Panel {
             return;
         };
         if choose_default {
+            // GGUF-only entries still need the selector to switch between
+            // automatic offload and CPU-only. launch_hint gates unsupported starts.
             self.provider
                 .set_selected(if inv.prefer_gguf(item) { 3 } else { 0 });
-            self.provider.set_sensitive(item.hf);
         }
         let is_custom = matches!(item.target, Target::Custom(_));
         self.remove_model.set_visible(is_custom);
