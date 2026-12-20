@@ -246,7 +246,10 @@ def boot_settings(root, part):
     check(snapshot_config.is_file() and not snapshot_config.is_symlink(),
           "Missing grub-btrfs configuration.")
     with snapshot_config.open("a") as config:
-        config.write('\nGRUB_BTRFS_SNAPSHOT_KERNEL_PARAMETERS="ro systemd.volatile=overlay nautical.snapshot=1"\n')
+        # The temporary overlay is not a Btrfs subvolume and /boot is read-only.
+        # Keep root cleanup and GRUB writes on the ordinary installed boot.
+        config.write('\nGRUB_BTRFS_SNAPSHOT_KERNEL_PARAMETERS="ro systemd.volatile=overlay nautical.snapshot=1 '
+                     'systemd.mask=snapper-cleanup.timer systemd.mask=grub-btrfsd.service"\n')
     # /boot is a separate ext4 filesystem. The initramfs prompts for LUKS2.
     grub = root / "etc/default/grub"
     check(grub.is_file() and not grub.is_symlink(), "GRUB defaults are missing.")
@@ -257,6 +260,10 @@ def boot_settings(root, part):
                      "GRUB_DISABLE_SUBMENU=true\nGRUB_DISABLE_RECOVERY=true\n"
                      "GRUB_DISABLE_OS_PROBER=true\nGRUB_DISABLE_BOOTNEXT=true\n"
                      "GRUB_TIMEOUT_STYLE=menu\nGRUB_TIMEOUT=6\n")
+        # Zram is already a compressed swap device. Do not cache its pages
+        # in a second compressed RAM pool on the installed desktop.
+        if (root / "etc/systemd/zram-generator.conf").is_file():
+            config.write('GRUB_CMDLINE_LINUX="$GRUB_CMDLINE_LINUX zswap.enabled=0"\n')
         if unlock:
             config.write('GRUB_CMDLINE_LINUX="$GRUB_CMDLINE_LINUX ' + unlock + '"\n')
         if theme:

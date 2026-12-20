@@ -12,6 +12,7 @@ import json
 import platform
 import shutil
 
+from .snapper import validate_config_name
 from .models import (
     CommandResult,
     CommandRunner,
@@ -84,19 +85,18 @@ def parse_snapper_configs(stdout: str) -> tuple[str, ...]:
     """Parse `snapper list-configs` output into a tuple of config names."""
     configs: list[str] = []
     for line in stdout.splitlines():
-        stripped = line.strip()
-        if not stripped:
+        # Snapper uses Unicode box drawing on a UTF-8 console. The path
+        # distinguishes data rows from localized headings and dividers.
+        row = line.strip().replace("│", "|")
+        sep = "|" if "|" in row else "," if "," in row else None
+        fields = row.split(sep, 1)
+        if len(fields) != 2 or not fields[1].strip().startswith("/"):
             continue
-        if stripped.startswith("Config") or set(stripped) <= {"-", "+", "|", " "}:
+        try:
+            name = validate_config_name(fields[0])
+        except ValueError:
             continue
-        # Formats: "root | /" or CSV "root,/"
-        if "|" in stripped:
-            name = stripped.split("|", 1)[0].strip()
-        elif "," in stripped:
-            name = stripped.split(",", 1)[0].strip()
-        else:
-            name = stripped.split()[0].strip()
-        if name and name not in configs:
+        if name not in configs:
             configs.append(name)
     return tuple(configs)
 
@@ -203,7 +203,13 @@ def probe_system(
     )
 
     warnings: list[str] = []
-    if root_fstype.lower() != "btrfs":
+    if (root_mount and root_fstype == "overlay"
+            and "upperdir=/run/systemd/overlay-sysroot/upper" in root_mount.options.split(",")):
+        warnings.append(
+            "Temporary recovery session. Changes to the system root disappear on reboot. "
+            "Boot the installed system to use Snapper or update packages."
+        )
+    elif root_fstype.lower() != "btrfs":
         warnings.append(
             f"Root filesystem is '{root_fstype}' (not Btrfs). Snapper Btrfs snapshots are unavailable; "
             "use local rsync backups for data protection."

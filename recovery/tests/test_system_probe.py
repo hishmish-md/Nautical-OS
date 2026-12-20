@@ -120,6 +120,22 @@ class SystemProbeTests(unittest.TestCase):
         self.assertEqual(parse_proc_mounts("# comment\n\nshort line\n"), [])
         self.assertEqual(parse_snapper_configs("Config | Subvolume\n---+---\nroot | /\nhome | /home\n"), ("root", "home"))
 
+    def test_guest_snapshot_session_and_utf8_snapper_table(self) -> None:
+        table = "Config │ Subvolume\n───────┼──────────\nroot │ /\nhome │ /home\n"
+        self.assertEqual(parse_snapper_configs(table), ("root", "home"))
+        self.assertEqual(parse_snapper_configs("Config,Subvolume\nroot,/\n"), ("root",))
+        data = json.dumps({"filesystems": [{
+            "target": "/", "source": "overlay", "fstype": "overlay",
+            "options": "rw,lowerdir=/sysroot,upperdir=/run/systemd/overlay-sysroot/upper",
+        }]})
+        status = probe_system(
+            runner=lambda argv: CommandResult(tuple(argv), 0, data if argv[0] == "findmnt" else table, ""),
+            which=lambda name: "/usr/bin/" + name,
+        )
+        self.assertEqual(status.snapper_configs, ("root", "home"))
+        self.assertFalse(status.snapper_root_ready)
+        self.assertTrue(any("Temporary recovery session" in text for text in status.warnings))
+
     def test_detect_kernels_missing_boot_dir(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             info = detect_kernels(

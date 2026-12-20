@@ -439,12 +439,18 @@ class DiskTests(TempCase):
         snapshots = root / "etc/default/grub-btrfs/config"
         snapshots.parent.mkdir()
         snapshots.write_text("# distro defaults\n")
+        (root / "etc/systemd").mkdir(exist_ok=True)
+        (root / "etc/systemd/zram-generator.conf").write_text("[zram0]\n")
         target.boot_settings(root, dict(luksUuid=identifier, luksMapperName="vault"))
         initrd = (root / "etc/mkinitcpio.conf.d/90-nautical.conf").read_text()
         self.assertIn("btrfs ext4 overlay", initrd)
         self.assertIn("systemd-volatile-root.service", initrd)
         self.assertIn("/usr/lib/nautical/snapshot-fstab", initrd)
         self.assertIn("systemd.volatile=overlay nautical.snapshot=1", snapshots.read_text())
+        for unit in ("snapper-cleanup.timer", "grub-btrfsd.service"):
+            self.assertIn(f"systemd.mask={unit}", snapshots.read_text())
+        self.assertNotIn("systemd.mask=", grub.read_text())
+        self.assertIn("zswap.enabled=0", grub.read_text())
         self.assertNotIn("systemd.volatile", grub.read_text())
         copied = root / "boot/grub/themes/nautical"
         self.assertTrue((copied / "background.png").is_file())

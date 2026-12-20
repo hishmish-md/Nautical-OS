@@ -65,9 +65,11 @@ def configure_choices(disks):
         if downloads and profile != "none":
             profile = "download-" + profile
             _, size = DOWNLOADS[profile]
+            terms = ("Qwen Research License for research or evaluation." if profile == "download-light"
+                     else "Apache 2.0 base model.")
             item.update(id=profile, name=item["name"] + " · Download later", description=(
-                f"Install offline. At first login, choose Download to get the {size} GiB GGUF "
-                "from Hugging Face. No automatic download or model startup. "
+                f"Install offline. Optional {size} GiB GGUF from Hugging Face after login. {terms} "
+                "No automatic download or model startup. "
                 "Requires a dedicated internal disk of at least 35 GiB (erased during install). "
                 "With two layouts, use US keys for passwords and disk unlock."
             ))
