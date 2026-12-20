@@ -71,10 +71,10 @@ def build_live_verification_items(status: Optional[SystemStatus]) -> tuple[str, 
         lines.append("[INFO] Snapper is not installed. Snapshot actions are gracefully disabled.")
 
     kernels = ", ".join(status.kernel_info.installed_kernels) or "none detected in /boot"
-    if status.kernel_info.has_lts_kernel:
-        lines.append(f"[OK] Dual-kernel LTS ready. Kernels in /boot: {kernels}.")
+    if {"linux", "linux-lts"} <= set(status.kernel_info.installed_kernels):
+        lines.append(f"[OK] Both kernel images found in /boot: {kernels}. Check initramfs and GRUB in Maintenance.")
     else:
-        lines.append(f"[WARN] linux-lts not found in /boot (detected: {kernels}). Consider installing `linux-lts`.")
+        lines.append(f"[WARN] Expected linux and linux-lts in /boot. Found: {kernels}. Check the boot mount.")
 
     return tuple(lines)
 
@@ -102,7 +102,7 @@ def get_recovery_sections(status: Optional[SystemStatus] = None) -> tuple[Checkl
             summary="Understand what Btrfs Snapper snapshots cover — and what they NEVER cover.",
             items=(
                 "Btrfs root snapshots (@) capture OS packages, /usr, /etc, and /var/lib/pacman/local at a point in time.",
-                "Nautical isolates @home, @cache, @log, @docker, and @models into separate Btrfs subvolumes — root rollbacks do NOT roll back /home.",
+                "Nautical keeps @home, @cache, @log and @models outside root snapshots. Back up personal and application data separately.",
                 "Separate /boot (ext4) and EFI System Partition /boot/efi (FAT32) are NEVER covered by Btrfs snapshots.",
                 "Because /boot is a separate ext4 partition, always verify /boot/vmlinuz-linux and vmlinuz-linux-lts match /usr/lib/modules by SHA256 after updates.",
                 "Nautical Recovery never modifies /boot, /boot/efi, GRUB configs, or disk partitions.",
@@ -119,10 +119,11 @@ def get_recovery_sections(status: Optional[SystemStatus] = None) -> tuple[Checkl
             summary="Verify Snapper is actually taking and retaining usable root snapshots before you need them.",
             items=(
                 "Confirm a 'root' Snapper config exists and points to '/' (not an unmounted path).",
-                "Verify `/.snapshots` is mounted cleanly and not nested inside a broken subvolume layout.",
+                "Snapper stores numbered snapshots under /.snapshots. Entry #0 represents the running system.",
                 "Take a manual named snapshot before major pacman upgrades or Hyprland/driver changes using polkit consent.",
                 "Inspect a diff between two snapshots (`snapper -c root status <A>..<B>`) to verify expected changes are tracked.",
-                "Check whether `grub-btrfs` is installed if you want read-only snapshots listed in the GRUB boot menu.",
+                "The GRUB snapshots submenu uses the kernels in /boot. A snapshot from before a kernel upgrade may lack matching modules.",
+                "A snapshot boot uses a temporary root. Changes to /home persist. Reboot into Nautical Linux or Nautical Linux LTS before updating.",
             ),
             commands=(
                 "sudo snapper -c root get-config",
@@ -137,8 +138,8 @@ def get_recovery_sections(status: Optional[SystemStatus] = None) -> tuple[Checkl
             summary="Use Arch's dual-kernel setup (`linux` + `linux-lts`) to recover immediately from kernel or Hyprland/GPU regressions.",
             items=(
                 "Reboot and hold or tap Shift/Esc if the GRUB menu is hidden (Nautical configures GRUB_DISABLE_SUBMENU=true with a 6s menu).",
-                "Select the linux-lts entry directly in the flat GRUB menu (or under 'Advanced options for Arch Linux' on custom GRUB configs).",
-                "For display/driver lockups, choose the Nautical LTS text recovery entry (boots multi-user.target with nomodeset).",
+                "Choose Nautical Linux LTS in GRUB (or under 'Advanced options for Arch Linux' on custom GRUB configs).",
+                "For display or driver problems, choose Nautical Linux LTS - Text recovery to sign in at a console.",
                 "After logging in, run `uname -r` to confirm the running kernel ends with `-lts`.",
                 "Inspect logs (`journalctl -b -1 -p err`) while safely running `linux-lts`.",
                 "Keep `linux`, `linux-lts`, `nvidia-open`, and `nvidia-open-lts` updated together with a full `sudo pacman -Syu`.",

@@ -17,9 +17,11 @@ Offline backup, Snapper snapshot, non-destructive restore, and read-only **Syste
 
 ## Nautical Arch Layout Alignment
 
-- `/` on Btrfs (`/@`), with isolated subvolumes `/@home`, `/@cache`, `/@log`, `/@docker`, `/@models` (`/var/lib/pacman/local` stays on `/@`).
+- `/` on Btrfs (`/@`), with isolated subvolumes `/@home`, `/@cache`, `/@log`, `/@models` (`/var/lib/pacman/local` stays on `/@`).
 - `/boot` on separate `ext4` and `/boot/efi` on `vfat` (`umask=0077`) — **neither is covered by Btrfs snapshots**.
 - Dual kernels (`linux` + `linux-lts`) with flat GRUB menu (`GRUB_DISABLE_SUBMENU=true`) and an LTS text recovery entry (`nautical-text-recovery`).
+
+Snapper entry **#0** is the running system. Only positive numbers count as saved snapshots. GRUB snapshot boots use a temporary overlay on a read-only root snapshot. Changes to the root disappear on reboot, while files in the separate home, cache, log and model subvolumes can persist. The snapshot needs modules compatible with the current kernels in `/boot`. Return to **Nautical Linux** or **Nautical Linux LTS** before updating.
 
 ## Install & Usage
 

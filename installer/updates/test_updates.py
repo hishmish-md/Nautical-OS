@@ -108,6 +108,19 @@ class Signing:
         self.database(repo, entries)
 
 
+class RootTests(unittest.TestCase):
+    def test_updates_require_the_writable_installed_root(self):
+        target = "27 1 0:63 /@ / rw,noatime shared:1 - btrfs /dev/mapper/luks-test rw,subvol=/@\n"
+        home = "38 27 0:63 /@home /home rw - btrfs /dev/mapper/luks-test rw,subvol=/@home\n"
+        app.require_installed_root(target + home)
+        app.require_installed_root(target.replace("/dev/mapper/luks-test", "/dev/vda3"))
+        overlay = "62 1 0:92 / / rw - overlay overlay rw,upperdir=/run/systemd/overlay-sysroot/upper\n"
+        for bad in (home, overlay, target + overlay, target.replace(" / rw", " / ro"),
+                    target.replace("/@ ", "/@rescue-5 "), target.replace("/@ ", "/@/.snapshots/1/snapshot ")):
+            with self.subTest(record=bad), self.assertRaisesRegex(app.Stop, "snapshot"):
+                app.require_installed_root(bad)
+
+
 class Tests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

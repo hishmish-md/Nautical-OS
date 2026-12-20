@@ -11,6 +11,8 @@ import _path  # noqa: F401
 from nautical_recovery.maintenance import (
     GIB,
     MIB,
+    get_full_update_recipe,
+    has_recovery_entries,
     inspect_disk_headroom,
     inspect_kernels_and_boot,
     inspect_pacman_lock,
@@ -89,6 +91,13 @@ class MaintenanceTests(unittest.TestCase):
             self.assertFalse(ok_res.reboot_recommended)
             self.assertTrue(all(m.sha256_matches for m in ok_res.matches))
 
+            # A failed initramfs rebuild can leave a zero-byte LTS image in place.
+            (boot / "initramfs-linux-lts.img").write_bytes(b"")
+            incomplete = inspect_kernels_and_boot(mounts, boot, mods, "6.12.4-arch1-1")
+            self.assertEqual(incomplete.status, "fail")
+            self.assertFalse(incomplete.matches[1].initramfs_present)
+            (boot / "initramfs-linux-lts.img").write_bytes(b"initrd-lts" * 32)
+
             # Simulate kernel update while running older kernel
             reboot_res = inspect_kernels_and_boot(
                 mounts=mounts,
@@ -150,6 +159,47 @@ class MaintenanceTests(unittest.TestCase):
         self.assertEqual(avail.status, "info")
         self.assertIn("permission", avail.reason.lower())
 
+    def test_current_snapper_row_is_not_a_saved_snapshot(self) -> None:
+        csv = "type,number,description\nsingle,0*,current\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            result = inspect_snapper_availability(
+                runner=lambda argv: CommandResult(tuple(argv), 0, csv, ""),
+                which=lambda _: "/usr/bin/snapper",
+                snapper_root_conf=Path(tmp) / "root",
+                alpm_hooks_dir=Path(tmp) / "hooks",
+            )
+        self.assertTrue(result.list_accessible)
+        self.assertEqual(result.snapshot_count, 0)
+        self.assertEqual(result.status, "warn")
+        self.assertIn("No saved", result.reason)
+
+    def test_update_recipe_excludes_snapshot_and_rescue_boot(self) -> None:
+        root = MountEntry("/", "/dev/vda3", "btrfs", "rw,noatime,subvol=/@")
+        boot = MountEntry("/boot", "/dev/vda2", "ext4", "rw")
+        self.assertIn("sudo pacman -Syu", get_full_update_recipe([root, boot])[2].commands)
+        for mounts in (
+            [MountEntry("/", "overlay", "overlay", "rw"), boot],
+            [MountEntry("/", "/dev/vda3", "btrfs", "rw,subvol=/@nautical-rescue-5"), boot],
+            [MountEntry("/", "/dev/vda3", "btrfs", "ro,subvol=/@"), boot],
+            [root, MountEntry("/boot", "/dev/vda2", "ext4", "ro")],
+            [root],
+        ):
+            with self.subTest(mounts=mounts):
+                steps = get_full_update_recipe(mounts)
+                self.assertEqual(len(steps), 1)
+                self.assertIn("installed", steps[0].guidance)
+                self.assertEqual(steps[0].commands, ())
+
+    def test_distinguish_graphical_lts_from_text_and_snapshot_entries(self) -> None:
+        normal = "linux /vmlinuz-linux root=UUID=1\ninitrd /initramfs-linux.img\n"
+        lts = "linux /vmlinuz-linux-lts root=UUID=1\ninitrd /amd-ucode.img /initramfs-linux-lts.img\n"
+        text = lts.replace("root=", "systemd.unit=multi-user.target nomodeset root=")
+        self.assertTrue(has_recovery_entries(normal + lts + text))
+        self.assertFalse(has_recovery_entries(normal + text))
+        self.assertFalse(has_recovery_entries(normal + lts + "# multi-user.target\n"))
+        self.assertFalse(has_recovery_entries(normal + lts.replace("root=", "nautical.snapshot=1 root=") + text))
+        self.assertFalse(has_recovery_entries(normal + lts.replace("lts.img", "bad.img") + text))
+
     def test_full_maintenance_diagnostics_end_to_end(self) -> None:
         findmnt_payload = {
             "filesystems": [
@@ -187,9 +237,11 @@ class MaintenanceTests(unittest.TestCase):
             etc.mkdir()
             (boot / "grub").mkdir()
             (boot / "grub" / "grub.cfg").write_text(
-                "linux /vmlinuz-linux root=UUID=1\n"
-                "linux /vmlinuz-linux-lts root=UUID=1\n"
-                "menuentry 'Nautical Text Recovery' { linux /vmlinuz-linux-lts systemd.unit=multi-user.target nomodeset }\n",
+                "linux /vmlinuz-linux root=UUID=1\ninitrd /initramfs-linux.img\n"
+                "linux /vmlinuz-linux-lts root=UUID=1\ninitrd /initramfs-linux-lts.img\n"
+                "menuentry 'Nautical Linux LTS - Text recovery' --id nautical-text-recovery {\n"
+                "linux /vmlinuz-linux-lts systemd.unit=multi-user.target nomodeset\n"
+                "initrd /initramfs-linux-lts.img\n}\n",
                 encoding="utf-8",
             )
             (mods / "6.12.4-arch1-1").mkdir(parents=True)
@@ -222,12 +274,14 @@ class MaintenanceTests(unittest.TestCase):
 
         self.assertEqual(report.kernels.status, "ok")
         self.assertEqual(report.snapper.status, "ok")
-        self.assertEqual(report.snapper.snapshot_count, 2)
+        self.assertEqual(report.snapper.snapshot_count, 1)
         self.assertFalse(report.pacman_lock.locked)
         self.assertIn("never runs pacman -Sy", report.sync_policy_note)
         self.assertTrue(all(c.status == "ok" for c in report.recovery_checks))
         recipe_text = " ".join(s.guidance + " " + " ".join(s.commands) for s in report.update_recipe)
         self.assertIn("pacman -Syu", recipe_text)
+        self.assertIn("pacman -Q linux linux-lts nvidia-open nvidia-open-lts", recipe_text)
+        self.assertNotIn("sudo pacdiff", recipe_text)
         self.assertIn("soft-reboot", recipe_text)
 
         # Disk headroom handles missing path cleanly

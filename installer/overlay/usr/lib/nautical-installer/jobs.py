@@ -25,12 +25,12 @@ def run(stage, calamares):
                 json.dump(verified, stream)
         else:
             confirmed = json.loads((state / "confirmed.json").read_text())
-            root, part = mounted_target(storage, confirmed)
+            root, parts = mounted_target(storage, confirmed)
             if stage == "deploy":
                 verified = json.loads((state / "verified.json").read_text())
                 install(MEDIA, root, verified, progress)
             elif stage == "configure":
-                configure(root, part, storage, progress)
+                configure(root, parts, storage, progress)
             else:
                 raise ValueError("Unknown installation stage.")
         progress(1.0)

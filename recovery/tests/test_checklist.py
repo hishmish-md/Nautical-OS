@@ -21,6 +21,9 @@ class ChecklistTests(unittest.TestCase):
         self.assertIn("linux-lts", full_text)
         self.assertIn("Advanced options for Arch Linux", full_text)
         self.assertIn("snapper list-configs", full_text)
+        self.assertNotIn("@docker", full_text)
+        self.assertIn("Nautical Linux LTS - Text recovery", full_text)
+        self.assertIn("Changes to /home persist", full_text)
         self.assertIn("--ignore-existing", full_text)
 
 

@@ -236,6 +236,19 @@ def installed():
     return rows, local
 
 
+def require_installed_root(records):
+    """Only the normal installed @ has a persistent package database and cache."""
+    roots = []
+    for line in records.splitlines():
+        before, _, after = line.partition(" - ")
+        fields, detail = before.split(), after.split()
+        if len(fields) >= 6 and fields[4] == "/":
+            roots.append(fields[3] == "/@" and "rw" in fields[5].split(",")
+                         and len(detail) >= 3 and detail[0] == "btrfs" and "rw" in detail[2].split(","))
+    require(roots == [True], "Boot the normal installed Nautical system before updating. "
+            "A snapshot, rescue clone or read-only root cannot receive updates.")
+
+
 def check_policy(selected):
     # -U uses an isolated configuration with no sync repositories or server URLs.
     # Do not silently override local excludes, extra hook directories or alternate roots.
@@ -243,6 +256,7 @@ def check_policy(selected):
     require(not Path("/run/archiso/bootmnt").exists() and protected(release).st_size < 8192
             and "ID=nautical" in release.read_text().splitlines(),
             "Run this from an installed Nautical system.")
+    require_installed_root(Path("/proc/self/mountinfo").read_text(errors="surrogateescape"))
     protected(Path("/etc/pacman.conf"))
     protected(Path("/var/lib/pacman/local"), directory=True)
     wanted = {"RootDir": "/", "DBPath": "/var/lib/pacman/", "GPGDir": "/etc/pacman.d/gnupg/",

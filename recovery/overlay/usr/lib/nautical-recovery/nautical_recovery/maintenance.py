@@ -20,7 +20,7 @@ import shutil
 import stat
 
 from .models import CommandRunner, MountEntry, default_command_runner
-from .snapper import list_snapshots
+from .snapper import list_snapshots, saved_snapshot_count
 from .system_probe import parse_findmnt_json, parse_proc_mounts
 
 MIB = 1024 * 1024
@@ -32,7 +32,6 @@ NAUTICAL_SUBVOLUMES: dict[str, str] = {
     "/home": "@home",
     "/var/cache": "@cache",
     "/var/log": "@log",
-    "/var/lib/docker": "@docker",
     "/var/lib/nautical/models": "@models",
 }
 
@@ -475,7 +474,11 @@ def inspect_kernels_and_boot(
         boot_img = boot_dir / f"vmlinuz-{base}"
         initrd_img = boot_dir / f"initramfs-{base}.img"
         boot_hash, boot_err = _sha256_regular_file(boot_img)
-        initrd_present = initrd_img.is_file() and not initrd_img.is_symlink()
+        try:
+            info = initrd_img.lstat()
+            initrd_present = stat.S_ISREG(info.st_mode) and info.st_size > 0
+        except OSError:
+            initrd_present = False
         installed_vers = tuple(ver for ver, _ in releases_by_base[base])
 
         if boot_err == "permission denied":
@@ -546,7 +549,7 @@ def inspect_kernels_and_boot(
                     installed_module_versions=installed_vers,
                     sha256_matches=True,
                     status="fail",
-                    reason=f"Kernel matches {matched_ver} ({short_hash}), but initramfs-{base}.img is missing.",
+                    reason=f"Kernel matches {matched_ver} ({short_hash}), but initramfs-{base}.img is missing, empty or unreadable.",
                 )
             )
         else:
@@ -713,14 +716,16 @@ def inspect_snapper_availability(
     snaps, err_msg = list_snapshots(config="root", runner=runner, which=which)
     if err_msg is None:
         pac_note = " (snap-pac hooks detected)" if snap_pac_detected else ""
+        count = saved_snapshot_count(snaps)
         return SnapperAvailability(
             installed=True,
             config_file_state=conf_state,
             list_accessible=True,
-            snapshot_count=len(snaps),
+            snapshot_count=count,
             snap_pac_detected=snap_pac_detected,
-            status="ok",
-            reason=f"Root Snapper ready with {len(snaps)} snapshot(s){pac_note}.",
+            status="ok" if count else "warn",
+            reason=(f"Snapper lists {count} saved root snapshot(s){pac_note}." if count else
+                    "No saved root snapshots found. Entry #0 represents the running system."),
         )
 
     low_err = err_msg.lower()
@@ -857,6 +862,33 @@ def inspect_pacman_lock(lock_path: Path = Path("/var/lib/pacman/db.lck")) -> Pac
     )
 
 
+def has_recovery_entries(grub_text: str) -> bool:
+    """Match distinct normal and LTS text boots with their own initramfs."""
+    found = set()
+    pending = None
+    for line in grub_text.splitlines():
+        words = line.partition("#")[0].split()
+        if not words:
+            continue
+        if words[0] in ("menuentry", "}"):
+            pending = None
+        elif words[0] in ("linux", "linuxefi"):
+            pending = None
+            if len(words) < 3 or "nautical.snapshot=1" in words:
+                continue
+            kernel = words[1].rsplit("/", 1)[-1]
+            if kernel not in ("vmlinuz-linux", "vmlinuz-linux-lts"):
+                continue
+            text = "systemd.unit=multi-user.target" in words
+            if not text or "nomodeset" in words:
+                pending = (kernel.removeprefix("vmlinuz-"), text)
+        elif pending and words[0] in ("initrd", "initrdefi"):
+            if any(w.rsplit("/", 1)[-1] == f"initramfs-{pending[0]}.img" for w in words[1:]):
+                found.add(pending)
+            pending = None
+    return {("linux", False), ("linux-lts", False), ("linux-lts", True)} <= found
+
+
 def build_bootable_recovery_checks(
     mounts: Sequence[MountEntry],
     kernels: KernelMaintenanceStatus,
@@ -919,10 +951,7 @@ def build_bootable_recovery_checks(
     # 4. GRUB menu check (read-only)
     try:
         grub_text = grub_cfg_path.read_text(encoding="utf-8", errors="replace")
-        has_linux = "vmlinuz-linux " in grub_text or "vmlinuz-linux\n" in grub_text
-        has_lts = "vmlinuz-linux-lts" in grub_text
-        has_text_rec = "nautical-text-recovery" in grub_text or "multi-user.target" in grub_text
-        if has_linux and has_lts and has_text_rec:
+        if has_recovery_entries(grub_text):
             items.append(
                 RecoveryCheckItem(
                     "grub_menu",
@@ -972,8 +1001,23 @@ def build_bootable_recovery_checks(
     return tuple(items)
 
 
-def get_full_update_recipe() -> tuple[UpdateRecipeStep, ...]:
+def get_full_update_recipe(mounts: Optional[Sequence[MountEntry]] = None) -> tuple[UpdateRecipeStep, ...]:
     """Return the review-only recipe for a full, safe Arch Linux update on Nautical."""
+    if mounts is not None:
+        by_target = {m.target: m for m in mounts}
+        root, boot = by_target.get("/"), by_target.get("/boot")
+        if not (root and root.fstype == "btrfs" and root.subvol in ("@", "/@")
+                and "rw" in root.options.split(",") and boot and boot.fstype == "ext4"
+                and "rw" in boot.options.split(",")):
+            return (UpdateRecipeStep(
+                step_number=1,
+                title="Return to the installed system before updating",
+                guidance=(
+                    "Updates need the installed writable Btrfs /@ root and ext4 /boot. "
+                    "If you selected a temporary snapshot or rescue clone, reboot and choose "
+                    "Nautical Linux or Nautical Linux LTS. Check the mounts again before updating."
+                ),
+            ),)
     return (
         UpdateRecipeStep(
             step_number=1,
@@ -1018,8 +1062,9 @@ def get_full_update_recipe() -> tuple[UpdateRecipeStep, ...]:
             ),
             commands=(
                 "nautical-recovery maintenance",
+                "pacman -Q linux linux-lts nvidia-open nvidia-open-lts",
                 "systemctl --failed",
-                "sudo pacdiff -o",
+                r"sudo find /etc -xdev -type f \( -name '*.pacnew' -o -name '*.pacsave' \) -print",
             ),
         ),
         UpdateRecipeStep(
@@ -1099,5 +1144,5 @@ def run_maintenance_diagnostics(
         pacnew=pacnew,
         pacman_lock=pacman_lock,
         recovery_checks=recovery_checks,
-        update_recipe=get_full_update_recipe(),
+        update_recipe=get_full_update_recipe(mounts),
     )

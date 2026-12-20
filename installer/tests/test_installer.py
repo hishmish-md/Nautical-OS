@@ -1,4 +1,5 @@
 """Offline fixtures only. No device discovery, root, disk writes or mounts."""
+from contextlib import ExitStack
 import hashlib
 import json
 import os
@@ -406,6 +407,34 @@ class DiskTests(TempCase):
                          "rd.luks.name=" + identifier + "=vault")
         with self.assertRaises(InstallError):
             target.encryption(dict(luksUuid=identifier, luksMapperName='bad"$(bad)'))
+
+    def test_uefi_registration_uses_only_the_verified_vm_disk(self):
+        parts = [dict(mountPoint=mount, fs=fs, device=f"/dev/vda{i}", claimed=True)
+                 for i, (mount, fs) in enumerate((("/boot/efi", "fat32"), ("/boot", "ext4"), ("/", "btrfs")), 1)]
+        witness = dict(parts[0], device="/dev/vdb1")
+        for ambiguous in ([witness, *parts], [*parts, witness]):
+            with self.assertRaises(InstallError):
+                target.volumes("/dev/vda", ambiguous)
+
+        root = self.folder / "calamares-root-fixture"
+        esp = root / "boot/efi/EFI"
+        (esp / "Nautical").mkdir(parents=True)
+        (esp / "Nautical/grubx64.efi").write_bytes(b"fixture")
+        inputs = {"partitions": [dict(witness, mountPoint="", claimed=False), *parts],
+                  "rootMountPoint": str(root)}
+        storage = SimpleNamespace(value=inputs.get)
+        with ExitStack() as stack:
+            for name in ("validate_mount", "write_subvolumes", "write_keyboard", "boot_settings",
+                         "command", "write_recovery", "label_boot_menu", "check_boot_files"):
+                stack.enter_context(patch.object(target, name))
+            stack.enter_context(patch.object(target.os.path, "ismount", return_value=True))
+            register = stack.enter_context(patch.object(target, "register_efi_entry"))
+            location, verified = target.mounted_target(storage, {"node": "/dev/vda"})
+            parts[0]["device"] = witness["device"]
+            inputs["partitions"] = [witness]  # A later lookup would now point at the second disk.
+            target.configure(location, verified, storage, lambda _: None)
+            register.assert_called_once_with("/dev/vda1")
+            self.assertEqual((esp / "BOOT/BOOTX64.EFI").read_bytes(), b"fixture")
 
     def test_efi_reinstall_matches_partition_id_and_preserves_other_entries(self):
         guid = "37ecc9f0-436d-4376-82b0-81918a48b511"

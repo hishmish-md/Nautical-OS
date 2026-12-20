@@ -103,8 +103,8 @@ If the installed mapper has another name, use that exact name. A mismatch stops 
 | Root, `/etc`, package database and `/opt` | Snapshot state in a new writable subvolume |
 | `/home` | Current data mounted read-only, with program execution disabled on that mount |
 | `/var/log`, `/var/cache` | Temporary memory-backed filesystems |
-| Docker, model weights, `/boot`, EFI | Existing volumes left unmounted in the clone |
-| Snapper store | Remains nested in the original root. Cleanup and timeline jobs are masked in the clone |
+| Bundled model weights, `/boot`, EFI | Existing volumes left unmounted in the clone |
+| Snapper store | Remains nested in the original root. The clone masks cleanup, timeline jobs and the GRUB snapshot watcher |
 | Networking and graphical login | Standard network, SSH, Docker, Bluetooth and display services are masked in the clone. Keep virtual networking disconnected |
 
 Treat the clone as sensitive. It includes older system configuration and any private files stored in the root snapshot. The helper compares account databases locally to reject a password or group-state rollback. It never prints those files or their digests and never copies or opens private keys individually. Third-party services installed since initial setup are outside the recovery profile's guarantees. A snapshot cannot undo changes in separate data subvolumes or firmware.
@@ -113,7 +113,7 @@ Treat the clone as sensitive. It includes older system configuration and any pri
 
 Both kernels on the separate boot filesystem must match the installed and snapshot module trees. The helper hashes each complete module tree and compares the current and snapshot results. It checks kernel and initramfs headers, menu pairing, root flags, EFI executable headers and matching EFI loader bytes. This is a compatibility check using a trusted local installation. It cannot authenticate a compromised system or reconstruct older initramfs images. If a kernel upgrade has crossed the selected snapshot, the tool refuses the operation.
 
-The exact single-device Nautical layout is required, including a numeric read-only local Snapper snapshot, the original root, all six expected Btrfs subvolumes, matching partition UUIDs on the same disk and at least 8 GiB free. Unexpected mounts, configured swap, other root layouts, partial clones, a writable snapshot or an existing destination cause refusal. A clone is published only after preparation with an atomic no-replace rename. There is no promotion, deletion, automatic disk selection, persistent GRUB change, new boot entry or firmware change.
+The exact single-device Nautical layout is required, including a numeric read-only local Snapper snapshot, the five installed Btrfs mounts (`@`, `@home`, `@cache`, `@log` and `@models`), matching partition UUIDs on the same disk and at least 8 GiB free. Unexpected mounts, configured disk swap, other root layouts, partial clones, a writable snapshot or an existing destination cause refusal. A clone is published only after preparation with an atomic no-replace rename. There is no promotion, deletion, automatic disk selection, persistent GRUB change, new boot entry or firmware change.
 
 ## Integration and rehearsal
 

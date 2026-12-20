@@ -330,6 +330,19 @@ class Rehearsal(unittest.TestCase):
 
 
 class Interfaces(unittest.TestCase):
+    def test_clone_does_not_watch_or_edit_the_installed_snapshot_menu(self):
+        self.assertIn("grub-btrfsd.service", rescue.MASKS)
+        self.assertIn("snapper-cleanup.timer", rescue.MASKS)
+        for encrypted in (False, True):
+            _, fstab, crypttab, _ = metadata(encrypted)
+            proof = SimpleNamespace(settings=rescue.layout(fstab, crypttab, FSID),
+                                    destination="@nautical-rescue-1")
+            rows = {row[1]: row[3].split(",") for row in rescue.table(rescue.rescue_fstab(proof))}
+            for point in ("/boot", "/boot/efi", "/var/lib/nautical/models"):
+                self.assertTrue({"ro", "noauto"} <= set(rows[point]))
+            self.assertIn("ro", rows["/home"])
+            self.assertNotIn("/.snapshots", rows)
+
     def test_devices_share_physical_disk_and_luks_container(self):
         with tempfile.TemporaryDirectory(prefix="nautical-rescue-sysfs-") as folder:
             root = Path(folder)

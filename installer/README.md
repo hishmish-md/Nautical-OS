@@ -14,10 +14,10 @@ Start with a [disposable x86-64 UEFI guest](../docs/try.md) and a dedicated virt
 | Selection | Minimum drive size | Offline payload |
 |---|---:|---|
 | No model | 35 GiB | Desktop and tools with future model import |
-| Light | 80 GiB | Desktop, Light weights, optional GGUF and local runtime |
-| Full | 80 GiB | Desktop, Full weights, optional GGUF and local runtime |
+| Light or Full · Download later | 35 GiB | Standard Desktop and a suggested download for Welcome |
+| Bundled Light or Full on older Complete media | 80 GiB | Desktop, selected weights, optional GGUF and local runtime |
 
-The selection is recorded in `/etc/nautical/model-profile`. Start the selected runtime from the assistant after signing in. No model server starts during installation or login.
+The installed profile is recorded in `/etc/nautical/model-profile`. Download-later choices keep the profile at `none` and record a suggestion in `/etc/nautical/model-suggestion`. Start a model from the assistant after installing or importing it. No model server starts during installation or login.
 
 The keyboard choice is separate from regional formats. When Calamares pairs a non-Latin layout with US, both graphical sessions keep the pair and the group switch. Use your configured shortcut (usually Alt + Shift) to return to US before entering passwords. For paired layouts, early disk unlock and the text console always use US input. Test the US keys with ordinary text and use passwords and a long disk passphrase you can type with those keys. Never enter a passphrase in the keyboard test field.
 
@@ -35,13 +35,15 @@ After confirmation, the installer verifies the selected manifests and checks eve
 |---|---|---|
 | 1 | FAT32, 512 MiB | New EFI partition at `/boot/efi` |
 | 2 | ext4, 2 GiB | Kernels, initramfs and GRUB at `/boot` |
-| 3 | Btrfs, remaining space | Root, home, logs, cache, Docker and model subvolumes, optionally inside LUKS2 |
+| 3 | Btrfs, remaining space | Root, home, logs, cache and model subvolumes, optionally inside LUKS2 |
 
-GRUB installs with `--no-nvram`. The fallback loader is `EFI/BOOT/BOOTX64.EFI`. GRUB's OS discovery and BootNext helper are disabled. The initramfs handles LUKS2 unlock with `sd-encrypt`. No unlock key is copied into the plaintext boot files. Text recovery uses Linux LTS, basic graphics and a regular console login.
+GRUB installs with `--no-nvram`. A separate installer step tries to register **Nautical** for the new EFI partition and append it after existing boot entries. If firmware registration fails, select the new disk in the firmware menu. Its fallback loader is `EFI/BOOT/BOOTX64.EFI`. GRUB's OS discovery and BootNext helper are disabled. The initramfs handles LUKS2 unlock with `sd-encrypt`. No unlock key is copied into the plaintext boot files. Text recovery uses Linux LTS, basic graphics and a regular console login.
 
 Before boot setup, Nautical checks each mounted Btrfs subvolume against the selected disk and records it explicitly in `/etc/fstab`. This also handles Arch KPMcore returning `Btrfs`, which can leave Calamares 3.4.3 with just one generic root entry. An inconsistent device, duplicate mount or partial layout stops setup.
 
 Snapper creates an initial root snapshot. The package database stays inside it. Keep independent backups of user and application data, matching kernels, initramfs and EFI files. Restoring only a root snapshot cannot restore these separate filesystems.
+
+The GRUB snapshots submenu opens a temporary root over a saved snapshot. Changes under `/home` can persist. An older snapshot may lack modules for the kernels currently in `/boot`. Reboot into **Nautical Linux** or **Nautical Linux LTS** before updating packages.
 
 ## Build and integration
 
@@ -64,7 +66,7 @@ The release tarball's detached signature was checked against the maintainer key 
 | `rescue/` | [Prepare a one-boot recovery clone of a matching root snapshot](rescue/README.md) |
 | `tests/` | Filesystem fixtures, upstream schema checks and a synthetic GPT image |
 
-The medium is mounted at `/run/archiso/bootmnt/nautical`. Every installation requires `x86_64/target.sfs` and `x86_64/target.sfs.sha256`. AI profiles additionally need `runtime/runtime.sfs` and its adjacent `.sha256`. Image checksums name the image basename. The target expands into the mounted root and the runtime into `/opt/nautical/runtime`.
+The medium is mounted at `/run/archiso/bootmnt/nautical`. Every installation requires `x86_64/target.sfs` and `x86_64/target.sfs.sha256`. Only bundled AI profiles additionally need `runtime/runtime.sfs` and its adjacent `.sha256`. Image checksums name the image basename. The target expands into the mounted root and the runtime into `/opt/nautical/runtime`.
 
 Each `models/<profile>.sha256` lists files relative to the models directory. Entries belong to `<profile>/` or name its optional `<profile>.gguf` sibling. Only regular model files are accepted. Runtime symlinks belong inside the SquashFS image.
 

@@ -22,7 +22,7 @@ SUBVOLUMES = {"/": "@", "/home": "@home", "/var/cache": "@cache", "/var/log": "@
 KERNELS = {"linux", "linux-lts"}
 MASKS = (
     "snapper-cleanup.timer", "snapper-cleanup.service", "snapper-timeline.timer",
-    "snapper-timeline.service", "snapper-boot.timer", "snapper-boot.service",
+    "snapper-timeline.service", "snapper-boot.timer", "snapper-boot.service", "grub-btrfsd.service",
     "fstrim.timer", "fstrim.service", "NetworkManager.service", "systemd-networkd.service",
     "sshd.socket", "sshd.service", "docker.service", "docker.socket", "containerd.service",
     "bluetooth.service", "systemd-timesyncd.service", "sddm.service",

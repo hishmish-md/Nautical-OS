@@ -45,6 +45,11 @@ def validate_snapshot_description(description: str) -> str:
     return cleaned
 
 
+def saved_snapshot_count(snapshots: list[SnapshotInfo]) -> int:
+    """Keep Snapper's current state (#0) available for diffs, outside backup counts."""
+    return sum(s.number > 0 for s in snapshots)
+
+
 def parse_snapper_csv(stdout: str, config: str = "root") -> list[SnapshotInfo]:
     """Parse Arch Linux `snapper --csvout -c <config> list` output.
 

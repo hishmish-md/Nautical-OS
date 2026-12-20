@@ -2,6 +2,8 @@
 
 Use this on an installed Nautical system with a later Desktop, Complete or [compact update image](../../tools/update-media/README.md) already verified and mounted read-only. Choose the same installation profile. Keep a current backup and close other package managers. The command never mounts or formats anything.
 
+Use the ordinary **Nautical Linux** or **Nautical Linux LTS** boot entry. Preview and apply require the installed writable Btrfs `/@` root. In a temporary snapshot session or rescue clone, reboot into the installed system before updating.
+
 ## Operator steps
 
 Replace `/mnt/release` with the absolute path of the ISO mount. The `nautical` folder should be directly inside it.

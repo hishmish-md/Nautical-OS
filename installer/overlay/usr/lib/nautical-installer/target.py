@@ -15,9 +15,11 @@ SUBVOLUMES = {"/": "/@", "/home": "/@home", "/var/cache": "/@cache",
 
 def volumes(disk, partitions):
     check(DRIVE.fullmatch(disk), "The confirmed disk cannot be identified.")
-    selected = {p["mountPoint"]: p for p in partitions if p.get("mountPoint")}
+    mounted = [p for p in partitions if p.get("mountPoint")]
+    selected = {p["mountPoint"]: dict(p) for p in mounted}
     expected = {"/boot/efi": (1, {"fat32", "vfat"}), "/boot": (2, {"ext4"}), "/": (3, {"btrfs"})}
-    check(selected.keys() == expected.keys(), "The selected partitions differ from Nautical's layout.")
+    check(len(mounted) == len(expected) and selected.keys() == expected.keys(),
+          "The selected partitions differ from Nautical's layout.")
     prefix = disk + ("p" if disk[-1].isdigit() else "")
     for mount, (number, formats) in expected.items():
         part = selected[mount]
@@ -63,7 +65,7 @@ def mounted_target(storage, confirmed):
         validate_mount(root / mount[1:], device, "btrfs", subvolume)
     for mount in ("dev", "proc", "sys", "run"):
         check(os.path.ismount(root / mount), f"The /{mount} mount is missing.")
-    return root, root_part
+    return root, parts
 
 
 def filesystem_id(path):
@@ -357,10 +359,11 @@ def register_efi_entry(esp_device):
         return
 
 
-def configure(root, part, storage, progress):
+def configure(root, parts, storage, progress):
     def inside(*args):
         command("chroot", root, *args)
 
+    part = parts["/"]
     write_subvolumes(root, part)
     write_keyboard(root, storage.value("keyboardLayout"), storage.value("keyboardVariant"))
     boot_settings(root, part)
@@ -386,9 +389,8 @@ def configure(root, part, storage, progress):
     fallback = esp / "BOOT"
     fallback.mkdir(exist_ok=True)
     shutil.copyfile(esp / "Nautical/grubx64.efi", fallback / "BOOTX64.EFI")
-    efi_parts = [p["device"] for p in storage.value("partitions") if p.get("mountPoint") == "/boot/efi"]
-    if efi_parts:
-        register_efi_entry(efi_parts[0])
+    # Use the same ESP validated against the confirmed disk and live mounts.
+    register_efi_entry(parts["/boot/efi"]["device"])
     write_recovery(root, part)
     inside("grub-mkconfig", "-o", "/boot/grub/grub.cfg")
     label_boot_menu(root)

@@ -23,6 +23,7 @@ from .snapper import (
     create_root_snapshot,
     diff_snapshots,
     list_snapshots,
+    saved_snapshot_count,
 )
 from .system_probe import probe_system
 
@@ -916,7 +917,8 @@ def launch_gui(argv: Optional[list[str]] = None) -> int:
             snap_err: Optional[str],
         ) -> None:
             self._clear_listbox(self.snap_listbox)
-            self.snap_create_btn.set_sensitive(st.snapper_installed and st.pkexec_installed)
+            self.snap_create_btn.set_sensitive(st.snapper_installed and st.pkexec_installed
+                                               and st.root_fstype == "btrfs" and st.root_subvol in ("@", "/@"))
             self.diff_btn.set_sensitive(st.snapper_installed)
 
             if snap_err:
@@ -926,11 +928,11 @@ def launch_gui(argv: Optional[list[str]] = None) -> int:
                 )
                 return
 
-            self.snap_state_badge.set_text(f"{len(snaps)} snapshot(s)")
+            count = saved_snapshot_count(snaps)
+            self.snap_state_badge.set_text(f"{count} saved")
             self.snap_message_label.set_text(
-                "Showing read-only list for Snapper config 'root'."
-                if snaps
-                else "No snapshots found yet for Snapper config 'root'."
+                "Saved root snapshots. Entry #0 is the running system." if count
+                else "No saved root snapshots. Entry #0 is the running system."
             )
             for s in snaps:
                 row_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
