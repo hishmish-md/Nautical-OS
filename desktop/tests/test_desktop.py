@@ -321,14 +321,15 @@ class TestNauticalDesktop(unittest.TestCase):
         self.assertEqual(wb["custom/files"]["on-click"], "thunar")
         self.assertEqual(wb["custom/terminal"]["on-click"], "kitty")
         self.assertEqual(wb["network"]["on-click"], "nm-connection-editor")
-        # BUG-13: streaming metrics + signal-driven theme/voice modules (no tight polling forks)
+        # Streaming metrics, signal-only theme and immediate mic key feedback.
         self.assertEqual(wb["custom/metrics"]["exec"], "nautical-bar-metrics --watch")
         self.assertNotIn("interval", wb["custom/metrics"])
         self.assertEqual(wb["custom/metrics"]["restart-interval"], 2)
         self.assertEqual(wb["custom/theme"].get("signal"), 8)
         self.assertNotIn("interval", wb["custom/theme"])
         self.assertEqual(wb["custom/voice"].get("signal"), 9)
-        self.assertNotIn("interval", wb["custom/voice"])
+        # Headset hotplug and mixer changes do not emit our Waybar signal.
+        self.assertEqual(wb["custom/voice"].get("interval"), 10)
 
     def test_hyprland_selects_a_single_vm_compatible_authentication_agent(self) -> None:
         config = (SKEL_CFG / "hypr" / "hyprland.lua").read_text(encoding="utf-8")

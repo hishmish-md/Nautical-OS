@@ -101,9 +101,10 @@
   },
 
   "custom/voice": {
-    "exec": "volume=$(wpctl get-volume @DEFAULT_AUDIO_SOURCE@ 2>/dev/null) || volume=; case \"$volume\" in '') printf '{\"text\":\"󰍭\",\"tooltip\":\"No microphone detected. Right-click to check sound devices.\",\"class\":\"unavailable\"}' ;; *MUTED*) printf '{\"text\":\"󰍭\",\"tooltip\":\"Microphone muted — Left-click: Voice (SUPER + Shift + A) | Right-click: Unmute mic\",\"class\":\"muted\"}' ;; *) printf '{\"text\":\"󰍬\",\"tooltip\":\"Voice input — Left-click: Voice (SUPER + Shift + A) | Right-click: Mute mic\",\"class\":\"ready\"}' ;; esac",
+    "exec": "volume=$(LC_ALL=C wpctl get-volume @DEFAULT_AUDIO_SOURCE@ 2>/dev/null) || volume=; case \"$volume\" in '') printf '{\"text\":\"󰍭\",\"tooltip\":\"No microphone detected. Right-click to check sound devices.\",\"class\":\"unavailable\"}' ;; *MUTED*) printf '{\"text\":\"󰍭\",\"tooltip\":\"Microphone muted — Left-click: Voice (SUPER + Shift + A) | Right-click: Unmute mic\",\"class\":\"muted\"}' ;; *) printf '{\"text\":\"󰍬\",\"tooltip\":\"Voice input — Left-click: Voice (SUPER + Shift + A) | Right-click: Mute mic\",\"class\":\"ready\"}' ;; esac",
     "return-type": "json",
     "signal": 9,
+    "interval": 10,
     "on-click": "nautical-launch-ui --voice",
     "on-click-right": "if wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle; then pkill -RTMIN+9 waybar || true; else pavucontrol; fi"
   },

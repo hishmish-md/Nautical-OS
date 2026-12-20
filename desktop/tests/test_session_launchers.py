@@ -21,6 +21,32 @@ SHELL = Path("/bin/bash") if os.name == "posix" else Path(
 
 @unittest.skipUnless(SHELL.is_file(), "Requires Bash for the shell fixtures")
 class SessionStartTest(unittest.TestCase):
+    def test_waybar_resamples_external_source_changes_without_toggling(self):
+        config = OVERLAY / "etc/skel/.config/waybar/config.jsonc"
+        voice = json.loads(config.read_text(encoding="utf-8"))["custom/voice"]
+        # Simulate consecutive scheduler ticks. Only the fake default source
+        # changes between readings, with no Waybar click or keyboard signal.
+        mocks = r"""
+            wpctl() {
+                [ "$*" = 'get-volume @DEFAULT_AUDIO_SOURCE@' ] || exit 2
+                [ "$LC_ALL" = C ] || exit 3
+                case "$source" in
+                    absent) return 1 ;;
+                    muted) echo 'Volume: 0.50 [MUTED]' ;;
+                    connected) echo 'Volume: 0.50' ;;
+                esac
+            }
+            for source in absent connected muted connected absent; do
+        """
+        probe = mocks + voice["exec"] + "\n echo; done"
+        result = subprocess.run(
+            [SHELL, "--noprofile", "--norc", "-c", probe],
+            env={**os.environ, "LC_ALL": "POSIX"}, capture_output=True, text=True,
+            encoding="utf-8", check=True, timeout=5,
+        )
+        self.assertEqual([json.loads(line)["class"] for line in result.stdout.splitlines()],
+                         ["unavailable", "ready", "muted", "ready", "unavailable"])
+
     def test_waybar_handles_missing_microphone_without_claiming_voice_is_ready(self):
         config = OVERLAY / "etc/skel/.config/waybar/config.jsonc"
         voice = json.loads(config.read_text(encoding="utf-8"))["custom/voice"]
