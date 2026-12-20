@@ -61,9 +61,12 @@ deny = 8
 fail_interval = 300
 unlock_time = 120
 EOF
-for service in sddm NetworkManager bluetooth systemd-timesyncd nautical-session-default nvidia-suspend nvidia-resume nvidia-hibernate; do
+for service in sddm NetworkManager bluetooth systemd-timesyncd nautical-session-default; do
     systemctl --root "$root" enable "$service.service"
 done
+# Both packaged open modules support kernel suspend notifications. Do not
+# invoke the older /proc mechanism as well on freshly installed machines.
+systemctl --root "$root" disable nvidia-{suspend,resume,hibernate,suspend-then-hibernate}.service
 systemctl --root "$root" enable fstrim.timer
 for user_unit in nautical-model.service nautical-model-idle.timer llama-server.service nautical-diagnostics.timer swaync.service; do
     if [[ -f "$root/usr/lib/systemd/user/$user_unit" ]]; then
@@ -130,7 +133,15 @@ for bin in grub-install snapper "${programs[@]}"; do
 done
 for k in linux linux-lts; do test -s "$root/boot/vmlinuz-$k"; done
 for path in "$root"/usr/lib/modules/*/pkgbase; do
-    find "$(dirname "$path")" -name 'nvidia.ko*' -print -quit | grep -q .
+    module=$(find "$(dirname "$path")" -name 'nvidia.ko*' -print -quit)
+    [[ -s "$module" ]] || { echo "Missing NVIDIA driver for $path" >&2; exit 1; }
+    parameters=$(modinfo -F parm "$module")
+    for param in UseKernelSuspendNotifiers PreserveVideoMemoryAllocations TemporaryFilePath; do
+        grep -q "^NVreg_$param:" <<< "$parameters" || {
+            echo "Missing NVreg_$param support in $module" >&2
+            exit 1
+        }
+    done
 done
 "${local_db[@]}" -Q > "$job/payload/packages.txt"
 catalog json > "$job/payload/profile.json"
