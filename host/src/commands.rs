@@ -238,8 +238,10 @@ pub fn workbench() -> Check<String> {
     run(cmd, 6)
 }
 
+pub const DOCKER_PATH: &str = "/usr/bin/docker";
+
 fn docker_command(scope: Scope) -> Command {
-    let mut cmd = probe("/usr/bin/docker");
+    let mut cmd = probe(DOCKER_PATH);
     let endpoint = format!("unix://{}", scope.socket());
     cmd.env("DOCKER_HOST", &endpoint).args([
         "--host",
@@ -331,6 +333,8 @@ mod tests {
     #[test]
     fn fixed_docker_scope() {
         let cmd = docker_command(Scope::System);
+        assert_eq!(cmd.get_program(), DOCKER_PATH);
+        assert_eq!(DOCKER_PATH, "/usr/bin/docker");
         let args: Vec<_> = cmd.get_args().collect();
         assert_eq!(
             args,

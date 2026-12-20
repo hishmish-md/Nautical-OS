@@ -37,6 +37,16 @@ impl Pane {
         Self::Development,
         Self::Recovery,
     ];
+    fn available(self, docker_cli: bool) -> bool {
+        self != Self::Containers || docker_cli
+    }
+    fn resolve(self, docker_cli: bool) -> Self {
+        if self.available(docker_cli) {
+            self
+        } else {
+            Self::Overview
+        }
+    }
     fn title(self) -> &'static str {
         match self {
             Self::Overview => "Overview",
@@ -155,7 +165,12 @@ impl Host {
         header.set_decoration_layout(Some(":minimize,maximize,close"));
         let title = gtk::Label::new(Some("Nautical Host"));
         title.add_css_class("strong");
-        header.set_title_widget(Some(&title));
+        let timestamp = gtk::Label::new(None);
+        timestamp.add_css_class("status");
+        let titles = column(0);
+        titles.append(&title);
+        titles.append(&timestamp);
+        header.set_title_widget(Some(&titles));
         let manual = action("accessories-dictionary-symbolic", "Handbook", "flat");
         manual.set_sensitive(Link::Handbook.available());
         if !manual.is_sensitive() {
@@ -165,9 +180,7 @@ impl Host {
         }
         header.pack_start(&manual);
         let refresh = action("view-refresh-symbolic", "Refresh", "flat");
-        refresh.set_tooltip_text(Some(
-            "Read local status again. Docker counts require a separate click.",
-        ));
+        refresh.set_tooltip_text(Some("Read local status again (F5 or Ctrl+R)."));
         let busy = gtk::Spinner::new();
         header.pack_end(&refresh);
         header.pack_end(&busy);
@@ -183,13 +196,6 @@ impl Host {
                 (p, b)
             })
             .collect::<Vec<_>>();
-        let spacer = column(0);
-        spacer.set_hexpand(true);
-        nav.append(&spacer);
-        let timestamp = gtk::Label::new(None);
-        timestamp.add_css_class("status");
-        timestamp.set_ellipsize(gtk::pango::EllipsizeMode::End);
-        nav.append(&timestamp);
         shell.append(&nav);
         let message = label("", "message");
         message.set_visible(false);
@@ -261,8 +267,8 @@ impl Host {
             }
             glib::Propagation::Proceed
         });
-        host.show(Pane::Overview);
         host.update();
+        host.show(Pane::Overview);
         host
     }
     fn cancel_graphics_probe(&self) {
@@ -389,33 +395,38 @@ impl Host {
                     host.timestamp.set_text(&format!("As of {stamp}"));
                 }
                 host.data.replace(Some(data));
-                if host.active.get() != Pane::Graphics {
-                    host.show(host.active.get());
-                }
             } else {
                 host.timestamp.set_text("Refresh failed");
                 host.data.replace(None);
-                if host.active.get() != Pane::Graphics {
-                    clear(&host.content);
-                    host.content
-                        .append(&stripe("The local check did not finish. Refresh to retry."));
-                }
+            }
+            if host.active.get() == Pane::Graphics {
+                // Keep the active sample and scroll position on a host refresh.
+                host.sync_tabs(Pane::Graphics);
+            } else {
+                host.show(host.active.get());
             }
         });
     }
-    fn show(self: &Rc<Self>, selected: Pane) {
-        let previous = self.active.replace(selected);
-        if previous == Pane::Graphics && selected != Pane::Graphics {
-            self.cancel_graphics_probe();
-        }
-        self.message.set_visible(false);
+    fn sync_tabs(&self, requested: Pane) -> Pane {
+        let docker_cli = self.data.borrow().as_ref().is_some_and(|d| d.docker_cli);
+        let selected = requested.resolve(docker_cli);
         for (page, button) in &self.tabs {
+            button.set_visible(page.available(docker_cli));
             if selected == *page {
                 button.add_css_class("current");
             } else {
                 button.remove_css_class("current");
             }
         }
+        selected
+    }
+    fn show(self: &Rc<Self>, selected: Pane) {
+        let selected = self.sync_tabs(selected);
+        let previous = self.active.replace(selected);
+        if previous == Pane::Graphics && selected != Pane::Graphics {
+            self.cancel_graphics_probe();
+        }
+        self.message.set_visible(false);
         clear(&self.content);
         if selected == Pane::Graphics {
             graphics::render(self);
@@ -423,12 +434,16 @@ impl Host {
             let data = self.data.borrow();
             if let Some(data) = data.as_ref() {
                 pages::render(self, data, selected);
+            } else if self.refresh.is_sensitive() {
+                self.content
+                    .append(&stripe("The local check did not finish. Refresh to retry."));
             } else {
                 self.content.append(&crate::art::banner(
                     "Reading local status…",
                     self.dark.get(),
                 ));
-                self.content.append(&stripe("Checking resource use and installed services. Docker containers are read only by request."));
+                self.content
+                    .append(&stripe("Checking resource use and installed services."));
             }
         }
         self.scroll.vadjustment().set_value(0.);
@@ -453,6 +468,20 @@ pub fn run() -> glib::ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn optional_container_tab_tracks_cli_across_refreshes() {
+        for page in Pane::ALL {
+            assert!(page.available(true));
+            assert_eq!(page.resolve(true), page);
+            if page == Pane::Containers {
+                assert!(!page.available(false));
+                assert_eq!(page.resolve(false), Pane::Overview);
+            } else {
+                assert!(page.available(false));
+                assert_eq!(page.resolve(false), page);
+            }
+        }
+    }
     #[test]
     fn supported_session_themes() {
         let dir = tempfile::tempdir().unwrap();

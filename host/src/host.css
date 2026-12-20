@@ -34,8 +34,8 @@ window.host {
 .host button.flat:hover {background: @over; color: @ink;}
 .host button.primary {background: @accent; color: @onaccent; border-color: @accent;}
 .host button.primary:hover {background: @focus; border-color: @focus;}
-.host .tabs {padding: 7px 20px; background: @surface; border-bottom: 1px solid @edge;}
-.host button.tab {border-color: transparent; background: transparent; color: @muted; font-size: 14px; padding: 7px 9px;}
+.host .tabs {padding: 7px 14px; background: @surface; border-bottom: 1px solid @edge;}
+.host button.tab {border-color: transparent; background: transparent; color: @muted; font-size: 14px; padding: 7px 8px;}
 .host button.tab:hover {color: @ink; background: @over;}
 .host button.tab.current {background: @selection; color: @accent; font-weight: 660;}
 .host .hero-title {font-size: 29px; color:white; letter-spacing:-0.8px; font-weight: 720;}

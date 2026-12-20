@@ -124,7 +124,11 @@ fn overview(host: &Rc<Host>, data: &Overview) {
     v.append(&pair(&developer, &backup));
     let bottom = row(12);
     let info = label(
-        "Read-only checks. Open Containers to request local Docker counts.",
+        if data.docker_cli {
+            "Open Containers to check access to local Docker services."
+        } else {
+            "Read-only snapshot. Select Refresh for a new sample."
+        },
         "muted",
     );
     info.set_hexpand(true);
@@ -301,20 +305,20 @@ fn engine(host: &Rc<Host>, data: &Overview, scope: Scope) -> gtk::Box {
     };
     let description = match availability {
         Ok(()) => "Service active. The local socket is accessible to your account.",
-        Err(Missing::Absent) => "The Docker client or service is not installed in this scope.",
-        Err(Missing::NotRunning) => {
-            "Docker is not active in this scope. No socket will be contacted."
-        }
+        Err(Missing::Absent) => "No Docker client or service detected here. Refresh after setup.",
+        Err(Missing::NotRunning) => "Service inactive. Refresh when the service is running.",
         Err(_) => {
             "The service or socket is inaccessible. This check never requests more privileges."
         }
     };
     let line = row(14);
     line.append(&heading(title, description));
-    let go = button("Read counts", "");
-    go.set_sensitive(availability.is_ok());
-    line.append(&go);
     panel.append(&line);
+    if availability.is_err() {
+        return panel;
+    }
+    let go = button("Read counts", "");
+    line.append(&go);
     let result = column(9);
     result.set_visible(false);
     panel.append(&result);

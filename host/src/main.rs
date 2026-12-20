@@ -19,6 +19,7 @@ pub struct Overview {
     pub user: UnitSet,
     pub recovery: Recovery,
     pub tools: Check<Workbench>,
+    pub docker_cli: bool,
 }
 
 impl Overview {
@@ -35,6 +36,7 @@ impl Overview {
                 user: user.join().expect("session probes"),
                 recovery,
                 tools: tools.join().expect("workbench status"),
+                docker_cli: commands::installed(commands::DOCKER_PATH),
             }
         })
     }
@@ -88,7 +90,9 @@ impl Overview {
             },
             self.tool_summary()
         );
-        println!("Docker counts are available by request in the graphical overview.");
+        if self.docker_cli {
+            println!("Open Containers in Nautical Host to check access to local Docker services.");
+        }
     }
 }
 fn main() -> glib::ExitCode {

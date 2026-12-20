@@ -285,7 +285,7 @@ pub struct Containers {
 }
 impl Containers {
     pub fn access(scope: Scope, activity: Activity) -> Check<()> {
-        if !commands::installed("/usr/bin/docker") || activity == Activity::Missing {
+        if !commands::installed(commands::DOCKER_PATH) || activity == Activity::Missing {
             return Err(Missing::Absent);
         }
         if activity == Activity::Unknown {
