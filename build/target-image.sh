@@ -53,6 +53,14 @@ EOF
 sed -i 's/^#en_US.UTF-8 UTF-8/en_US.UTF-8 UTF-8/' "$root/etc/locale.gen"
 printf 'LANG=en_US.UTF-8\n' > "$root/etc/locale.conf"
 arch-chroot "$root" locale-gen
+cat > "$root/etc/security/faillock.conf" <<'EOF'
+# Nautical OS — Relaxed faillock thresholds (WATCH-02).
+# Prevents accidental US/Arabic layout typos from silently locking out sudo
+# while preserving brute-force protection.
+deny = 8
+fail_interval = 300
+unlock_time = 120
+EOF
 for service in sddm NetworkManager bluetooth systemd-timesyncd nautical-session-default nvidia-suspend nvidia-resume nvidia-hibernate; do
     systemctl --root "$root" enable "$service.service"
 done
