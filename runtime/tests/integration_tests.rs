@@ -545,7 +545,7 @@ fn validated_vllm_035_argv_nf4_awq_and_cpu_fallbacks() {
         assert_eq!(flag("--parallel"), slots.to_string());
         assert_eq!(flag("--ctx-size"), cpu.effective_context_length.to_string());
         assert_eq!(flag("--cache-ram"), "0");
-        for option in ["--no-slots", "--no-webui", "--metrics", "--kv-unified"] {
+        for option in ["--no-slots", "--no-ui", "--no-cache-idle-slots", "--metrics", "--kv-unified"] {
             assert!(cpu.args.iter().any(|item| item == option));
         }
     }
@@ -1333,6 +1333,8 @@ fn bug10_tmp_paths_isolated_from_private_tmp() {
             source_repo: None,
             source_file: None,
             source_revision: None,
+            verified_size: None,
+            verified_mtime_secs: None,
         },
     );
     cfg.save(&paths).unwrap();
@@ -1404,6 +1406,9 @@ fn bug11_llama_server_api_key_and_cors_restriction() {
     assert!(spec.args.windows(2).any(|w| w[0] == "--api-key-file" && w[1] == key_path.to_string_lossy()));
     assert!(spec.args.windows(2).any(|w| w[0] == "--cors-origins" && w[1] == format!("http://127.0.0.1:{}", paths.port)));
     assert!(spec.args.iter().any(|a| a == "--no-cors-credentials"));
+    assert!(spec.args.iter().any(|a| a == "--no-ui"));
+    assert!(!spec.args.iter().any(|a| a == "--no-webui"));
+    assert!(spec.args.iter().any(|a| a == "--no-cache-idle-slots"));
 
     let _ = fs::remove_dir_all(&tmp);
 }

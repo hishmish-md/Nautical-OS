@@ -577,38 +577,72 @@ fn resolve_target_payloads(
     }
 }
 
+fn file_stamp(path: &Path) -> Option<(u64, u64)> {
+    let meta = std::fs::metadata(path).ok()?;
+    if !meta.is_file() {
+        return None;
+    }
+    let mtime = meta
+        .modified()
+        .ok()?
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?
+        .as_secs();
+    Some((meta.len(), mtime))
+}
+
 fn verify_selected_checksums(
     selected: &SelectedLaunch,
     custom_entry: Option<&CustomModelEntry>,
-) -> Result<String> {
+    state: &RuntimeState,
+) -> Result<(String, Option<(u64, u64)>)> {
+    let stamp = (selected.inspection.format == ModelFormat::Gguf)
+        .then(|| file_stamp(&selected.inspection.canonical_path))
+        .flatten();
+
     if let Some(entry) = custom_entry {
         if entry.checksums.is_empty() {
-            return Ok("skipped (no checksums recorded at import)".into());
+            return Ok(("skipped (no checksums recorded at import)".into(), None));
+        }
+        if let Some((sz, mt)) = stamp {
+            if entry.verified_size == Some(sz) && entry.verified_mtime_secs == Some(mt) {
+                return Ok(("verified (cached size+mtime unchanged)".into(), Some((sz, mt))));
+            }
         }
         let base_dir = match entry.format {
             ModelFormat::HuggingFace => entry.path.as_path(),
             ModelFormat::Gguf => entry.path.parent().unwrap_or_else(|| Path::new(".")),
         };
         verify_checksum_map(base_dir, &entry.checksums)?;
-        return Ok(format!("verified ({} files)", entry.checksums.len()));
+        return Ok((format!("verified ({} files)", entry.checksums.len()), stamp));
+    }
+
+    if let Some((sz, mt)) = stamp {
+        if state.verified_model_path.as_deref() == Some(selected.inspection.canonical_path.as_path())
+            && state.verified_model_size == Some(sz)
+            && state.verified_model_mtime_secs == Some(mt)
+        {
+            return Ok(("verified (cached size+mtime unchanged)".into(), Some((sz, mt))));
+        }
     }
 
     match selected.inspection.format {
         ModelFormat::HuggingFace => {
             match verify_directory_manifest(&selected.inspection.canonical_path)? {
-                Some(n) => Ok(format!("verified ({n} files from manifest)")),
-                None => Ok("no manifest present".into()),
+                Some(n) => Ok((format!("verified ({n} files from manifest)"), None)),
+                None => Ok(("no manifest present".into(), None)),
             }
         }
         ModelFormat::Gguf => match verify_gguf_sidecar(&selected.inspection.canonical_path)? {
-            Some(n) => Ok(format!("verified ({n} files from sidecar)")),
-            None => Ok("no sidecar checksum present".into()),
+            Some(n) => Ok((format!("verified ({n} files from sidecar)"), stamp)),
+            None => Ok(("no sidecar checksum present".into(), None)),
         },
     }
 }
 
 fn cmd_start<W: Write>(opts: StartOptions, paths: &RuntimePaths, out: &mut W) -> Result<()> {
-    let cfg = UserConfig::load(paths)?;
+    let mut cfg = UserConfig::load(paths)?;
+    let mut state = RuntimeState::load(paths).unwrap_or_default();
     let caps = RuntimeCapabilities::detect(paths);
 
     let (target_label, custom_name, payloads, custom_entry) =
@@ -633,10 +667,10 @@ fn cmd_start<W: Write>(opts: StartOptions, paths: &RuntimePaths, out: &mut W) ->
     )?;
 
     let verify = cfg.preferences.verify_checksums && !opts.no_verify;
-    let checksum_note = if verify {
-        verify_selected_checksums(&selected, custom_entry.as_ref())?
+    let (checksum_note, verified_stamp) = if verify {
+        verify_selected_checksums(&selected, custom_entry.as_ref(), &state)?
     } else {
-        "skipped (--no-verify or disabled in config)".into()
+        ("skipped (--no-verify or disabled in config)".into(), None)
     };
 
     if is_private_tmp_path(&selected.inspection.canonical_path) {
@@ -671,12 +705,11 @@ fn cmd_start<W: Write>(opts: StartOptions, paths: &RuntimePaths, out: &mut W) ->
         return Ok(());
     }
 
-    // Persist desired state and reset idle accounting BEFORE starting/restarting systemd service.
-    let mut state = RuntimeState::load(paths).unwrap_or_default();
+    // Persist desired state and reset idle accounting / stale PID BEFORE starting/restarting systemd service.
     let switching = state.desired_target.as_deref().is_some()
         && state.desired_target.as_deref() != Some(target_label.as_str());
     state.desired_target = Some(target_label.clone());
-    state.desired_custom_name = custom_name;
+    state.desired_custom_name = custom_name.clone();
     state.desired_cpu_only = opts.cpu_only;
     state.desired_provider = Some(selected.provider);
     state.requested_provider = Some(preference);
@@ -688,10 +721,27 @@ fn cmd_start<W: Write>(opts: StartOptions, paths: &RuntimePaths, out: &mut W) ->
         .or(opts.gpu_memory_utilization);
     state.desired_cpu_threads = opts.cpu_threads;
     state.verify_checksums = verify;
+    state.active_provider = None;
+    state.active_pid = None;
     state.started_at_epoch = None;
     state.last_activity_epoch = None;
     state.last_request_counter = None;
     state.consecutive_metrics_failures = 0;
+    if let Some((sz, mt)) = verified_stamp {
+        if let Some(alias) = custom_name.as_deref() {
+            if let Some(entry) = cfg.custom_models.get_mut(alias) {
+                if entry.verified_size != Some(sz) || entry.verified_mtime_secs != Some(mt) {
+                    entry.verified_size = Some(sz);
+                    entry.verified_mtime_secs = Some(mt);
+                    let _ = cfg.save(paths);
+                }
+            }
+        } else {
+            state.verified_model_path = Some(selected.inspection.canonical_path.clone());
+            state.verified_model_size = Some(sz);
+            state.verified_model_mtime_secs = Some(mt);
+        }
+    }
     if switching {
         state.last_stop_reason = Some("switch".into());
     }
@@ -1036,10 +1086,12 @@ fn cmd_import<W: Write>(opts: ImportOptions, paths: &RuntimePaths, out: &mut W) 
         imported_at_epoch: now_epoch_secs(),
         total_bytes,
         checksums: checksums.clone(),
-        source_repo: None,
-        source_file: None,
-        source_revision: None,
-    };
+            source_repo: None,
+            source_file: None,
+            source_revision: None,
+            verified_size: None,
+            verified_mtime_secs: None,
+        };
 
     let mut cfg = UserConfig::load(paths)?;
     let set_as_default = opts.set_default || cfg.active_custom.is_none();
@@ -1206,7 +1258,7 @@ fn cmd_serve(paths: &RuntimePaths) -> Result<()> {
     )?;
 
     if state.verify_checksums && cfg.preferences.verify_checksums {
-        let _ = verify_selected_checksums(&selected, custom_entry.as_ref())?;
+        let _ = verify_selected_checksums(&selected, custom_entry.as_ref(), &state)?;
     }
 
     let api_key_file = if selected.provider == crate::config::ProviderKind::LlamaServer {

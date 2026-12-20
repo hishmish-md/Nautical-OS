@@ -47,6 +47,11 @@ class ClipboardSettings:
 
 
 @dataclass(frozen=True)
+class InputSettings:
+    middle_button_scroll: bool = False
+
+
+@dataclass(frozen=True)
 class ToolAction:
     key: str
     title: str
@@ -140,6 +145,15 @@ def load_clipboard_settings(config_dir: Path | None = None) -> ClipboardSettings
     )
 
 
+def load_input_settings(config_dir: Path | None = None) -> InputSettings:
+    inp = _read(desktop_settings_path(config_dir)).get("input")
+    if not isinstance(inp, dict):
+        return InputSettings()
+    return InputSettings(
+        middle_button_scroll=_boolean(inp, "middle_button_scroll", False),
+    )
+
+
 def read_active_theme(config_dir: Path | None = None) -> str:
     base = config_dir or xdg_config_home()
     theme = _read(base / "nautical" / "theme.toml").get("active")
@@ -229,6 +243,12 @@ def save_clipboard_settings(settings: ClipboardSettings, config_dir: Path | None
         "enabled": settings.enabled,
         "mode": "persistent" if settings.mode == "persistent" else "session",
         "record_images": settings.record_images,
+    })
+
+
+def save_input_settings(settings: InputSettings, config_dir: Path | None = None) -> Path:
+    return _save(desktop_settings_path(config_dir), "input", {
+        "middle_button_scroll": bool(settings.middle_button_scroll),
     })
 
 

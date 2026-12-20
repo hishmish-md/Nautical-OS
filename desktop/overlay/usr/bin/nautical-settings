@@ -809,6 +809,18 @@ class NauticalSettingsWindow(Gtk.ApplicationWindow):
         group = self._tool_group("devices", "Display and audio")
         self._display_status = text("", "muted")
         group.append(self._display_status)
+        if backend.session_name() != "x11":
+            input_prefs = backend.load_input_settings()
+            scroll_row = row(12)
+            scroll_row.append(words(
+                "Middle-click scrolling (Hyprland)",
+                "Hold middle button and move pointer to scroll. Reloads Hyprland via nautical-theme.",
+            ))
+            scroll_switch = Gtk.Switch(valign=Gtk.Align.CENTER)
+            scroll_switch.set_active(input_prefs.middle_button_scroll)
+            scroll_switch.connect("state-set", self._toggle_middle_button_scroll)
+            scroll_row.append(scroll_switch)
+            add_row(group, scroll_row)
         box.append(group)
         box.append(self._tool_group("connectivity", "Connections"))
         details = Gtk.Expander(label="Session details")
@@ -855,6 +867,14 @@ class NauticalSettingsWindow(Gtk.ApplicationWindow):
 
         if hasattr(viewport, "scroll_to"):
             expander.add_tick_callback(next_frame)
+
+    def _toggle_middle_button_scroll(self, _switch, active):
+        try:
+            backend.save_input_settings(backend.InputSettings(middle_button_scroll=bool(active)))
+            backend.apply_theme_command("apply")
+        except (OSError, ValueError):
+            return True
+        return False
 
     def _describe_displays(self):
         monitors = self.get_display().get_monitors()

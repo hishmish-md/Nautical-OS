@@ -301,6 +301,13 @@ class TestNauticalDesktop(unittest.TestCase):
         session_init = (BIN_DIR / "nautical-session-init").read_text(encoding="utf-8")
         self.assertIn("chmod u+w", session_init)
 
+        # POLISH-03 / POLISH-08: monitors.lua + monitors.conf bridge, user.lua, middle-button scroll
+        self.assertIn("monitors.lua", lua_text)
+        self.assertIn("monitors.conf", lua_text)
+        self.assertIn('pcall(dofile, xdg_config .. "/hypr/user.lua")', lua_text)
+        self.assertIn('scroll_method = theme.middle_button_scroll and "on_button_down" or nil', lua_text)
+        self.assertIn("scroll_button = theme.middle_button_scroll and 274 or nil", lua_text)
+
     def test_bar_metrics_payload_builder(self) -> None:
         mod = load_python_module_from_path("nautical_bar_metrics_test", BIN_DIR / "nautical-bar-metrics")
         payload = mod.build_payload(7, (2.4, 16.0), (1.1, 16.0))

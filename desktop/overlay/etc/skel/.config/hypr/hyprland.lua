@@ -28,6 +28,7 @@ local theme = {
     inactive_opacity = 0.85,
     animations_enabled = true,
     reduced_motion = false,
+    middle_button_scroll = false,
     border_active = { colors = {"rgba(3b82f6eb)", "rgba(8ec5ffd9)"}, angle = 45 },
     border_inactive = "rgba(1e2b428c)",
     shadow = "rgba(04070d73)",
@@ -94,13 +95,58 @@ hl.env("HYPRCURSOR_SIZE", "24")
 -----------------------
 ---- MONITORS ---------
 -----------------------
--- Multi-monitor and HiDPI auto layout
-hl.monitor({
-    output = "",
-    mode = "preferred",
-    position = "auto",
-    scale = "auto",
-})
+-- Multi-monitor and HiDPI layout (POLISH-03):
+-- 1) Load user-writable ~/.config/hypr/monitors.lua if it defines monitors.
+-- 2) Otherwise parse ~/.config/hypr/monitors.conf written by nwg-displays.
+-- 3) Fall back to automatic preferred layout only when neither defines rules.
+local custom_monitors_loaded = false
+local orig_hl_monitor = hl.monitor
+local function tracking_monitor(spec)
+    custom_monitors_loaded = true
+    return orig_hl_monitor(spec)
+end
+
+local monitors_lua_path = xdg_config .. "/hypr/monitors.lua"
+if file_exists(monitors_lua_path) then
+    hl.monitor = tracking_monitor
+    pcall(dofile, monitors_lua_path)
+    hl.monitor = orig_hl_monitor
+end
+
+if not custom_monitors_loaded then
+    local monitors_conf = io.open(xdg_config .. "/hypr/monitors.conf", "r")
+    if monitors_conf then
+        for line in monitors_conf:lines() do
+            local body = line:match("^%s*monitor%s*=%s*(.-)%s*$")
+            if body and body ~= "" and not line:match("^%s*#") then
+                local parts = {}
+                for field in (body .. ","):gmatch("([^,]*),") do
+                    table.insert(parts, field:match("^%s*(.-)%s*$"))
+                end
+                if #parts >= 4 and parts[1] ~= "" then
+                    local spec = {
+                        output = parts[1],
+                        mode = parts[2] ~= "" and parts[2] or "preferred",
+                        position = parts[3] ~= "" and parts[3] or "auto",
+                        scale = parts[4] ~= "" and parts[4] or "auto",
+                    }
+                    custom_monitors_loaded = true
+                    orig_hl_monitor(spec)
+                end
+            end
+        end
+        monitors_conf:close()
+    end
+end
+
+if not custom_monitors_loaded then
+    orig_hl_monitor({
+        output = "",
+        mode = "preferred",
+        position = "auto",
+        scale = "auto",
+    })
+end
 
 -----------------------
 ---- CORE CONFIG ------
@@ -157,6 +203,8 @@ hl.config({
         accel_profile = "flat",
         repeat_rate = 35,
         repeat_delay = 240,
+        scroll_method = theme.middle_button_scroll and "on_button_down" or nil,
+        scroll_button = theme.middle_button_scroll and 274 or nil,
         touchpad = {
             natural_scroll = true,
             tap_to_click = true,
@@ -439,3 +487,6 @@ hl.on("hyprland.start", function()
     -- First-login welcome via nautical-ui (silent no-op if nautical-ui is absent)
     hl.exec_cmd("nautical-launch-ui --welcome-once")
 end)
+
+-- User-writable local overrides (BUG-03)
+pcall(dofile, xdg_config .. "/hypr/user.lua")

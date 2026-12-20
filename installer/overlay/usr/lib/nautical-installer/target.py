@@ -296,6 +296,41 @@ def check_boot_files(root, part):
               f"Missing Btrfs mount for {mount} in fstab.")
 
 
+def register_efi_entry(esp_device):
+    """Best-effort branded 'Nautical' UEFI boot entry without disturbing existing OS order."""
+    if not Path("/sys/firmware/efi/efivars").is_dir() or not shutil.which("efibootmgr"):
+        return
+    match = re.fullmatch(r"(/dev/(?:nvme\d+n\d+|mmcblk\d+))p1|(/dev/[a-z]+)1", esp_device)
+    if not match:
+        return
+    disk = match.group(1) or match.group(2)
+    try:
+        listing = output("efibootmgr")
+        # Avoid duplicate 'Nautical' entries if re-installing onto the same system.
+        if re.search(r"(?m)^Boot[0-9A-Fa-f]{4}\*?\s+Nautical\s", listing):
+            return
+        prev_order = re.search(r"(?m)^BootOrder:\s*([0-9A-Fa-f,]+)", listing)
+        # --create-only registers the named Nautical entry without overriding existing BootOrder.
+        subprocess.run(
+            ["efibootmgr", "--create-only", "--disk", disk, "--part", "1",
+             "--label", "Nautical", "--loader", r"\EFI\Nautical\grubx64.efi"],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            check=False,
+        )
+        if prev_order:
+            after = output("efibootmgr")
+            new_match = re.search(r"(?m)^Boot([0-9A-Fa-f]{4})\*?\s+Nautical\s", after)
+            if new_match and new_match.group(1) not in prev_order.group(1).split(","):
+                order = f"{prev_order.group(1)},{new_match.group(1)}"
+                subprocess.run(
+                    ["efibootmgr", "--bootorder", order],
+                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                    check=False,
+                )
+    except (OSError, InstallError, subprocess.SubprocessError):
+        return
+
+
 def configure(root, part, storage, progress):
     def inside(*args):
         command("chroot", root, *args)
@@ -325,6 +360,9 @@ def configure(root, part, storage, progress):
     fallback = esp / "BOOT"
     fallback.mkdir(exist_ok=True)
     shutil.copyfile(esp / "Nautical/grubx64.efi", fallback / "BOOTX64.EFI")
+    efi_parts = [p["device"] for p in storage.value("partitions") if p.get("mountPoint") == "/boot/efi"]
+    if efi_parts:
+        register_efi_entry(efi_parts[0])
     write_recovery(root, part)
     inside("grub-mkconfig", "-o", "/boot/grub/grub.cfg")
     label_boot_menu(root)

@@ -293,6 +293,10 @@ pub struct CustomModelEntry {
     pub source_file: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source_revision: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub verified_size: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub verified_mtime_secs: Option<u64>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -376,6 +380,9 @@ pub struct RuntimeState {
     pub last_request_counter: Option<u64>,
     pub consecutive_metrics_failures: u32,
     pub last_stop_reason: Option<String>,
+    pub verified_model_path: Option<PathBuf>,
+    pub verified_model_size: Option<u64>,
+    pub verified_model_mtime_secs: Option<u64>,
 }
 
 impl RuntimeState {

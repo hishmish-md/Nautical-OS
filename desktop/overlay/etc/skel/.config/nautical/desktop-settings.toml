@@ -16,3 +16,6 @@ twilight_time = "19:00"
 enabled = false
 mode = "session"
 record_images = false
+
+[input]
+middle_button_scroll = false

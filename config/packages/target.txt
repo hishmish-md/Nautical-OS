@@ -31,6 +31,8 @@ snapper
 snap-pac
 grub-btrfs
 inotify-tools
+zram-generator
+vulkan-tools
 micro
 ripgrep
 fd

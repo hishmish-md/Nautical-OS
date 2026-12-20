@@ -252,11 +252,13 @@ def lua_quote(value: str) -> str:
 def load_visual_settings(config_dir: Path) -> dict[str, Any]:
     raw = load_toml_if_exists(config_dir / "nautical" / "desktop-settings.toml")
     visual = raw.get("visual", {}) if isinstance(raw.get("visual"), dict) else {}
+    inp = raw.get("input", {}) if isinstance(raw.get("input"), dict) else {}
     return {
         "animations": visual["animations"] if isinstance(visual.get("animations"), bool) else True,
         "transparency": visual["transparency"] if isinstance(visual.get("transparency"), bool) else True,
         "reduced_motion": visual["reduced_motion"] if isinstance(visual.get("reduced_motion"), bool) else False,
         "blur_strength": apcfg.normalize_blur_strength(visual.get("blur_strength")),
+        "middle_button_scroll": inp["middle_button_scroll"] if isinstance(inp.get("middle_button_scroll"), bool) else False,
     }
 
 
@@ -301,6 +303,7 @@ def build_hypr_theme_lua(t: dict[str, Any], wallpaper_path: Path, visual: dict[s
     transparency = bool(visual["transparency"])
     animations = bool(visual["animations"])
     reduced_motion = bool(visual["reduced_motion"])
+    middle_button_scroll = bool(visual.get("middle_button_scroll", False))
     blur_enabled, blur_size, blur_passes = apcfg.resolve_hypr_blur(
         transparency,
         str(visual.get("blur_strength", apcfg.default_blur_strength())),
@@ -329,6 +332,7 @@ return {{
     inactive_opacity = {inactive_opacity:.2f},
     animations_enabled = {lua_bool(animations)},
     reduced_motion = {lua_bool(reduced_motion)},
+    middle_button_scroll = {lua_bool(middle_button_scroll)},
     border_active = {{ colors = {{{border_active}}}, angle = 45 }},
     border_inactive = {lua_quote(border_inactive)},
     shadow = {lua_quote(shadow)},

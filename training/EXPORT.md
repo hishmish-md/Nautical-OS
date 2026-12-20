@@ -274,3 +274,7 @@ Keep the private receipt with the [model review card](cards/LIGHT.md) or [Full r
 - Reuse a verified F16 directory to compare new GGUF candidates. Compress each into its own directory. Never edit the locked source, copied inputs, receipts or manifests to silence a mismatch.
 - If a license, version, geometry, provenance or digest check fails, recover the trusted source or rebuild the affected branch. The locks and receipts establish consistency relative to trusted digests. They cannot establish authorship, data rights or identical numerical outputs across hardware.
 - Run `python3 -B -m unittest discover -s training/tests -p test_export_pair.py -v` to exercise the complete handoff with synthetic files. The fixture converter creates tiny binary layouts in a temporary directory. It never starts a model.
+
+## Next `HishMish/nautical-full-7b` GGUF Re-Export Reminder (`POLISH-07`)
+
+- Inspect and fix the `llama-server` control-token metadata warning on token `128247` (`</s>`) when re-exporting `HishMish/nautical-full-7b` from FP16 to GGUF (confirm EOS/control token flags in tokenizer metadata match the Qwen2.5 template).

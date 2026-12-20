@@ -453,6 +453,8 @@ fn pull_with_curl(
             source_repo: Some(repo.clone()),
             source_file: Some(file.clone()),
             source_revision: Some(revision.clone()),
+            verified_size: None,
+            verified_mtime_secs: None,
         },
     );
     if set_as_default {

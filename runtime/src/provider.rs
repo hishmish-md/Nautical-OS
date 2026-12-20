@@ -760,6 +760,7 @@ pub fn build_launch_spec(
                 "--kv-unified".into(),
                 "--cache-ram".into(),
                 "0".into(),
+                "--no-cache-idle-slots".into(),
                 "--threads".into(),
                 cpu_threads.to_string(),
                 "--n-gpu-layers".into(),
@@ -769,7 +770,7 @@ pub fn build_launch_spec(
                 "--no-cors-credentials".into(),
                 "--metrics".into(),
                 "--no-slots".into(),
-                "--no-webui".into(),
+                "--no-ui".into(),
             ];
             if let Some(key_file) = overrides.api_key_file.as_ref() {
                 args.push("--api-key-file".into());

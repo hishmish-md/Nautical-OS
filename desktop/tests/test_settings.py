@@ -206,6 +206,13 @@ class SettingsTest(unittest.TestCase):
             self.assertTrue(ok_off)
             helper.assert_called_with("stop")
 
+    def test_input_middle_button_scroll_round_trip(self):
+        self.assertEqual(settings.load_input_settings(), settings.InputSettings(False))
+        settings.save_input_settings(settings.InputSettings(True))
+        self.assertEqual(settings.load_input_settings(), settings.InputSettings(True))
+        settings.save_input_settings(settings.InputSettings(False))
+        self.assertEqual(settings.load_input_settings(), settings.InputSettings(False))
+
 
 if __name__ == "__main__":
     unittest.main()
