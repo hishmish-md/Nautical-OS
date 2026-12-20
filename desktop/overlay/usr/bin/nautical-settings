@@ -832,10 +832,10 @@ class NauticalSettingsWindow(Gtk.ApplicationWindow):
         folder = app_name(Gio.AppInfo.get_default_for_type("inode/directory", False))
         x11 = backend.session_name() == "x11"
         lock = "i3lock" if x11 else "hyprlock"
-        notify = "dunst" if x11 else "swaync"
+        notify = "None (X11 fallback)" if x11 else "swaync"
         if not backend.find_executable(lock):
             lock = "Unavailable"
-        if not backend.find_executable(notify):
+        if not x11 and not backend.find_executable(notify):
             notify = "Unavailable"
         self._session_details.set_text(
             f"Default browser   {browser}\nFile manager   {folder}\n"

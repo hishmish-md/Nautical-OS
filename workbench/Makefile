@@ -32,7 +32,6 @@ install: build
 	install -Dm644 "docs/LAUNCHER_INTEGRATION.md" "$(DESTDIR)$(DATADIR)/LAUNCHER_INTEGRATION.md"
 	install -Dm644 "docs/AUR_REVIEW_GUIDE.md" "$(DESTDIR)$(DATADIR)/AUR_REVIEW_GUIDE.md"
 	install -Dm644 "docs/HOSTING_AND_CONTAINERS.md" "$(DESTDIR)$(DATADIR)/HOSTING_AND_CONTAINERS.md"
-	install -Dm644 "systemd/user/docker.service" "$(DESTDIR)$(SYSTEMD_USER_UNITDIR)/docker.service"
 
 uninstall:
 	rm -f "$(DESTDIR)$(BINDIR)/$(BIN_NAME)"
@@ -40,7 +39,6 @@ uninstall:
 	rm -f "$(DESTDIR)$(BASHCOMPDIR)/$(BIN_NAME)"
 	rm -f "$(DESTDIR)$(ZSHCOMPDIR)/_$(BIN_NAME)"
 	rm -f "$(DESTDIR)$(FISHCOMPDIR)/$(BIN_NAME).fish"
-	rm -f "$(DESTDIR)$(SYSTEMD_USER_UNITDIR)/docker.service"
 	rm -rf "$(DESTDIR)$(DATADIR)"
 
 clean:

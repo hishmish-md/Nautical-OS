@@ -203,7 +203,7 @@ fn measurement(name: &str, e: &Value) -> Option<String> {
             }
             text
         }
-        "Failed services" => match e["count"].as_u64()? {
+        "Failed services" | "Failed user services" => match e["count"].as_u64()? {
             0 => "No failed system units reported.".into(),
             1 => "One system unit failed. Expand to see its name.".into(),
             n => format!("{n} system units failed. Expand to review the list."),

@@ -117,7 +117,7 @@ class Rehearsal(unittest.TestCase):
         for i, name in enumerate(rescue.SUBVOLUMES.values(), 256):
             self.register(self.pool / name, i, 5)
         for folder in ("boot", "home", "var/cache", "var/log", "var/lib/nautical/models",
-                       "var/lib/docker", "var/lib/pacman/local", "etc/systemd/system", "opt"):
+                       "var/lib/pacman/local", "etc/systemd/system", "opt"):
             (self.root / folder).mkdir(parents=True)
         put(self.root / "usr/share/nautical/os-release", "ID=nautical\nID_LIKE=arch\n")
         (self.root / "etc/os-release").symlink_to("../usr/share/nautical/os-release")
@@ -200,7 +200,7 @@ class Rehearsal(unittest.TestCase):
         rows = {r[1]: r for r in rescue.table((self.clone / "etc/fstab").read_text())}
         self.assertIn("subvol=/@nautical-rescue-1", rows["/"][3].split(","))
         self.assertIn("ro", rows["/home"][3].split(","))
-        for item in ("/boot", "/boot/efi", "/var/lib/docker", "/var/lib/nautical/models"):
+        for item in ("/boot", "/boot/efi", "/var/lib/nautical/models"):
             self.assertTrue({"noauto", "ro"} <= set(rows[item][3].split(",")))
         for item in ("/var/log", "/var/cache"):
             self.assertEqual(rows[item][2], "tmpfs")

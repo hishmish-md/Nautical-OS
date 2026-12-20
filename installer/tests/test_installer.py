@@ -592,7 +592,7 @@ class FstabTests(TempCase):
             case.generate_fstab()
             target.write_subvolumes(self.folder, partition)
             text = self.fstab.read_text()
-            self.assertEqual(text.count("subvol="), 6)
+            self.assertEqual(text.count("subvol="), len(target.SUBVOLUMES))
             results.append(text)
         self.assertEqual(*results)
 

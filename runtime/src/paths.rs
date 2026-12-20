@@ -1,5 +1,9 @@
 use std::env;
-use std::path::PathBuf;
+use std::fs;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+
+use crate::error::{NauticalError, Result};
 
 pub const LOOPBACK_HOST: &str = "127.0.0.1";
 pub const DEFAULT_PORT: u16 = 8787;
@@ -109,9 +113,85 @@ impl RuntimePaths {
         self.model_dir.join(format!("{profile}.gguf"))
     }
 
+    pub fn api_key_path(&self) -> PathBuf {
+        env::var_os("NAUTICAL_API_KEY_PATH")
+            .map(PathBuf::from)
+            .unwrap_or_else(default_api_key_path)
+    }
+
     pub fn endpoint_url(&self) -> String {
         format!("http://{}:{}/v1/chat/completions", LOOPBACK_HOST, self.port)
     }
+}
+
+fn default_api_key_path() -> PathBuf {
+    if let Some(xdg_state) = env::var_os("XDG_STATE_HOME") {
+        if !xdg_state.is_empty() {
+            return PathBuf::from(xdg_state).join("nautical").join("model-api-key");
+        }
+    }
+    home_dir()
+        .join(".local")
+        .join("state")
+        .join("nautical")
+        .join("model-api-key")
+}
+
+/// Reads a valid 32..=128 hex character local API key file if present.
+pub fn read_local_api_key(path: &Path) -> Option<String> {
+    let meta = fs::symlink_metadata(path).ok()?;
+    if !meta.is_file() || meta.len() == 0 || meta.len() > 256 {
+        return None;
+    }
+    let raw = fs::read_to_string(path).ok()?;
+    let trimmed = raw.trim();
+    if trimmed.len() >= 32
+        && trimmed.len() <= 128
+        && trimmed.bytes().all(|b| b.is_ascii_hexdigit())
+    {
+        Some(trimmed.to_owned())
+    } else {
+        None
+    }
+}
+
+/// Ensures a mode-0600 per-user loopback API key exists (BUG-11).
+pub fn ensure_local_api_key(path: &Path) -> Result<String> {
+    if let Some(existing) = read_local_api_key(path) {
+        return Ok(existing);
+    }
+    let parent = path.parent().ok_or_else(|| {
+        NauticalError::Config(format!("invalid API key path '{}'", path.display()))
+    })?;
+    fs::create_dir_all(parent).map_err(|e| {
+        NauticalError::io(
+            format!("failed to create directory '{}'", parent.display()),
+            e,
+        )
+    })?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(parent, fs::Permissions::from_mode(0o700));
+    }
+    let mut entropy = [0u8; 32];
+    let mut rng = fs::File::open("/dev/urandom")
+        .map_err(|e| NauticalError::io("failed to open /dev/urandom for API key", e))?;
+    rng.read_exact(&mut entropy)
+        .map_err(|e| NauticalError::io("failed to read randomness for API key", e))?;
+    let hex: String = entropy.iter().map(|b| format!("{b:02x}")).collect();
+    let tmp = path.with_extension("tmp");
+    fs::write(&tmp, format!("{hex}\n"))
+        .map_err(|e| NauticalError::io("failed to write temporary API key", e))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&tmp, fs::Permissions::from_mode(0o600))
+            .map_err(|e| NauticalError::io("failed to set 0600 on API key", e))?;
+    }
+    fs::rename(&tmp, path)
+        .map_err(|e| NauticalError::io("failed to finalize API key file", e))?;
+    Ok(hex)
 }
 
 fn home_dir() -> PathBuf {

@@ -59,7 +59,7 @@ fn comparison_preserves_the_saved_report_and_omits_old_text() -> Result<()> {
     let (text, data) = invoke(root, &after, "--quick --compare", &policy)?;
     let diff = &data["comparison"];
     assert_eq!(diff["counts"]["new_attention"], 1);
-    assert_eq!(diff["counts"]["no_longer_flagged"], 1);
+    assert_eq!(diff["counts"]["no_longer_flagged"], 2);
     assert_eq!(diff["counts"]["unchanged"], 2);
     assert_eq!(diff["current_timestamp"], data["timestamp"]);
     assert!(diff["age_seconds"].as_i64().unwrap() >= 0);
@@ -464,7 +464,7 @@ fn ordinary_samples_are_quiet_and_pressure_gaps_never_clear_a_flag() -> Result<(
             "Type Use% Avail\next4 88% 2030",
         );
     let diff = comparison_for("--quick", &fixture(), &changed)?;
-    assert_eq!(diff["counts"]["unchanged"], 4);
+    assert_eq!(diff["counts"]["unchanged"], 5);
     let low = fixture().file_with(
         "/proc/meminfo",
         "MemTotal: 2097152 kB\nMemAvailable: 6123 kB",

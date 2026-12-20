@@ -599,9 +599,21 @@ fn validated_vllm_035_argv_nf4_awq_and_cpu_fallbacks() {
     let _ = fs::remove_dir_all(&tmp);
 }
 
+fn home_temp_dir(label: &str) -> PathBuf {
+    let n = COUNTER.fetch_add(1, Ordering::Relaxed);
+    let base = std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join(".cache");
+    let dir = base.join(format!("nautical-model-test-{label}-{}-{n}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("create home temp dir");
+    dir
+}
+
 #[test]
 fn cli_no_ai_mode_truthful_list_hot_import_and_checksums() {
-    let tmp = unique_temp_dir("cli-flow");
+    let tmp = home_temp_dir("cli-flow");
     let paths = make_test_paths(&tmp);
     create_fake_executable(&paths.cpu_vllm_bin);
     create_fake_executable(&paths.llama_server_bin);
@@ -820,7 +832,7 @@ fn cli_parser_covers_required_commands() {
 
 #[test]
 fn forget_alias_protects_files_other_entries_system_profiles_and_running_models() {
-    let tmp = unique_temp_dir("forget");
+    let tmp = home_temp_dir("forget");
     let paths = make_test_paths(&tmp);
 
     let alpha_dir = tmp.join("home-models/alpha");
@@ -1197,8 +1209,11 @@ fn llama_gpu_layers_follow_backend_and_cpu_flag() {
     let _ = fs::remove_dir_all(&tmp);
 }
 
+static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 #[test]
 fn remove_delete_file_only_unlinks_managed_user_models() {
+    let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let tmp = unique_temp_dir("remove-guard");
     let paths = make_test_paths(&tmp);
     let managed = tmp.join("managed-models");
@@ -1244,5 +1259,151 @@ fn remove_delete_file_only_unlinks_managed_user_models() {
     assert!(ext_gguf.exists(), "external GGUF outside user_model_dir must never be deleted");
 
     unsafe { std::env::remove_var("NAUTICAL_USER_MODEL_DIR") };
+    let _ = fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn bug10_tmp_paths_isolated_from_private_tmp() {
+    let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    use nautical_model::validate::is_private_tmp_path;
+    assert!(is_private_tmp_path(Path::new("/tmp/foo.gguf")));
+    assert!(is_private_tmp_path(Path::new("/var/tmp/foo.gguf")));
+    assert!(!is_private_tmp_path(Path::new("/home/user/models/foo.gguf")));
+
+    let tmp_src = unique_temp_dir("bug10-src");
+    let home_dst = home_temp_dir("bug10-dst");
+    let paths = make_test_paths(&home_dst);
+    create_fake_executable(&paths.llama_server_bin);
+    let managed = home_dst.join("managed");
+    fs::create_dir_all(&managed).unwrap();
+
+    // HF directory under /tmp must be refused.
+    let hf_in_tmp = tmp_src.join("hf-tmp");
+    copy_dir_files(&fixture_dir().join("custom_valid"), &hf_in_tmp);
+    let mut out = Vec::new();
+    let err = dispatch(
+        parse_args(["import", hf_in_tmp.to_str().unwrap(), "--name", "tmp-hf"]).unwrap(),
+        &paths,
+        &mut out,
+    )
+    .unwrap_err();
+    assert!(err.to_string().contains("PrivateTmp=yes"));
+
+    // GGUF under /tmp must be copied into managed storage rather than pointing at /tmp.
+    let gguf_in_tmp = tmp_src.join("model-in-tmp.gguf");
+    write_valid_gguf(&gguf_in_tmp);
+    unsafe { std::env::set_var("NAUTICAL_USER_MODEL_DIR", &managed) };
+    let mut out = Vec::new();
+    dispatch(
+        parse_args([
+            "import",
+            gguf_in_tmp.to_str().unwrap(),
+            "--name",
+            "copied-gguf",
+            "--no-checksum",
+        ])
+        .unwrap(),
+        &paths,
+        &mut out,
+    )
+    .expect("GGUF import from /tmp should copy into managed dir");
+    let msg = String::from_utf8(out).unwrap();
+    assert!(msg.contains("copied out of PrivateTmp-isolated"));
+    let cfg = UserConfig::load(&paths).unwrap();
+    let stored = &cfg.custom_models["copied-gguf"].path;
+    assert!(!is_private_tmp_path(stored));
+    assert!(stored.is_file());
+    unsafe { std::env::remove_var("NAUTICAL_USER_MODEL_DIR") };
+
+    // start --dry-run must also refuse a direct /tmp path registered manually.
+    let mut cfg = UserConfig::load(&paths).unwrap();
+    cfg.custom_models.insert(
+        "stale-tmp".into(),
+        nautical_model::config::CustomModelEntry {
+            name: "stale-tmp".into(),
+            path: fs::canonicalize(&gguf_in_tmp).unwrap(),
+            format: ModelFormat::Gguf,
+            architecture: Some("gguf-v3".into()),
+            quantization: Some("gguf".into()),
+            gpu_only: false,
+            max_position_embeddings: None,
+            imported_at_epoch: 0,
+            total_bytes: 32,
+            checksums: BTreeMap::new(),
+            source_repo: None,
+            source_file: None,
+            source_revision: None,
+        },
+    );
+    cfg.save(&paths).unwrap();
+    let mut out = Vec::new();
+    let err = dispatch(
+        parse_args(["start", "custom", "stale-tmp", "--cpu", "--dry-run"]).unwrap(),
+        &paths,
+        &mut out,
+    )
+    .unwrap_err();
+    assert!(err.to_string().contains("PrivateTmp=yes"));
+
+    let _ = fs::remove_dir_all(&tmp_src);
+    let _ = fs::remove_dir_all(&home_dst);
+}
+
+#[test]
+fn bug11_llama_server_api_key_and_cors_restriction() {
+    use nautical_model::paths::{ensure_local_api_key, read_local_api_key};
+
+    let tmp = home_temp_dir("bug11");
+    let paths = make_test_paths(&tmp);
+    create_fake_executable(&paths.llama_server_bin);
+    let gguf = tmp.join("local.gguf");
+    write_valid_gguf(&gguf);
+
+    let key_path = tmp.join("state/model-api-key");
+    let key = ensure_local_api_key(&key_path).expect("generate local api key");
+    assert_eq!(key.len(), 64);
+    assert_eq!(read_local_api_key(&key_path).as_deref(), Some(key.as_str()));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(fs::metadata(&key_path).unwrap().permissions().mode() & 0o777, 0o600);
+    }
+
+    let payloads = ModelPayloads {
+        hf: None,
+        gguf: Some(inspect_model_path(&gguf).unwrap()),
+    };
+    let caps = RuntimeCapabilities {
+        has_nvidia_gpu: false,
+        nvidia_vram: None,
+        has_gpu_vllm: false,
+        has_cpu_vllm: false,
+        has_llama_server: true,
+    };
+    let selected = select_provider(
+        &payloads,
+        &caps,
+        ProfileKind::Custom,
+        true,
+        ProviderPreference::Auto,
+        true,
+        0.85,
+        false,
+    )
+    .unwrap();
+    let spec = build_launch_spec(
+        &selected,
+        &paths,
+        &Preferences::default(),
+        &LaunchOverrides {
+            api_key_file: Some(key_path.clone()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert!(spec.args.windows(2).any(|w| w[0] == "--api-key-file" && w[1] == key_path.to_string_lossy()));
+    assert!(spec.args.windows(2).any(|w| w[0] == "--cors-origins" && w[1] == format!("http://127.0.0.1:{}", paths.port)));
+    assert!(spec.args.iter().any(|a| a == "--no-cors-credentials"));
+
     let _ = fs::remove_dir_all(&tmp);
 }

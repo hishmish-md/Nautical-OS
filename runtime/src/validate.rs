@@ -122,6 +122,12 @@ pub fn load_origin_metadata(model_path: &Path) -> Option<ModelOriginMetadata> {
     Some(display)
 }
 
+/// Returns true if `path` resides under `/tmp` or `/var/tmp`, which are isolated
+/// inside `nautical-model.service` by `PrivateTmp=yes` (BUG-10).
+pub fn is_private_tmp_path(path: &Path) -> bool {
+    path.starts_with("/tmp") || path.starts_with("/var/tmp")
+}
+
 /// Validates a user-supplied path for safety and canonicalizes it.
 pub fn validate_and_canonicalize_path(raw: &Path) -> Result<PathBuf> {
     let raw_str = raw.to_string_lossy();

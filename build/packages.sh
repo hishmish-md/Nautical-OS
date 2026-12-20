@@ -14,9 +14,6 @@ if catalog modules | grep -x desktop >/dev/null; then
     bash "$SRC/build/cursors.sh"
     bash "$SRC/build/papirus-folders.sh"
 fi
-if catalog modules | grep -x workbench >/dev/null; then
-    bash "$SRC/build/rootless.sh"
-fi
 if catalog modules | grep -x voice >/dev/null; then
     printf '%s  %s\n' a03779c86df3323075f5e796cb2ce5029f00ec8869eee3fdfb897afe36c6d002 "$ASSETS/ggml-base.en.bin" | sha256sum -c -
     printf '%s  %s\n' b5d65a59060e68c4ff940e1eddfa6f94b2d68fdf58ed7f4dd57721c997e35e9d "$ASSETS/WHISPER-LICENSE" | sha256sum -c -

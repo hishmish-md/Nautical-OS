@@ -565,6 +565,7 @@ pub struct LaunchOverrides {
     pub context_length: Option<u32>,
     pub gpu_memory_utilization: Option<f32>,
     pub cpu_threads: Option<u32>,
+    pub api_key_file: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone)]
@@ -741,7 +742,7 @@ pub fn build_launch_spec(
             } else {
                 prefs.llama_gpu_layers.unwrap_or(selected.llama_gpu_layers)
             };
-            let args = vec![
+            let mut args = vec![
                 "--model".into(),
                 model_path,
                 "--host".into(),
@@ -763,10 +764,17 @@ pub fn build_launch_spec(
                 cpu_threads.to_string(),
                 "--n-gpu-layers".into(),
                 gpu_layers.to_string(),
+                "--cors-origins".into(),
+                format!("http://{LOOPBACK_HOST}:{}", paths.port),
+                "--no-cors-credentials".into(),
                 "--metrics".into(),
                 "--no-slots".into(),
                 "--no-webui".into(),
             ];
+            if let Some(key_file) = overrides.api_key_file.as_ref() {
+                args.push("--api-key-file".into());
+                args.push(key_file.to_string_lossy().to_string());
+            }
             (paths.llama_server_bin.clone(), args, None)
         }
     };

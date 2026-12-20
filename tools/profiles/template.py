@@ -206,7 +206,7 @@ def render_html(model: dict[str, Any]) -> str:
     <div class="filter-bar no-print">
       <div class="field">
         <label for="pkg-search">Filter by package name or source</label>
-        <input id="pkg-search" type="search" placeholder="e.g. docker, whisper, hyprland, base.txt" autocomplete="off">
+        <input id="pkg-search" type="search" placeholder="e.g. whisper, hyprland, base.txt" autocomplete="off">
       </div>
       <div class="field">
         <label for="pkg-source-filter">Filter by purpose or status</label>

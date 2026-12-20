@@ -13,7 +13,7 @@ import struct
 import sys
 
 SUBVOLUMES = {"/": "@", "/home": "@home", "/var/cache": "@cache", "/var/log": "@log",
-             "/var/lib/docker": "@docker", "/var/lib/nautical/models": "@models"}
+             "/var/lib/nautical/models": "@models"}
 KERNELS = ("linux", "linux-lts")
 MIB = 1024**2
 
@@ -250,7 +250,7 @@ class Audit:
             isolated[path] = bool(root and device == root and fmt == "btrfs"
                                   and {"subvol=" + name, "subvol=/" + name} & opts)
         self.check("storage.isolation", all(isolated.values()),
-                   "Home, Docker, models, log and cache each have a separate subvolume.",
+                   "Home, models, log and cache each have a separate subvolume.",
                    "The configured Btrfs subvolumes differ from the installer layout.", mounts=isolated)
         pacman = (self.fs.kind("var/lib/pacman/local") == "dir" and
                   not any(p in table for p in ("/var", "/var/lib", "/var/lib/pacman", "/var/lib/pacman/local")))

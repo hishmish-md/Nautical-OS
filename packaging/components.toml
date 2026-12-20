@@ -54,13 +54,13 @@ compile = true
 programs = ["nautical-workbench"]
 name = "nautical-workbench"
 description = "Development tools, local project templates and optional AUR recipe review"
-depends = ["glibc", "gcc-libs", "curl", "docker", "rootlesskit", "slirp4netns", "fuse-overlayfs", "shadow"]
+depends = ["glibc", "gcc-libs", "curl"]
 
 [host]
 compile = true
 programs = ["nautical-host"]
 name = "nautical-host"
-description = "Local service and container status for development and hosting"
+description = "Local service status for development"
 depends = ["glibc", "gcc-libs", "systemd", "gtk4", "adwaita-icon-theme"]
 
 [recovery]

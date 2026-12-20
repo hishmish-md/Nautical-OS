@@ -1,0 +1,4 @@
+-- Nautical OS — User-writable display overrides (loaded automatically by hyprland.lua).
+-- Use nwg-displays (recommended) or edit hl.monitor(...) rules here.
+-- Example:
+-- hl.monitor({ output = "DP-1", mode = "3840x2160@160", position = "0x0", scale = 1.5 })

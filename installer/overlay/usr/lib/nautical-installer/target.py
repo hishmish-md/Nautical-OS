@@ -10,8 +10,7 @@ from pathlib import Path
 from disk_guard import DRIVE, InstallError, check, output
 
 SUBVOLUMES = {"/": "/@", "/home": "/@home", "/var/cache": "/@cache",
-             "/var/log": "/@log", "/var/lib/docker": "/@docker",
-             "/var/lib/nautical/models": "/@models"}
+             "/var/log": "/@log", "/var/lib/nautical/models": "/@models"}
 
 
 def volumes(disk, partitions):

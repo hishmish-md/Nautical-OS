@@ -913,7 +913,8 @@ pub(crate) fn check_plan(mode: &str) -> Vec<(String, Op, Value)> {
         inspect_one("Memory and load", Resources, json!({}));
     }
     if matches!(mode, "quick" | "full" | "boot") {
-        inspect_one("Failed services", Failed, json!({}));
+        inspect_one("Failed services", Failed, json!({"scope":"system"}));
+        inspect_one("Failed user services", Failed, json!({"scope":"user"}));
     }
     if matches!(mode, "quick" | "full" | "storage") {
         let ids: &[&str] = if mode == "quick" {
@@ -1016,7 +1017,7 @@ fn report_with(
             push(&name, result);
         }
     }
-    if matches!(mode, "full" | "docker") {
+    if mode == "docker" {
         let args = opts
             .project
             .map_or_else(|| json!({}), |name| json!({"project":name}));
@@ -1222,7 +1223,7 @@ mod tests {
             .file_with("/proc/loadavg", "2.20 1.5 0.95 1/2 1000");
         let (_, r) = report(&h, &Prefs::default(), &Policy::default(), "quick");
         assert_eq!(r["attention"], 1);
-        assert_eq!(r["unavailable"], 3);
+        assert_eq!(r["unavailable"], 4);
     }
     #[test]
     fn sampled_cpu_and_memory_pressure() {

@@ -290,6 +290,17 @@ class TestNauticalDesktop(unittest.TestCase):
         self.assertTrue(prefs["widget.dmabuf.force-enabled"]["Value"])
         self.assertTrue(prefs["general.autoScroll"]["Value"])
 
+        # BUG-06: Fuzzel must use match-mode=fuzzy, never invalid fuzzy=yes
+        fuzzel_ini = (SKEL_CFG / "fuzzel" / "fuzzel.ini").read_text(encoding="utf-8")
+        self.assertNotRegex(fuzzel_ini, r"(?m)^fuzzy\s*=")
+        self.assertIn("match-mode=fuzzy", fuzzel_ini)
+
+        # BUG-03: Hyprland split user-writable override templates exist
+        self.assertTrue((SKEL_CFG / "hypr" / "monitors.lua").is_file())
+        self.assertTrue((SKEL_CFG / "hypr" / "user.lua").is_file())
+        session_init = (BIN_DIR / "nautical-session-init").read_text(encoding="utf-8")
+        self.assertIn("chmod u+w", session_init)
+
     def test_bar_metrics_payload_builder(self) -> None:
         mod = load_python_module_from_path("nautical_bar_metrics_test", BIN_DIR / "nautical-bar-metrics")
         payload = mod.build_payload(7, (2.4, 16.0), (1.1, 16.0))

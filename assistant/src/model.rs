@@ -4,8 +4,37 @@ use crate::config::Prefs;
 use crate::window::Window;
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
-use std::{io::Read, time::Duration};
+use std::{env, fs, io::Read, path::PathBuf, time::Duration};
 const MAX_RESPONSE: u64 = 256 * 1024;
+
+/// Reads the optional per-user local inference bearer token (BUG-11).
+fn local_api_key() -> Option<String> {
+    let path = env::var_os("NAUTICAL_API_KEY_PATH")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .or_else(|| {
+            env::var_os("XDG_STATE_HOME")
+                .filter(|s| !s.is_empty())
+                .map(|d| PathBuf::from(d).join("nautical/model-api-key"))
+        })
+        .or_else(|| {
+            env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/state/nautical/model-api-key"))
+        })?;
+    let meta = fs::symlink_metadata(&path).ok()?;
+    if !meta.is_file() || meta.len() == 0 || meta.len() > 256 {
+        return None;
+    }
+    let key = fs::read_to_string(&path).ok()?;
+    let trimmed = key.trim();
+    if trimmed.len() >= 32
+        && trimmed.len() <= 128
+        && trimmed.bytes().all(|b| b.is_ascii_hexdigit())
+    {
+        Some(trimmed.to_owned())
+    } else {
+        None
+    }
+}
 
 pub trait Model {
     fn generate(&self, messages: &[Value]) -> Result<String>;
@@ -27,9 +56,17 @@ impl<'a> LocalModel<'a> {
             .build();
         Ok(Self { prefs, agent })
     }
+    fn auth(&self, req: ureq::Request) -> ureq::Request {
+        if let Some(key) = local_api_key() {
+            req.set("Authorization", &format!("Bearer {key}"))
+        } else {
+            req
+        }
+    }
     pub fn ready(&self) -> Result<bool> {
         let url = self.prefs.local_url("models")?;
-        let response = read(self.agent.get(&url).timeout(Duration::from_secs(3)).call())?;
+        let req = self.auth(self.agent.get(&url).timeout(Duration::from_secs(3)));
+        let response = read(req.call())?;
         let available = response["data"].as_array().context("Missing model list")?;
         Ok(available.iter().any(|m| m["id"] == self.prefs.model))
     }
@@ -65,7 +102,7 @@ impl Model for LocalModel<'_> {
         let url = self.prefs.local_url("chat/completions")?;
         let data = json!({"model":self.prefs.model,"messages":messages,"stream":false,
             "temperature":0.0,"max_tokens":self.window().output()});
-        let response = read(self.agent.post(&url).send_json(data))?;
+        let response = read(self.auth(self.agent.post(&url)).send_json(data))?;
         let choice = &response["choices"][0];
         ensure!(
             choice["finish_reason"] != "length",

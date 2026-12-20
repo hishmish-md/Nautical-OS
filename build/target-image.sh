@@ -53,7 +53,7 @@ EOF
 sed -i 's/^#en_US.UTF-8 UTF-8/en_US.UTF-8 UTF-8/' "$root/etc/locale.gen"
 printf 'LANG=en_US.UTF-8\n' > "$root/etc/locale.conf"
 arch-chroot "$root" locale-gen
-for service in sddm NetworkManager bluetooth systemd-timesyncd nautical-session-default; do
+for service in sddm NetworkManager bluetooth systemd-timesyncd nautical-session-default nvidia-suspend nvidia-resume nvidia-hibernate; do
     systemctl --root "$root" enable "$service.service"
 done
 systemctl --root "$root" enable fstrim.timer

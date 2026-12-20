@@ -2,12 +2,12 @@
 # image of the standard profile always offers the no-model choice.
 [standard]
 omit = []
-groups = ["development", "hosting", "voice", "models"]
+groups = ["development", "voice", "models"]
 
-# Keep development and hosting. Drop the assistant, UI, runtime and speech.
+# Keep development. Drop the assistant, UI, runtime and speech.
 [no-assistant]
 omit = ["assistant", "runtime"]
-groups = ["development", "hosting"]
+groups = ["development"]
 
 # A desktop suitable for testing independent desktop and recovery updates.
 [desktop-core]

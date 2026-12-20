@@ -18,7 +18,7 @@ import xml.etree.ElementTree as ET
 GIB = 1024**3
 MIB = 1024**2
 SUBVOLUMES = {"/": "@", "/home": "@home", "/var/cache": "@cache", "/var/log": "@log",
-              "/var/lib/docker": "@docker", "/var/lib/nautical/models": "@models"}
+              "/var/lib/nautical/models": "@models"}
 KERNELS = {"linux", "linux-lts"}
 MASKS = (
     "snapper-cleanup.timer", "snapper-cleanup.service", "snapper-timeline.timer",
@@ -223,9 +223,9 @@ def table(text):
 
 def layout(fstab, crypttab, fsid):
     records = table(fstab)
-    require(len(records) == 8 and all(len(r) == 6 for r in records)
+    require(len(records) == len(SUBVOLUMES) + 2 and all(len(r) == 6 for r in records)
             and {r[1] for r in records} == SUBVOLUMES.keys() | {"/boot", "/boot/efi"},
-            "Expected the six Nautical subvolumes and two boot partitions, with no swap or additional mounts.")
+            "Expected the Nautical subvolumes and two boot partitions, with no swap or additional mounts.")
     by_mount = {r[1]: r for r in records}
     source = by_mount["/"][0]
     for mount, name in SUBVOLUMES.items():
@@ -537,7 +537,6 @@ def rescue_fstab(proof):
         "# Nautical one-boot rescue clone. Keep the original root and boot entries unchanged.",
         f"{source} / btrfs subvol=/{proof.destination},defaults,noatime,compress=zstd:1 0 0",
         f"{source} /home btrfs subvol=/@home,ro,noatime,nosuid,nodev,noexec 0 0",
-        f"{source} /var/lib/docker btrfs subvol=/@docker,noauto,ro,nosuid,nodev,noexec 0 0",
         f"{source} /var/lib/nautical/models btrfs subvol=/@models,noauto,ro,nosuid,nodev,noexec 0 0",
         "tmpfs /var/log tmpfs mode=0755,nosuid,nodev,noexec,size=256M 0 0",
         "tmpfs /var/cache tmpfs mode=0755,nosuid,nodev,noexec,size=256M 0 0",
@@ -589,7 +588,7 @@ def review(proof):
     print(f"Create writable sibling  {proof.destination}")
     print("The original root, snapshots, kernel images, boot configuration and EFI stay in place.")
     print("Home will mount read-only. Logs and cache will use temporary storage.")
-    print("Boot, EFI, Docker and model data will stay unmounted in the clone.")
+    print("Boot, EFI and model data will stay unmounted in the clone.")
     print("The clone retains the snapshot's /opt, packages and private system state.")
     print("A clone shares this disk's storage. It is not an independent backup.")
 

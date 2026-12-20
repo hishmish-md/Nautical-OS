@@ -40,22 +40,21 @@ BASE_PACKAGE_FILES = (
 
 PROFILE_SUMMARIES = {
     "standard": (
-        "Full desktop, development, hosting, voice, and assistant features. "
+        "Full desktop, development, voice, and assistant features. "
         "Supports both Desktop and Complete images."
     ),
     "no-assistant": (
-        "Development and hosting kept. Assistant, UI, speech payload, and model "
+        "Development kept. Assistant, UI, speech payload, and model "
         "runtime dropped at build time. Desktop image only."
     ),
     "desktop-core": (
-        "Desktop, handbook, and recovery kept. Development, hosting, assistant, "
+        "Desktop, handbook, and recovery kept. Development, assistant, "
         "and inference groups dropped. Desktop image only."
     ),
 }
 
 GROUP_PURPOSES = {
     "development": "Compilers, Git, Node.js, Rust, Go, and Python tooling",
-    "hosting": "Docker engine, Compose, and Buildx",
     "voice": "Offline speech synthesis and Whisper CLI runtime",
     "models": "Local llama.cpp inference binary",
 }
@@ -95,11 +94,11 @@ COMPONENT_RISKS = {
     },
     "workbench": {
         "level": "low",
-        "text": "Removes Nautical project templates and rootless container helpers. Development and hosting groups remain under --omit.",
+        "text": "Removes Nautical project templates and AUR review helpers. Development group remains under --omit.",
     },
     "host": {
         "level": "low",
-        "text": "Removes local service and container status viewer. Hosting group packages remain under --omit.",
+        "text": "Removes local service status viewer.",
     },
     "recovery": {
         "level": "essential",
@@ -112,8 +111,7 @@ COMPONENT_RISKS = {
 }
 
 COMPONENT_GROUP_LINKS = {
-    "workbench": ["development", "hosting"],
-    "host": ["hosting"],
+    "workbench": ["development"],
     "runtime": ["models"],
     "app": ["voice"],
     "voice": ["voice"],

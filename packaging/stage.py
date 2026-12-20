@@ -132,10 +132,6 @@ def stage(module, dest, compiled, keys, assets, version):
                         f'BIN_PATH={binary}/nautical-workbench',
                         f'BINARY={binary}/{"nautical-host" if module == "host" else "nautical"}',
                         'CARGO_FLAGS=--locked --release --offline'], check=True)
-        if module == 'workbench':
-            put(assets / 'moby/dockerd-rootless.sh', dest / 'usr/lib/nautical/dockerd-rootless.sh', 0o755)
-            for name in ('LICENSE', 'NOTICE'):
-                put(assets / 'moby' / name, dest / 'usr/share/licenses/nautical-workbench/moby' / name)
     else:
         add_tree(code / 'overlay', dest)
         if module == 'runtime':

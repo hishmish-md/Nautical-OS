@@ -22,7 +22,8 @@ use crate::http_probe::{
     check_health, check_port_open, fetch_metrics, parse_activity_metrics, HealthStatus,
 };
 use crate::paths::{
-    RuntimePaths, LOOPBACK_HOST, SERVED_MODEL_ALIAS, SYSTEMD_IDLE_TIMER_NAME, SYSTEMD_SERVICE_NAME,
+    ensure_local_api_key, RuntimePaths, LOOPBACK_HOST, SERVED_MODEL_ALIAS,
+    SYSTEMD_IDLE_TIMER_NAME, SYSTEMD_SERVICE_NAME,
 };
 use crate::provider::{
     build_launch_spec, detect_llama_gpu_backend, select_provider, LaunchOverrides, LaunchSpec,
@@ -34,8 +35,8 @@ use crate::systemd::{
     stop_model_service, stop_pid_reliably, SystemdUnitState,
 };
 use crate::validate::{
-    inspect_gguf_file, inspect_hf_directory, inspect_model_path, load_origin_metadata,
-    validate_custom_name,
+    inspect_gguf_file, inspect_hf_directory, inspect_model_path, is_private_tmp_path,
+    load_origin_metadata, validate_custom_name,
 };
 
 pub fn dispatch<W: Write>(cmd: Command, paths: &RuntimePaths, out: &mut W) -> Result<()> {
@@ -638,10 +639,30 @@ fn cmd_start<W: Write>(opts: StartOptions, paths: &RuntimePaths, out: &mut W) ->
         "skipped (--no-verify or disabled in config)".into()
     };
 
+    if is_private_tmp_path(&selected.inspection.canonical_path) {
+        return Err(NauticalError::SecurityViolation(format!(
+            "model path '{}' is under /tmp or /var/tmp, which nautical-model.service isolates with PrivateTmp=yes. Re-import it with 'nautical-model import' (GGUF files are copied into ~/.local/share/nautical/models/) or move it under your home directory.",
+            selected.inspection.canonical_path.display()
+        )));
+    }
+
+    let api_key_file = if selected.provider == crate::config::ProviderKind::LlamaServer {
+        if opts.dry_run {
+            Some(paths.api_key_path())
+        } else {
+            let key_path = paths.api_key_path();
+            ensure_local_api_key(&key_path)?;
+            Some(key_path)
+        }
+    } else {
+        None
+    };
+
     let overrides = LaunchOverrides {
         context_length: opts.context_length,
         gpu_memory_utilization: opts.gpu_memory_utilization,
         cpu_threads: opts.cpu_threads,
+        api_key_file,
     };
     let spec = build_launch_spec(&selected, paths, &cfg.preferences, &overrides)?;
 
@@ -684,6 +705,14 @@ fn cmd_start<W: Write>(opts: StartOptions, paths: &RuntimePaths, out: &mut W) ->
 
     let enable_idle = cfg.preferences.idle_unload_minutes > 0;
     start_model_service(enable_idle)?;
+    std::thread::sleep(std::time::Duration::from_millis(350));
+    let after_start = query_unit_state(SYSTEMD_SERVICE_NAME);
+    if matches!(after_start, SystemdUnitState::Failed | SystemdUnitState::Inactive) {
+        return Err(NauticalError::Service(format!(
+            "{SYSTEMD_SERVICE_NAME} exited immediately ({}). Inspect logs with 'journalctl --user -u {SYSTEMD_SERVICE_NAME} -n 50'",
+            after_start.as_str()
+        )));
+    }
 
     let _ = writeln!(out, "action: started");
     let _ = writeln!(out, "target: {target_label}");
@@ -945,15 +974,60 @@ fn cmd_import<W: Write>(opts: ImportOptions, paths: &RuntimePaths, out: &mut W) 
     };
     let name = validate_custom_name(&raw_name)?;
 
+    let mut model_path = inspection.canonical_path.clone();
+    let mut copied_from_tmp = false;
+    if is_private_tmp_path(&model_path) {
+        match inspection.format {
+            ModelFormat::Gguf => {
+                let user_dir = paths.user_model_dir();
+                std::fs::create_dir_all(&user_dir).map_err(|e| {
+                    NauticalError::io(
+                        format!("failed to create directory '{}'", user_dir.display()),
+                        e,
+                    )
+                })?;
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    let _ = std::fs::set_permissions(&user_dir, std::fs::Permissions::from_mode(0o700));
+                }
+                let dest = user_dir.join(format!("{name}.gguf"));
+                std::fs::copy(&model_path, &dest).map_err(|e| {
+                    NauticalError::io(
+                        format!(
+                            "failed to copy GGUF out of PrivateTmp-isolated '{}' into '{}'",
+                            model_path.display(),
+                            dest.display()
+                        ),
+                        e,
+                    )
+                })?;
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    let _ = std::fs::set_permissions(&dest, std::fs::Permissions::from_mode(0o600));
+                }
+                model_path = std::fs::canonicalize(&dest).unwrap_or(dest);
+                copied_from_tmp = true;
+            }
+            ModelFormat::HuggingFace => {
+                return Err(NauticalError::SecurityViolation(format!(
+                    "model directory '{}' is under /tmp or /var/tmp, which nautical-model.service isolates with PrivateTmp=yes. Move it under your home directory before importing.",
+                    model_path.display()
+                )));
+            }
+        }
+    }
+
     let (checksums, total_bytes) = if opts.no_checksum {
         (BTreeMap::new(), inspection.total_bytes)
     } else {
-        compute_model_checksums(&inspection.canonical_path)?
+        compute_model_checksums(&model_path)?
     };
 
     let entry = CustomModelEntry {
         name: name.clone(),
-        path: inspection.canonical_path.clone(),
+        path: model_path.clone(),
         format: inspection.format,
         architecture: inspection.architecture.clone(),
         quantization: inspection.quantization.clone(),
@@ -980,7 +1054,13 @@ fn cmd_import<W: Write>(opts: ImportOptions, paths: &RuntimePaths, out: &mut W) 
     let _ = writeln!(out, "default_custom: {set_as_default}");
     let _ = writeln!(out, "format: {}", inspection.format.as_str());
     let _ = writeln!(out, "origin: {}", inspection.origin_summary());
-    let _ = writeln!(out, "path: {}", inspection.canonical_path.display());
+    let _ = writeln!(out, "path: {}", model_path.display());
+    if copied_from_tmp {
+        let _ = writeln!(
+            out,
+            "note: copied out of PrivateTmp-isolated temporary directory into managed storage"
+        );
+    }
     if let Some(arch) = &inspection.architecture {
         let _ = writeln!(out, "architecture: {arch}");
     }
@@ -1129,10 +1209,19 @@ fn cmd_serve(paths: &RuntimePaths) -> Result<()> {
         let _ = verify_selected_checksums(&selected, custom_entry.as_ref())?;
     }
 
+    let api_key_file = if selected.provider == crate::config::ProviderKind::LlamaServer {
+        let key_path = paths.api_key_path();
+        ensure_local_api_key(&key_path)?;
+        Some(key_path)
+    } else {
+        None
+    };
+
     let overrides = LaunchOverrides {
         context_length: state.desired_context_length,
         gpu_memory_utilization: state.requested_gpu_memory_utilization,
         cpu_threads: state.desired_cpu_threads,
+        api_key_file,
     };
     let spec = build_launch_spec(&selected, paths, &cfg.preferences, &overrides)?;
 

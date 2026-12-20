@@ -101,10 +101,10 @@ class CatalogParityTests(unittest.TestCase):
         self.assertIn("models", res_rt["groups"])
         self.assertIn("llama-cpp", res_rt["requested"])
 
-        # Omitting workbench removes workbench-only Arch deps but keeps hosting/development groups.
+        # Omitting workbench removes workbench-only Arch deps but keeps development group.
         res_wb = catalog_bridge.resolve_profile_state(self.model, "standard", ("workbench",))
-        self.assertIn("docker", res_wb["requested"])
         self.assertIn("rust", res_wb["requested"])
+        self.assertNotIn("docker", res_wb["requested"])
         self.assertNotIn("rootlesskit", res_wb["requested"])
         self.assertNotIn("slirp4netns", res_wb["requested"])
         self.assertNotIn("fuse-overlayfs", res_wb["requested"])
@@ -166,7 +166,7 @@ class MalformedInputTests(unittest.TestCase):
 
     def test_duplicate_package_group_rejected(self) -> None:
         (self.sandbox / "config" / "profiles.toml").write_text(
-            '[standard]\nomit = []\ngroups = ["hosting", "hosting"]\n',
+            '[standard]\nomit = []\ngroups = ["development", "development"]\n',
             encoding="utf-8",
         )
         with mock.patch.object(self.catalog_mod, "ROOT", self.sandbox):
@@ -174,8 +174,8 @@ class MalformedInputTests(unittest.TestCase):
                 catalog_bridge.build_model(self.catalog_mod)
 
     def test_invalid_package_name_in_txt_rejected(self) -> None:
-        (self.sandbox / "config" / "packages" / "hosting.txt").write_text(
-            "docker\n../bad-pkg\n",
+        (self.sandbox / "config" / "packages" / "development.txt").write_text(
+            "git\n../bad-pkg\n",
             encoding="utf-8",
         )
         with mock.patch.object(self.catalog_mod, "ROOT", self.sandbox):

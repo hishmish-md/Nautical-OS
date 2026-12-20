@@ -2,7 +2,15 @@ use std::io::{ErrorKind, Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpStream};
 use std::time::{Duration, Instant};
 
-use crate::paths::LOOPBACK_HOST;
+use crate::paths::{read_local_api_key, RuntimePaths, LOOPBACK_HOST};
+
+fn auth_header_line() -> String {
+    let paths = RuntimePaths::resolve();
+    match read_local_api_key(&paths.api_key_path()) {
+        Some(key) => format!("Authorization: Bearer {key}\r\n"),
+        None => String::new(),
+    }
+}
 
 const MAX_HEADER_BYTES: usize = 16 * 1024;
 pub const MAX_CHECK_BODY_BYTES: usize = 256 * 1024;
@@ -73,8 +81,9 @@ fn http_get_loopback_timeout(
     let _ = stream.set_read_timeout(Some(read_timeout));
     let _ = stream.set_write_timeout(Some(Duration::from_millis(750)));
 
+    let auth = auth_header_line();
     let req = format!(
-        "GET {path} HTTP/1.1\r\nHost: {LOOPBACK_HOST}:{port}\r\nConnection: close\r\nUser-Agent: nautical-model\r\n\r\n"
+        "GET {path} HTTP/1.1\r\nHost: {LOOPBACK_HOST}:{port}\r\n{auth}Connection: close\r\nUser-Agent: nautical-model\r\n\r\n"
     );
     stream.write_all(req.as_bytes()).ok()?;
 
@@ -140,10 +149,12 @@ pub fn loopback_http_request(
     }
     let _ = stream.set_write_timeout(Some(write_rem.min(Duration::from_secs(5))));
 
+    let auth = auth_header_line();
     let header_block = match json_body {
         Some(body) => format!(
             "{method} {path} HTTP/1.1\r\n\
              Host: {LOOPBACK_HOST}:{port}\r\n\
+             {auth}\
              Content-Type: application/json\r\n\
              Content-Length: {}\r\n\
              Accept: application/json\r\n\
@@ -154,6 +165,7 @@ pub fn loopback_http_request(
         None => format!(
             "{method} {path} HTTP/1.1\r\n\
              Host: {LOOPBACK_HOST}:{port}\r\n\
+             {auth}\
              Accept: application/json\r\n\
              Connection: close\r\n\
              User-Agent: nautical-model\r\n\r\n"

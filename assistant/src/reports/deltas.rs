@@ -125,13 +125,13 @@ fn mount_matches<'a>(rows: &Rows<'a>, id: &str) -> Option<(&'a str, &'a str)> {
         .then_some((target, fs))
 }
 
-fn units(data: &Value) -> Option<BTreeSet<&str>> {
+fn units_scoped<'a>(data: &'a Value, expected_scope: &str) -> Option<BTreeSet<&'a str>> {
     let list = data["failed_units"].as_array()?;
     let names = list
         .iter()
         .map(Value::as_str)
         .collect::<Option<BTreeSet<_>>>()?;
-    (data["scope"] == "system"
+    (data["scope"] == expected_scope
         && list.len() == names.len()
         && list.len() <= 16
         && data["count"].as_u64()? == names.len() as u64)
@@ -192,13 +192,25 @@ pub(super) fn compare(name: &str, old: &Rows<'_>, new: &Rows<'_>) -> Delta {
         "Boot journal errors" | "SMART monitor errors" | "Boot timing" => {
             skipped("Boot-specific timing and limited journal counts are excluded.")
         }
-        "Failed services" => match (units(a), units(b)) {
+        "Failed services" => match (units_scoped(a, "system"), units_scoped(b, "system")) {
             (Some(first), Some(last)) if first == last => unchanged(),
             (Some(first), Some(last)) if first.len() == last.len() => {
                 changed("Failed unit membership changed.")
             }
             (Some(first), Some(last)) => changed(&format!(
                 "Failed system units {} → {}.",
+                first.len(),
+                last.len()
+            )),
+            _ => skipped("Failed-unit scope or listing is incomplete."),
+        },
+        "Failed user services" => match (units_scoped(a, "user"), units_scoped(b, "user")) {
+            (Some(first), Some(last)) if first == last => unchanged(),
+            (Some(first), Some(last)) if first.len() == last.len() => {
+                changed("Failed user unit membership changed.")
+            }
+            (Some(first), Some(last)) => changed(&format!(
+                "Failed user units {} → {}.",
                 first.len(),
                 last.len()
             )),

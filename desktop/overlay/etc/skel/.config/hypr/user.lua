@@ -1,0 +1,2 @@
+-- Nautical OS — User-writable Hyprland overrides (loaded last by hyprland.lua).
+-- Add personal keybindings, window rules, or input tweaks here without touching hyprland.lua.

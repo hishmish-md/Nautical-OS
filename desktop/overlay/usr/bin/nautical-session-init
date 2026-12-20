@@ -9,7 +9,22 @@ XDG_STATE_HOME="${XDG_STATE_HOME:-$HOME/.local/state}"
 STATE_DIR="$XDG_STATE_HOME/nautical"
 mkdir -p "$STATE_DIR"
 
-# 1. If the user explicitly opted into automatic Light/Twilight scheduling,
+# 1. Ensure user-owned Hyprland config files stay writable (BUG-03)
+HYPR_DIR="$XDG_CONFIG_HOME/hypr"
+if [ -d "$HYPR_DIR" ]; then
+    uid="$(id -u)"
+    for cfg in hyprland.lua monitors.lua user.lua; do
+        target="$HYPR_DIR/$cfg"
+        if [ -f "$target" ] && [ ! -L "$target" ] && [ -O "$target" ] && [ ! -w "$target" ]; then
+            chmod u+w "$target" || true
+        elif [ ! -e "$target" ] && [ -f "/etc/skel/.config/hypr/$cfg" ] && [ -w "$HYPR_DIR" ]; then
+            cp "/etc/skel/.config/hypr/$cfg" "$target" && chmod 0644 "$target" || true
+        fi
+    done
+    unset uid
+fi
+
+# 2. If the user explicitly opted into automatic Light/Twilight scheduling,
 #    sync the scheduled theme before generating files and start the single
 #    dormant session watcher (no-op when disabled).
 if command -v nautical-theme-schedule >/dev/null 2>&1; then
