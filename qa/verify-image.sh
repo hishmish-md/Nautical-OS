@@ -50,6 +50,17 @@ for archive in nautical.{db,files}.tar.gz; do
     gpgv --keyring "$key" "$subset.sig" "$subset"
     unsquashfs -cat "$root" "usr/share/nautical/repo/$archive" | cmp - "$subset"
 done
+# The live USB is also a diagnostics environment. Verify the actual tools on
+# both filesystems before users need them for display and playback checks.
+for image in "$live" "$root"; do
+    for tool in firefox vulkaninfo vkcube; do
+        unsquashfs -ll "$image" "usr/bin/$tool" |
+            awk -v file="squashfs-root/usr/bin/$tool" '
+                $NF == file && $1 ~ /^-..x/ && $3 > 0 { found=1 }
+                END { exit !found }
+            ' || { echo "Missing executable $tool in $image" >&2; exit 1; }
+    done
+done
 unsquashfs -cat "$live" usr/lib/calamares/nautical-disk-guard | grep -Fx 'dedicated-disk-v3'
 unsquashfs -cat "$live" usr/share/pacman/keyrings/nautical.gpg | cmp - "$key"
 unsquashfs -cat "$live" usr/share/nautical/release.json | cmp - "$media/release.json"
