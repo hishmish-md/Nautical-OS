@@ -5,7 +5,7 @@ use std::process::Command as ProcessCommand;
 
 use serde_json::json;
 
-use crate::catalog::load_catalog;
+use crate::catalog::{load_catalog, CatalogEntry};
 use crate::check::{run_check, write_human_report, CheckLimits};
 use crate::checksum::{
     compute_model_checksums, verify_checksum_map, verify_directory_manifest, verify_gguf_sidecar,
@@ -240,23 +240,55 @@ fn cmd_list<W: Write>(paths: &RuntimePaths, out: &mut W) -> Result<()> {
     Ok(())
 }
 
+// A user can reuse an alias for a different GGUF. Match the registered
+// digest of a pinned release or the exact source of an unpinned one. The
+// launch path independently verifies content before starting a model.
+fn installed_alias<'a>(entry: &CatalogEntry, cfg: &'a UserConfig) -> Option<&'a str> {
+    cfg.custom_models.iter().find_map(|(alias, item)| {
+        if item.format != ModelFormat::Gguf || !item.path.is_file() {
+            return None;
+        }
+        let matches = match &entry.sha256 {
+            Some(expected) => {
+                let file = item.path.file_name()?.to_str()?;
+                item.checksums.len() == 1 && item.checksums.get(file) == Some(expected)
+            }
+            None => {
+                item.source_repo.as_deref() == Some(entry.repo.as_str())
+                    && item.source_file.as_deref() == Some(entry.file.as_str())
+                    && item.source_revision.as_deref().unwrap_or("main") == entry.revision
+            }
+        };
+        matches.then_some(alias.as_str())
+    })
+}
+
 fn cmd_catalog<W: Write>(json_out: bool, paths: &RuntimePaths, out: &mut W) -> Result<()> {
     let entries = load_catalog(paths)?;
     let cfg = UserConfig::load(paths)?;
     if json_out {
+        // A matching import is usable as-is. Only offer catalog updates
+        // for aliases that pass the puller's existing destination rules.
+        let managed = std::fs::canonicalize(paths.user_model_dir()).ok();
         let rows: Vec<_> = entries
             .iter()
             .map(|entry| {
-                let installed_alias = cfg
-                    .custom_models
-                    .iter()
-                    .find(|(alias, item)| {
-                        *alias == &entry.id
-                            || (item.source_repo.as_deref() == Some(entry.repo.as_str())
-                                && item.source_file.as_deref() == Some(entry.file.as_str()))
-                    })
-                    .filter(|(_, item)| item.path.exists())
-                    .map(|(alias, _)| alias.clone());
+                let installed_alias = installed_alias(entry, &cfg);
+                let can_update =
+                    installed_alias
+                        .zip(managed.as_ref())
+                        .is_some_and(|(alias, dir)| {
+                            !is_private_tmp_path(dir)
+                                && validate_custom_name(alias).is_ok()
+                                && crate::pull::check_destination(
+                                    &cfg,
+                                    &dir.join(format!("{alias}.gguf")),
+                                    alias,
+                                    &entry.repo,
+                                    &entry.file,
+                                )
+                                .is_ok()
+                        });
                 json!({
                     "id": entry.id,
                     "name": entry.name,
@@ -270,6 +302,7 @@ fn cmd_catalog<W: Write>(json_out: bool, paths: &RuntimePaths, out: &mut W) -> R
                     "base_model": entry.base_model,
                     "installed": installed_alias.is_some(),
                     "installed_alias": installed_alias,
+                    "can_update": can_update,
                 })
             })
             .collect();
@@ -290,10 +323,7 @@ fn cmd_catalog<W: Write>(json_out: bool, paths: &RuntimePaths, out: &mut W) -> R
             .size_gib
             .map(|s| format!("{s:.1} GiB"))
             .unwrap_or_else(|| "size unknown".into());
-        let installed = cfg
-            .custom_models
-            .get(&entry.id)
-            .is_some_and(|item| item.path.exists());
+        let installed = installed_alias(&entry, &cfg).is_some();
         let tag = if installed { " [installed]" } else { "" };
         let _ = writeln!(out, "  {}{tag}  ·  {} ({size})", entry.id, entry.name);
         let _ = writeln!(out, "    repo: {}  ({})", entry.repo, entry.file);
@@ -941,7 +971,15 @@ fn cmd_remove<W: Write>(
             std::fs::canonicalize(&managed_root),
             std::fs::canonicalize(&removed.path),
         ) {
-            if target_canon.starts_with(&root_canon) && target_canon.is_file() {
+            // Imports and pulls store canonical paths. A second alias may
+            // still need this file, or the original path may now be a link
+            // to a different payload. In both cases forget only the alias.
+            if removed.format == ModelFormat::Gguf
+                && target_canon == removed.path
+                && target_canon.starts_with(&root_canon)
+                && target_canon.is_file()
+                && !cfg.custom_models.values().any(|m| m.path == target_canon)
+            {
                 std::fs::remove_file(&target_canon).map_err(|e| {
                     NauticalError::io(
                         format!("failed to delete model file '{}'", target_canon.display()),
@@ -1429,7 +1467,10 @@ fn cmd_idle_check<W: Write>(paths: &RuntimePaths, out: &mut W) -> Result<()> {
         }
         None => {
             state.last_request_counter = Some(metrics.total_requests_or_tokens);
-            if state.last_activity_epoch.is_none() {
+            // A turn can start and finish before the first timer tick. A
+            // nonzero first sample is activity since launch, even when the
+            // provider is now idle. Zero keeps the unused launch deadline.
+            if state.last_activity_epoch.is_none() || metrics.total_requests_or_tokens > 0 {
                 state.last_activity_epoch = Some(now);
                 state.save(paths)?;
                 let _ = writeln!(

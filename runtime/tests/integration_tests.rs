@@ -154,6 +154,76 @@ fn make_test_paths(root: &Path) -> RuntimePaths {
 }
 
 #[test]
+fn catalog_checks_identity_instead_of_trusting_an_alias() {
+    let tmp = unique_temp_dir("catalog-identity");
+    let paths = make_test_paths(&tmp);
+    let gguf = tmp.join("trial.gguf");
+    write_valid_gguf(&gguf);
+    fs::create_dir_all(paths.user_config_path.parent().unwrap()).unwrap();
+    let digest = sha256_bytes(&fs::read(&gguf).unwrap());
+    fs::write(
+        paths.user_config_path.with_file_name("model-catalog.toml"),
+        format!(
+            r#"[[models]]
+id = "fixture"
+name = "Test profile"
+repo = "fixture/repo"
+file = "trial.gguf"
+revision = "release"
+sha256 = "{digest}"
+"#
+        ),
+    )
+    .unwrap();
+    let mut cfg: UserConfig = serde_json::from_value(serde_json::json!({
+        "custom_models": {
+            "fixture": {
+                "name":"fixture", "format":"gguf", "path":gguf,
+                "checksums":{"trial.gguf":"0".repeat(64)}
+            }
+        }
+    }))
+    .unwrap();
+    let listed = |cfg: &UserConfig| {
+        cfg.save(&paths).unwrap();
+        let mut plain = Vec::new();
+        let mut json = Vec::new();
+        dispatch(parse_args(["catalog"]).unwrap(), &paths, &mut plain).unwrap();
+        dispatch(
+            parse_args(["catalog", "--json"]).unwrap(),
+            &paths,
+            &mut json,
+        )
+        .unwrap();
+        let response: serde_json::Value = serde_json::from_slice(&json).unwrap();
+        let row = response["models"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["id"] == "fixture")
+            .unwrap();
+        assert_eq!(
+            row["installed"],
+            String::from_utf8(plain)
+                .unwrap()
+                .contains("fixture [installed]")
+        );
+        // A digest match on an imported GGUF allows selection, never replacement.
+        assert_eq!(row["can_update"], false);
+        row["installed_alias"].clone()
+    };
+    assert!(listed(&cfg).is_null());
+    let mut renamed = cfg.custom_models["fixture"].clone();
+    renamed.name = "renamed".into();
+    renamed.checksums.insert("trial.gguf".into(), digest);
+    cfg.custom_models.insert(renamed.name.clone(), renamed);
+    assert_eq!(listed(&cfg), "renamed");
+    fs::remove_file(&gguf).unwrap();
+    assert!(listed(&cfg).is_null());
+    fs::remove_dir_all(tmp).unwrap();
+}
+
+#[test]
 fn sha256_matches_nist_vectors() {
     assert_eq!(
         sha256_bytes(b""),
@@ -752,7 +822,7 @@ llamacpp:prompt_tokens_total 100
                 let resp = if req.starts_with("GET /health ") {
                     "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nOK"
                 } else if req.starts_with("GET /metrics ") {
-                    "HTTP/1.1 200 OK\r\nContent-Length: 62\r\nConnection: close\r\n\r\nllamacpp:requests_processing 0\nllamacpp:tokens_predicted_total 10\n"
+                    "HTTP/1.1 200 OK\r\nContent-Length: 66\r\nConnection: close\r\n\r\nllamacpp:requests_processing 0\nllamacpp:tokens_predicted_total 10\n"
                 } else {
                     "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
                 };
@@ -807,6 +877,79 @@ llamacpp:prompt_tokens_total 100
     let _ = check_health(port);
     let _ = handle.join();
     let _ = fs::remove_dir_all(&tmp);
+}
+
+// Run the real CLI with no systemd access, no managed PID and an isolated
+// loopback endpoint. Even a regression that tries to stop cannot affect a user.
+fn first_idle_sample(body: &'static str, declared_len: usize) -> (String, RuntimeState) {
+    let tmp = unique_temp_dir("first-sample");
+    let paths = make_test_paths(&tmp);
+    let mut cfg = UserConfig::default();
+    cfg.preferences.idle_unload_minutes = 1;
+    cfg.save(&paths).unwrap();
+    let started = now_epoch_secs().saturating_sub(65);
+    RuntimeState {
+        desired_target: Some("light".into()),
+        started_at_epoch: Some(started),
+        last_activity_epoch: Some(started),
+        ..Default::default()
+    }
+    .save(&paths)
+    .unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let server = thread::spawn(move || {
+        // A short port check precedes the HTTP request.
+        drop(listener.accept().unwrap());
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut bytes = [0; 1024];
+        assert!(stream.read(&mut bytes).unwrap() > 0);
+        write!(
+            stream,
+            "HTTP/1.1 200 OK\r\nContent-Length: {declared_len}\r\nConnection: close\r\n\r\n{body}"
+        )
+        .unwrap();
+    });
+    let result = std::process::Command::new(env!("CARGO_BIN_EXE_nautical-model"))
+        .arg("idle-check")
+        .env("NAUTICAL_NO_SYSTEMD", "1")
+        .env("NAUTICAL_PORT", port.to_string())
+        .env("NAUTICAL_SYSTEM_CONFIG", &paths.system_config_path)
+        .env("NAUTICAL_CONFIG_PATH", &paths.user_config_path)
+        .env("NAUTICAL_STATE_PATH", &paths.state_path)
+        .env("NAUTICAL_API_KEY_PATH", tmp.join("absent-key"))
+        .output()
+        .unwrap();
+    assert!(result.status.success(), "{result:?}");
+    server.join().unwrap();
+    let state = RuntimeState::load(&paths).unwrap();
+    fs::remove_dir_all(tmp).unwrap();
+    (String::from_utf8(result.stdout).unwrap(), state)
+}
+
+#[test]
+fn first_idle_check_counts_completed_turns_without_delaying_an_unused_model() {
+    let used = "llamacpp:requests_processing 0\nllamacpp:tokens_predicted_total 21\n";
+    let (text, state) = first_idle_sample(used, used.len());
+    assert_eq!(state.last_stop_reason, None, "{text}");
+    assert_eq!(state.last_request_counter, Some(21));
+    assert!(state.last_activity_epoch > state.started_at_epoch);
+
+    let unused = "llamacpp:requests_processing 0\nllamacpp:tokens_predicted_total 0\n";
+    let (text, state) = first_idle_sample(unused, unused.len());
+    assert_eq!(
+        state.last_stop_reason.as_deref(),
+        Some("idle_unload"),
+        "{text}"
+    );
+}
+
+#[test]
+fn first_idle_check_never_evicts_on_a_cut_off_metrics_response() {
+    let prefix = "llamacpp:tokens_predicted_total 0\n";
+    let (text, state) = first_idle_sample(prefix, prefix.len() + 80);
+    assert_eq!(state.last_stop_reason, None, "{text}");
+    assert_eq!(state.consecutive_metrics_failures, 1);
 }
 
 #[test]
@@ -1262,6 +1405,29 @@ fn remove_delete_file_only_unlinks_managed_user_models() {
         &mut out,
     )
     .unwrap();
+
+    // A reimport of a managed download shares its payload with the original.
+    let shared = managed_gguf.to_str().unwrap();
+    dispatch(
+        parse_args(["import", shared, "--name", "extra"]).unwrap(),
+        &paths,
+        &mut out,
+    )
+    .unwrap();
+    let mut removed = Vec::new();
+    dispatch(
+        parse_args(["remove", "extra", "--delete-file"]).unwrap(),
+        &paths,
+        &mut removed,
+    )
+    .unwrap();
+    assert!(managed_gguf.is_file());
+    assert!(String::from_utf8(removed)
+        .unwrap()
+        .contains("files_untouched:"));
+    let cfg = UserConfig::load(&paths).unwrap();
+    assert!(cfg.custom_models.contains_key("pulled"));
+    assert!(!cfg.custom_models.contains_key("extra"));
 
     dispatch(
         parse_args(["remove", "pulled", "--delete-file"]).unwrap(),

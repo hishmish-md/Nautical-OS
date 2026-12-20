@@ -2,8 +2,8 @@ use crate::{
     Ui,
     bridge::{Job, Reply, Stop},
     model_status::{
-        CatalogEntry, Choice, Install, Inventory, Launch, Outcome, Progress, Server, Target, field,
-        valid_alias, valid_hf_repo,
+        CatalogAction, CatalogEntry, Choice, Install, Inventory, Launch, Outcome, Progress, Server,
+        Target, field, valid_alias, valid_hf_repo,
     },
     state::{
         DEFAULT_ENDPOINT, DEFAULT_MODEL_ALIAS, validate_loopback_endpoint, validate_model_alias,
@@ -872,7 +872,7 @@ pub(super) fn build(ui: &Rc<Ui>) -> gtk::ScrolledWindow {
             panel.controls();
         }
     });
-    extras.append(&huggingface_panel(ui, &refresh, preferred.clone()));
+    extras.append(&huggingface_panel(ui, &refresh, &panel));
     extras.append(&engine_panel(ui));
     extras.append(&samples);
     extras.append(&import_panel(ui, &refresh, preferred, &body));
@@ -1004,11 +1004,7 @@ mod tests {
     }
 }
 
-fn huggingface_panel(
-    ui: &Rc<Ui>,
-    refresh: &gtk::Button,
-    preferred: Rc<RefCell<Option<String>>>,
-) -> gtk::Box {
+fn huggingface_panel(ui: &Rc<Ui>, refresh: &gtk::Button, panel: &Rc<Panel>) -> gtk::Box {
     let box_card = card();
     box_card.append(&title(
         "Download or update from Hugging Face",
@@ -1083,7 +1079,7 @@ fn huggingface_panel(
         catalog_dd.connect_selected_notify(move |dd| {
             if let Some(item) = entries_ref.borrow().get(dd.selected() as usize) {
                 note_ref.set_text(&item.summary_line());
-                btn_ref.set_label(if item.installed { "Update" } else { "Download" });
+                btn_ref.set_label(item.button_label());
             }
         });
     }
@@ -1132,7 +1128,7 @@ fn huggingface_panel(
                     let data = entries.borrow();
                     let item = &data[current];
                     note.set_text(&item.summary_line());
-                    btn.set_label(if item.installed { "Update" } else { "Download" });
+                    btn.set_label(item.button_label());
                     btn.set_sensitive(true);
                     dd.set_sensitive(true);
                 } else {
@@ -1146,7 +1142,7 @@ fn huggingface_panel(
 
     let run_pull = {
         let refresh_weak = refresh.downgrade();
-        let preferred = preferred.clone();
+        let preferred = panel.preferred.clone();
         let status = status.clone();
         let cancel_btn = cancel_btn.clone();
         let active_stop = active_stop.clone();
@@ -1202,12 +1198,35 @@ fn huggingface_panel(
         let entries_ref = catalog_entries.clone();
         let dd_weak = catalog_dd.downgrade();
         let run_pull = run_pull.clone();
+        let panel = Rc::downgrade(panel);
         ui.click(&pull_catalog, move |u| {
             let Some(dd) = dd_weak.upgrade() else { return };
             let Some(item) = entries_ref.borrow().get(dd.selected() as usize).cloned() else {
                 return;
             };
-            let args = vec!["pull".into(), item.id.clone(), "--set-default".into()];
+            let args = match item.action() {
+                Some(CatalogAction::Select(alias)) => {
+                    let Some(panel) = panel.upgrade() else { return };
+                    let index = panel.inventory.borrow().choices.iter().position(
+                        |choice| matches!(&choice.target, Target::Custom(name) if name == &alias),
+                    );
+                    let Some(index) = index else {
+                        u.toast(
+                            "No usable copy in the model list. Refresh and check the inventory.",
+                        );
+                        return;
+                    };
+                    panel.mounted.set_selected(index as u32);
+                    panel.mounted.grab_focus();
+                    u.toast("Selected the local copy. Choose Check launch when ready.");
+                    return;
+                }
+                Some(CatalogAction::Pull(args)) => args,
+                None => {
+                    u.toast("Cannot identify the model alias. Refresh Models and try again.");
+                    return;
+                }
+            };
             let verb = if item.installed {
                 "Updating"
             } else {

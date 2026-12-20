@@ -57,12 +57,18 @@ pub fn check_health(port: u16) -> HealthStatus {
 }
 
 pub fn fetch_metrics(port: u16) -> Option<String> {
-    let (status, body) = http_get_loopback_timeout(port, "/metrics", Duration::from_millis(2500))?;
-    if (200..300).contains(&status) {
-        Some(body)
-    } else {
-        None
-    }
+    // A partial response may omit the in-flight gauges. Require complete
+    // framing and a single deadline before considering idle eviction.
+    let body = loopback_http_request(
+        port,
+        "GET",
+        "/metrics",
+        None,
+        Duration::from_millis(2500),
+        1024 * 1024,
+    )
+    .ok()?;
+    String::from_utf8(body).ok()
 }
 
 /// Minimal loopback-only HTTP/1.1 GET helper (no external HTTP client crate needed).
@@ -123,9 +129,9 @@ fn http_get_loopback_timeout(
     Some((status_code, body))
 }
 
-/// Strictly bounded loopback-only HTTP/1.1 JSON GET or POST.
+/// Strictly bounded loopback-only HTTP/1.1 GET or POST.
 /// - Connects ONLY to numeric `127.0.0.1:<port>` (ignores all proxy env vars).
-/// - Never sends credentials and never follows 3xx redirects.
+/// - Uses the local model API key when present and never follows redirects.
 /// - Enforces wall-clock timeout and strict header/body byte caps.
 pub fn loopback_http_request(
     port: u16,
@@ -150,6 +156,11 @@ pub fn loopback_http_request(
     let _ = stream.set_write_timeout(Some(write_rem.min(Duration::from_secs(5))));
 
     let auth = auth_header_line();
+    let accept = if path == "/metrics" {
+        "text/plain"
+    } else {
+        "application/json"
+    };
     let header_block = match json_body {
         Some(body) => format!(
             "{method} {path} HTTP/1.1\r\n\
@@ -166,7 +177,7 @@ pub fn loopback_http_request(
             "{method} {path} HTTP/1.1\r\n\
              Host: {LOOPBACK_HOST}:{port}\r\n\
              {auth}\
-             Accept: application/json\r\n\
+             Accept: {accept}\r\n\
              Connection: close\r\n\
              User-Agent: nautical-model\r\n\r\n"
         ),

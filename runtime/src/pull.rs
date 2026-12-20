@@ -172,7 +172,7 @@ fn run_curl_to_file(
     url: &str,
     token: Option<&str>,
     dest: &Path,
-    resume: bool,
+    resume_sha: Option<&str>,
 ) -> Result<()> {
     let cfg = format_curl_config(url, token)?;
     let mut command = curl_command(curl);
@@ -193,15 +193,16 @@ fn run_curl_to_file(
         "--connect-timeout",
         "20",
     ]);
-    if resume {
-        command.args(["--continue-at", "-"]);
+    if resume_sha.is_some() {
+        // Identify HTTP 416 separately from credentials and other HTTP errors.
+        command.args(["--continue-at", "-", "--write-out", "%{response_code}"]);
     }
     let mut child = command
         .arg("--output")
         .arg(dest)
         .args(["-K", "-"])
         .stdin(Stdio::piped())
-        .stdout(Stdio::null())
+        .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| NauticalError::io("failed to execute curl", e))?;
@@ -215,6 +216,20 @@ fn run_curl_to_file(
         .wait_with_output()
         .map_err(|e| NauticalError::io("failed waiting for curl download", e))?;
     if !out.status.success() {
+        if let Some(expected) = resume_sha {
+            // A cancellation at EOF can leave a complete, pinned payload.
+            if crate::checksum::sha256_file(dest).ok().as_deref() == Some(expected) {
+                return Ok(());
+            }
+            // A server that refuses ranges would reject every subsequent
+            // retry of this partial. Retry once from byte zero, still to
+            // staging and still subject to the original pinned checksum.
+            if out.status.code() == Some(33)
+                || (out.status.code() == Some(22) && out.stdout == b"416")
+            {
+                return run_curl_to_file(curl, url, token, dest, None);
+            }
+        }
         return Err(transfer_error(out.status.code()));
     }
     Ok(())
@@ -352,7 +367,48 @@ fn resolved_source(
         Some(n) => validate_custom_name(n)?,
         None => default_alias_for(&repo, &file)?,
     };
-    Ok((alias, repo, file, revision, None, None))
+    // Per-model Update replays the saved repo, file and revision. Preserve
+    // the release pin and metadata even when the user chose another alias.
+    let release = catalog.iter().find(|entry| {
+        entry.sha256.is_some()
+            && entry.repo == repo
+            && entry.file == file
+            && entry.revision == revision
+    });
+    let pin = release.and_then(|entry| entry.sha256.clone());
+    Ok((alias, repo, file, revision, pin, release.cloned()))
+}
+
+// A catalog ID and a user alias can coincide. Only a previous download
+// from the same source may be replaced, and only at its own managed path.
+pub(crate) fn check_destination(
+    cfg: &UserConfig,
+    dest: &Path,
+    alias: &str,
+    repo: &str,
+    file: &str,
+) -> Result<()> {
+    let registered = cfg.custom_models.get(alias);
+    let occupied = match dest.symlink_metadata() {
+        Ok(meta) => !meta.is_file() || registered.is_none(),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
+        Err(e) => return Err(NauticalError::io("cannot inspect the model destination", e)),
+    };
+    let unrelated = registered.is_some_and(|m| {
+        m.path != dest
+            || m.source_repo.as_deref() != Some(repo)
+            || m.source_file.as_deref() != Some(file)
+    });
+    let shared = cfg
+        .custom_models
+        .iter()
+        .any(|(other, m)| other != alias && m.path == dest);
+    if occupied || unrelated || shared {
+        return Err(NauticalError::InvalidArgs(format!(
+            "'{alias}' is already in use by another model or file. Choose an unused local alias with --name. Existing files were kept."
+        )));
+    }
+    Ok(())
 }
 
 pub(crate) fn ensure_private_dir(dir: &Path) -> Result<()> {
@@ -433,6 +489,7 @@ fn pull_with_curl(
     transfer.try_lock().map_err(|_| NauticalError::Service(
         "A model download is already in progress. Wait for it to finish before starting another.".into()
     ))?;
+    check_destination(&UserConfig::load(paths)?, &dest, &alias, &repo, &file)?;
     if let Ok(meta) = part.symlink_metadata() {
         #[cfg(unix)]
         let linked = std::os::unix::fs::MetadataExt::nlink(&meta) != 1;
@@ -446,15 +503,8 @@ fn pull_with_curl(
     }
     // A custom mutable URL without a pinned hash can change between
     // attempts. Never splice a previous partial download onto such a file.
-    let resume = pinned_sha.is_some() && part.is_file();
-    if let Err(err) = run_curl_to_file(curl, &url, effective_token, &part, resume) {
-        // A cancelled download may already have reached EOF, in which case
-        // the server can reject the range. Only a matching pinned file may
-        // proceed to validation when the transport failed.
-        if !resume || crate::checksum::sha256_file(&part).ok().as_ref() != pinned_sha.as_ref() {
-            return Err(err);
-        }
-    }
+    let resume_sha = pinned_sha.as_deref().filter(|_| part.is_file());
+    run_curl_to_file(curl, &url, effective_token, &part, resume_sha)?;
 
     let inspection = match inspect_gguf_payload(&part) {
         Ok(info) => info,
@@ -486,6 +536,9 @@ fn pull_with_curl(
         }
     }
 
+    // A local import or a new alias may have appeared during a long pull.
+    let mut cfg = UserConfig::load(paths)?;
+    check_destination(&cfg, &dest, &alias, &repo, &file)?;
     fs::rename(&part, &dest).map_err(|e| {
         NauticalError::io(
             format!("failed to finalize downloaded model '{}'", dest.display()),
@@ -495,6 +548,15 @@ fn pull_with_curl(
 
     if let Some(entry) = catalog_meta.as_ref() {
         write_sidecar(&dest, entry, &revision)?;
+    } else {
+        // An explicit --repo pull can replace the payload of an old catalog
+        // alias. Its previous model identity no longer describes these bytes.
+        let sidecar = dest.with_extension("gguf.nautical-model.json");
+        if let Err(e) = fs::remove_file(sidecar) {
+            if e.kind() != std::io::ErrorKind::NotFound {
+                return Err(NauticalError::io("cannot clear stale model metadata", e));
+            }
+        }
     }
 
     let canonical = fs::canonicalize(&dest).map_err(|e| {
@@ -512,7 +574,6 @@ fn pull_with_curl(
         map
     };
 
-    let mut cfg = UserConfig::load(paths)?;
     let updated = cfg.custom_models.contains_key(&alias);
     let set_as_default = opts.set_default || cfg.active_custom.is_none();
     cfg.custom_models.insert(
@@ -644,10 +705,27 @@ mod tests {
         let mock_curl = tmp.join("mock-curl.sh");
         fs::write(
             &mock_curl,
-            format!(
-                "#!/bin/sh\nout=\"\"\nwhile [ $# -gt 0 ]; do\n  if [ \"$1\" = \"--output\" ]; then out=\"$2\"; shift 2; else shift; fi\ndone\ncat >/dev/null\ncp \"{}\" \"$out\"\n",
-                payload_src.display()
-            ),
+            r#"#!/bin/sh
+set -eu
+root=$(dirname "$0")
+resume=no
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --output) out=$2; shift ;;
+    --continue-at) resume=yes ;;
+  esac
+  shift
+done
+cat >/dev/null
+echo "$resume" >> "$root/attempts"
+if [ "$resume" = yes ]; then
+  case "$(cat "$root/response")" in
+    33) exit 33 ;;
+    416|403) cat "$root/response"; exit 22 ;;
+  esac
+fi
+cp "$root/fixture.bin" "$out"
+"#,
         )
         .unwrap();
         fs::set_permissions(&mock_curl, fs::Permissions::from_mode(0o755)).unwrap();
@@ -740,6 +818,66 @@ revision = "main"
         assert_eq!(fs::read_to_string(&preserved).unwrap(), "unchanged");
         assert!(!sidecar.is_symlink());
         assert_eq!(verified.checksums.len(), 1);
+
+        let response = tmp.join("response");
+        let attempts = tmp.join("attempts");
+        for code in ["33", "416"] {
+            fs::write(&response, code).unwrap();
+            fs::write(&attempts, "").unwrap();
+            fs::write(&part_path, &payload[..10]).unwrap();
+            pull_with_curl(&pinned, &paths, None, &mock_curl, &user_dir).unwrap();
+            assert_eq!(fs::read_to_string(&attempts).unwrap(), "yes\nno\n");
+            assert_eq!(fs::read(&final_path).unwrap(), payload);
+            assert!(!part_path.exists());
+        }
+        // A complete pinned file can finish without a second download.
+        fs::write(&attempts, "").unwrap();
+        fs::write(&part_path, &payload).unwrap();
+        pull_with_curl(&pinned, &paths, None, &mock_curl, &user_dir).unwrap();
+        assert_eq!(fs::read_to_string(&attempts).unwrap(), "yes\n");
+        // A permission failure preserves the partial and the prior install.
+        fs::write(&response, "403").unwrap();
+        fs::write(&attempts, "").unwrap();
+        fs::write(&part_path, &payload[..10]).unwrap();
+        assert!(pull_with_curl(&pinned, &paths, None, &mock_curl, &user_dir).is_err());
+        assert_eq!(fs::read_to_string(&attempts).unwrap(), "yes\n");
+        assert_eq!(fs::read(&part_path).unwrap(), payload[..10]);
+        assert_eq!(fs::read(&final_path).unwrap(), payload);
+        assert!(sidecar.exists());
+        // Never replace another repository's model under the same alias.
+        let replacement = PullOptions {
+            repo: Some("test/other".into()),
+            ..opts.clone()
+        };
+        fs::write(&payload_src, [&payload[..], b"more"].concat()).unwrap();
+        assert!(pull_with_curl(&replacement, &paths, None, &mock_curl, &user_dir).is_err());
+        assert_eq!(fs::read_to_string(&attempts).unwrap(), "yes\n");
+        assert_eq!(fs::read(&final_path).unwrap(), payload);
+        // The desktop's per-model Update uses --repo with the exact saved
+        // revision. It must enforce the pin and keep the original metadata.
+        let update = pull_with_curl(&opts, &paths, None, &mock_curl, &user_dir);
+        assert!(update.is_err()); // 403 on the staged partial
+        fs::remove_file(&part_path).unwrap();
+        let update = pull_with_curl(&opts, &paths, None, &mock_curl, &user_dir);
+        assert!(matches!(
+            update,
+            Err(NauticalError::ChecksumMismatch { .. })
+        ));
+        assert_eq!(fs::read(&final_path).unwrap(), payload);
+        assert!(sidecar.exists());
+        // A deliberate change of revision starts fresh and drops old labels.
+        let revised = PullOptions {
+            revision: Some("newer".into()),
+            ..opts.clone()
+        };
+        fs::write(&attempts, "").unwrap();
+        fs::write(&part_path, &payload[..10]).unwrap();
+        pull_with_curl(&revised, &paths, None, &mock_curl, &user_dir).unwrap();
+        assert_eq!(fs::read_to_string(&attempts).unwrap(), "no\n");
+        assert!(!sidecar.exists());
+        fs::write(&payload_src, &payload).unwrap();
+        pull_with_curl(&pinned, &paths, None, &mock_curl, &user_dir).unwrap();
+
         let lock = fs::File::open(user_dir.join(".download.lock")).unwrap();
         lock.try_lock().unwrap();
         let err = pull_with_curl(&pinned, &paths, None, &mock_curl, &user_dir).unwrap_err();

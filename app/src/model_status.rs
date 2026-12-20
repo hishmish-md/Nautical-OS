@@ -176,6 +176,14 @@ pub struct CatalogEntry {
     pub installed: bool,
     #[serde(default)]
     pub installed_alias: Option<String>,
+    #[serde(default)]
+    pub can_update: bool,
+}
+
+#[derive(Debug, PartialEq)]
+pub enum CatalogAction {
+    Select(String),
+    Pull(Vec<String>),
 }
 
 impl CatalogEntry {
@@ -194,7 +202,36 @@ impl CatalogEntry {
             .size_gib
             .map(|s| format!("{s:.2} GiB"))
             .unwrap_or_else(|| "GGUF".into());
-        format!("{} · {size} · {}", self.repo, self.description)
+        let mut line = format!("{} · {size} · {}", self.repo, self.description);
+        if self.installed
+            && let Some(alias) = self.installed_alias.as_deref().filter(|a| valid_alias(a))
+        {
+            line.push_str(&format!(" · Installed as {alias}"));
+        }
+        line
+    }
+
+    pub fn button_label(&self) -> &'static str {
+        match (self.installed, self.can_update) {
+            (false, _) => "Download",
+            (true, true) => "Update",
+            (true, false) => "Select installed",
+        }
+    }
+
+    pub fn action(&self) -> Option<CatalogAction> {
+        if !valid_alias(&self.id) {
+            return None;
+        }
+        let mut args = vec!["pull".into(), self.id.clone(), "--set-default".into()];
+        if self.installed {
+            let alias = self.installed_alias.as_deref().filter(|a| valid_alias(a))?;
+            if !self.can_update {
+                return Some(CatalogAction::Select(alias.to_owned()));
+            }
+            args.extend(["--name".into(), alias.to_owned()]);
+        }
+        Some(CatalogAction::Pull(args))
     }
 }
 
@@ -627,6 +664,43 @@ mod tests {
             entries[0].summary_line(),
             "owner/gguf · 3.06 GiB · Check terms."
         );
+        let mut entry = entries[0].clone();
+        assert!(entry.action().is_none());
+        entry.installed_alias = Some("trial".into());
+        assert_eq!(entry.button_label(), "Select installed");
+        assert_eq!(entry.action(), Some(CatalogAction::Select("trial".into())));
+        assert!(entry.summary_line().contains("Installed as trial"));
+        entry.can_update = true;
+        assert_eq!(entry.button_label(), "Update");
+        let Some(CatalogAction::Pull(args)) = entry.action() else {
+            panic!("expected a managed update");
+        };
+        assert_eq!(args, ["pull", "small", "--set-default", "--name", "trial"]);
+        entry.installed_alias = Some("--no-checksum".into());
+        assert!(entry.action().is_none());
+        entry.installed = false;
+        assert_eq!(entry.button_label(), "Download");
+        let Some(CatalogAction::Pull(args)) = entry.action() else {
+            panic!("expected a new download");
+        };
+        assert_eq!(args, ["pull", "small", "--set-default"]);
+    }
+
+    #[test]
+    fn protected_import_matching_the_catalog_selects_without_a_pull() {
+        let mut entries = CatalogEntry::parse_json(
+            r#"{"models":[{"name":"Small","id":"small","file":"light.gguf","repo":"owner/gguf",
+            "installed":true,"installed_alias":"offline-copy","can_update":false}]}"#,
+        )
+        .unwrap();
+        let mut item = entries.pop().unwrap();
+        assert_eq!(item.button_label(), "Select installed");
+        assert_eq!(
+            item.action(),
+            Some(CatalogAction::Select("offline-copy".into()))
+        );
+        item.installed_alias = Some("../missing".into());
+        assert!(item.action().is_none());
     }
 
     #[test]
