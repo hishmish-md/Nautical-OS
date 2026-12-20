@@ -265,6 +265,7 @@ class TestNauticalDesktop(unittest.TestCase):
         # BUG-13: streaming metrics + signal-driven theme/voice modules (no tight polling forks)
         self.assertEqual(wb["custom/metrics"]["exec"], "nautical-bar-metrics --watch")
         self.assertNotIn("interval", wb["custom/metrics"])
+        self.assertEqual(wb["custom/metrics"]["restart-interval"], 2)
         self.assertEqual(wb["custom/theme"].get("signal"), 8)
         self.assertNotIn("interval", wb["custom/theme"])
         self.assertEqual(wb["custom/voice"].get("signal"), 9)
@@ -294,6 +295,9 @@ class TestNauticalDesktop(unittest.TestCase):
         prefs = policies["policies"]["Preferences"]
         self.assertTrue(prefs["media.ffmpeg.vaapi.enabled"]["Value"])
         self.assertTrue(prefs["media.rdd-ffmpeg.enabled"]["Value"])
+        self.assertTrue(prefs["media.hardware-video-decoding.force-enabled"]["Value"])
+        self.assertIn("nautical.snapshot=1", lua_text)
+        self.assertIn("disable-nvidia-vaapi", lua_text)
         self.assertTrue(prefs["widget.dmabuf.force-enabled"]["Value"])
         self.assertTrue(prefs["general.autoScroll"]["Value"])
 
@@ -314,6 +318,42 @@ class TestNauticalDesktop(unittest.TestCase):
         self.assertIn('pcall(dofile, xdg_config .. "/hypr/user.lua")', lua_text)
         self.assertIn('scroll_method = theme.middle_button_scroll and "on_button_down" or nil', lua_text)
         self.assertIn("scroll_button = theme.middle_button_scroll and 274 or nil", lua_text)
+
+    @unittest.skipUnless(sys.platform == "linux", "Linux Waybar socket")
+    def test_metrics_share_and_takeover(self) -> None:
+        import select
+
+        def read_line(proc):
+            self.assertTrue(select.select([proc.stdout], [], [], 6)[0], "timed out waiting for metrics")
+            return json.loads(proc.stdout.readline())
+
+        with tempfile.TemporaryDirectory() as tmp:
+            def spawn():
+                return subprocess.Popen(
+                    [sys.executable, "-IB", str(BIN_DIR / "nautical-bar-metrics"), "--watch"],
+                    stdout=subprocess.PIPE, stdin=subprocess.DEVNULL,
+                    env={**os.environ, "XDG_RUNTIME_DIR": tmp})
+
+            with spawn() as first:
+                try:
+                    self.assertIn("text", read_line(first))
+                    with spawn() as second:
+                        try:
+                            self.assertEqual(read_line(first), read_line(second))
+                            self.assertEqual(Path(f"/proc/{second.pid}/comm").read_text().strip(), "cat")
+                            first.terminate()
+                            first.wait(timeout=3)
+                            self.assertEqual(second.wait(timeout=3), 0)
+                        finally:
+                            second.terminate()
+                finally:
+                    first.terminate()
+            # Waybar restarts the secondary when the primary exits.
+            with spawn() as restarted:
+                try:
+                    self.assertIn("text", read_line(restarted))
+                finally:
+                    restarted.terminate()
 
     def test_bar_metrics_payload_builder(self) -> None:
         mod = load_python_module_from_path("nautical_bar_metrics_test", BIN_DIR / "nautical-bar-metrics")

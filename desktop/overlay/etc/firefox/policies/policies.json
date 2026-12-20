@@ -5,6 +5,10 @@
         "Value": true,
         "Status": "default"
       },
+      "media.hardware-video-decoding.force-enabled": {
+        "Value": true,
+        "Status": "default"
+      },
       "media.rdd-ffmpeg.enabled": {
         "Value": true,
         "Status": "default"

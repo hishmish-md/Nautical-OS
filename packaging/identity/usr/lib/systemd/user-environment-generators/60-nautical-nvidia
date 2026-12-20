@@ -1,6 +1,7 @@
 #!/usr/bin/env sh
 # Nautical OS — Conditional NVIDIA VA-API / hardware video decode environment (BUG-02).
 # Emits variables only when the NVIDIA kernel driver/device is present.
+[ ! -e "${XDG_CONFIG_HOME:-$HOME/.config}/nautical/disable-nvidia-vaapi" ] || exit 0
 if [ -e /dev/nvidia0 ] || [ -d /sys/module/nvidia ]; then
     printf '%s\n' \
         'LIBVA_DRIVER_NAME=nvidia' \

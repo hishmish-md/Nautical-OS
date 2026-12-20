@@ -95,6 +95,7 @@
 
   "custom/metrics": {
     "exec": "nautical-bar-metrics --watch",
+    "restart-interval": 2,
     "return-type": "json",
     "on-click": "nautical-launch-ui --diagnostics"
   },

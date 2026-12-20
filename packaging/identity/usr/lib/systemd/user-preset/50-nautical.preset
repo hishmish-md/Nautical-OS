@@ -5,5 +5,8 @@ disable nautical-model.service
 disable nautical-model-idle.timer
 disable llama-server.service
 
+# Hyprland explicitly starts SwayNC once Wayland and D-Bus are ready.
+disable swaync.service
+
 # Daily diagnostics require explicit consent in the current account.
 disable nautical-diagnostics.timer

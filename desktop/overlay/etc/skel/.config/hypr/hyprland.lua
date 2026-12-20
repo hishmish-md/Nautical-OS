@@ -80,7 +80,7 @@ local function file_exists(path)
     return false
 end
 local has_nvidia = file_exists("/dev/nvidia0") or file_exists("/sys/module/nvidia/version")
-if has_nvidia then
+if has_nvidia and not file_exists(xdg_config .. "/nautical/disable-nvidia-vaapi") then
     hl.env("LIBVA_DRIVER_NAME", "nvidia")
     hl.env("NVD_BACKEND", "direct")
     hl.env("MOZ_DISABLE_RDD_SANDBOX", "1")
@@ -494,6 +494,7 @@ hl.on("hyprland.start", function()
         "nautical-session-init",
         "(if systemctl --user cat hyprpolkitagent.service >/dev/null 2>&1; then systemctl --user start --no-block hyprpolkitagent.service; else /usr/lib/hyprpolkitagent >/dev/null 2>&1 & fi)",
         "systemctl --user start --no-block swaync.service",
+        "( (if grep -qwF 'nautical.snapshot=1' /proc/cmdline; then notify-send -u critical 'Temporary recovery session' 'System changes disappear on reboot. Home files persist. Restart to return to your installed system.'; fi) & )",
         "(waybar >/dev/null 2>&1 &)",
         "(hypridle >/dev/null 2>&1 &)",
         "(nautical-clipboard-service sync >/dev/null 2>&1 &)",

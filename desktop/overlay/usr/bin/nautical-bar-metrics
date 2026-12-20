@@ -166,11 +166,83 @@ def build_payload(
     }
 
 
+def _share_watcher():
+    """One sampler per desktop. Extra Waybar outputs stream the same JSON."""
+    import fcntl
+    import socket
+
+    runtime = os.environ.get("XDG_RUNTIME_DIR")
+    if not runtime:
+        return None
+    directory = Path(runtime)
+    info = directory.stat()
+    if not directory.is_absolute() or info.st_uid != os.getuid() or info.st_mode & 0o077:
+        return None
+    path = directory / "nautical-metrics.sock"
+    # Serialize initial connections and takeover after a crashed/closed bar.
+    # A connection refusal means a stale socket, never delete other files.
+    with (directory / "nautical-metrics.lock").open("ab") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+            try:
+                client.connect(str(path))
+            except FileNotFoundError:
+                pass
+            except ConnectionRefusedError:
+                if not path.is_socket():
+                    raise
+                path.unlink()
+            else:
+                # Replace this interpreter. The initial bar handles all
+                # polling. If that output disappears, Waybar restarts us.
+                os.dup2(client.fileno(), 0)
+                os.execl("/usr/bin/cat", "cat")
+        listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        listener.bind(str(path))
+        listener.listen(16)
+        listener.setblocking(False)
+        return listener
+
+
+def _publish(listener, clients, line):
+    if listener is None:
+        return
+    while len(clients) < 16:
+        try:
+            client, _ = listener.accept()
+        except BlockingIOError:
+            break
+        client.setblocking(False)
+        clients.append(client)
+    for client in clients.copy():
+        try:
+            client.sendall(line.encode("utf-8"))
+        except OSError:
+            # Slow/disconnected bars cannot block the others.
+            clients.remove(client)
+            client.close()
+
+
+def _nvidia_smi():
+    if not Path("/dev/nvidia0").exists():
+        return None
+    # Don't wake a suspended discrete card just to update the bar.
+    states = []
+    for status in Path("/sys/bus/pci/drivers/nvidia").glob("*/power/runtime_status"):
+        try:
+            states.append(status.read_text().strip())
+        except OSError:
+            continue
+    if states and all(state in ("suspended", "suspending") for state in states):
+        return None
+    return shutil.which("nvidia-smi")
+
+
 def _watch_loop(interval: float = DEFAULT_INTERVAL_SECS) -> int:
-    nvidia_smi = shutil.which("nvidia-smi")
+    listener = _share_watcher()
+    clients = []
     drm_pairs = _discover_drm_vram_paths()
-    # Keep NVIDIA subprocess overhead low; DRM sysfs reads have negligible cost.
-    gpu_cadence = GPU_POLL_INTERVAL_SECS if nvidia_smi else interval
+    gpu_cadence = GPU_POLL_INTERVAL_SECS if Path("/dev/nvidia0").exists() else interval
     prev_cpu = _read_cpu_times()
     cached_vram: tuple[float, float] | None = None
     last_gpu_poll = 0.0
@@ -187,13 +259,15 @@ def _watch_loop(interval: float = DEFAULT_INTERVAL_SECS) -> int:
 
         now_mono = time.monotonic()
         if last_gpu_poll == 0.0 or (now_mono - last_gpu_poll) >= gpu_cadence:
-            cached_vram = gpu_vram_gib(nvidia_smi=nvidia_smi, drm_pairs=drm_pairs)
+            cached_vram = gpu_vram_gib(nvidia_smi=_nvidia_smi(), drm_pairs=drm_pairs)
             last_gpu_poll = now_mono
 
         payload = build_payload(cpu, memory_gib(), cached_vram)
         try:
-            sys.stdout.write(json.dumps(payload) + "\n")
+            line = json.dumps(payload) + "\n"
+            sys.stdout.write(line)
             sys.stdout.flush()
+            _publish(listener, clients, line)
         except BrokenPipeError:
             return 0
         time.sleep(interval)
@@ -206,7 +280,7 @@ def main(argv: list[str] | None = None) -> int:
             return _watch_loop()
         except KeyboardInterrupt:
             return 0
-    nvidia_smi = shutil.which("nvidia-smi")
+    nvidia_smi = _nvidia_smi()
     payload = build_payload(cpu_percent(), memory_gib(), gpu_vram_gib(nvidia_smi=nvidia_smi))
     print(json.dumps(payload))
     return 0
