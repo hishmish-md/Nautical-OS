@@ -231,6 +231,16 @@ pub fn inspect_model_path(path: &Path) -> Result<ModelInspection> {
 }
 
 pub fn inspect_gguf_file(path: &Path) -> Result<ModelInspection> {
+    inspect_gguf_inner(path, true)
+}
+
+/// Validates a staged GGUF payload (such as `<alias>.gguf.part`) without requiring
+/// the final `.gguf` suffix. Checks regular file, >= 24-byte header, magic, and version.
+pub fn inspect_gguf_payload(path: &Path) -> Result<ModelInspection> {
+    inspect_gguf_inner(path, false)
+}
+
+fn inspect_gguf_inner(path: &Path, require_extension: bool) -> Result<ModelInspection> {
     let canonical = validate_and_canonicalize_path(path)?;
     if !canonical.is_file() {
         return Err(NauticalError::ModelValidation {
@@ -239,16 +249,18 @@ pub fn inspect_gguf_file(path: &Path) -> Result<ModelInspection> {
         });
     }
 
-    let ext_ok = canonical
-        .extension()
-        .and_then(|e| e.to_str())
-        .map(|e| e.eq_ignore_ascii_case("gguf"))
-        .unwrap_or(false);
-    if !ext_ok {
-        return Err(NauticalError::ModelValidation {
-            path: canonical,
-            reason: "file does not have a .gguf extension".into(),
-        });
+    if require_extension {
+        let ext_ok = canonical
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| e.eq_ignore_ascii_case("gguf"))
+            .unwrap_or(false);
+        if !ext_ok {
+            return Err(NauticalError::ModelValidation {
+                path: canonical,
+                reason: "file does not have a .gguf extension".into(),
+            });
+        }
     }
 
     let meta = fs::metadata(&canonical)

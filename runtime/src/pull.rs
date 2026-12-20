@@ -14,7 +14,7 @@ use crate::cli::PullOptions;
 use crate::config::{now_epoch_secs, CustomModelEntry, ModelFormat, UserConfig};
 use crate::error::{NauticalError, Result};
 use crate::paths::RuntimePaths;
-use crate::validate::{inspect_gguf_file, validate_custom_name};
+use crate::validate::{inspect_gguf_payload, validate_custom_name};
 
 #[derive(Debug, Clone)]
 pub struct PulledModel {
@@ -349,23 +349,33 @@ pub fn pull_from_huggingface(
     token: Option<&str>,
 ) -> Result<PulledModel> {
     let curl = curl_executable(paths)?;
+    let user_dir = paths.user_model_dir();
+    pull_with_curl(opts, paths, token, &curl, &user_dir)
+}
+
+fn pull_with_curl(
+    opts: &PullOptions,
+    paths: &RuntimePaths,
+    token: Option<&str>,
+    curl: &Path,
+    user_dir: &Path,
+) -> Result<PulledModel> {
     let catalog = load_catalog(paths)?;
     let env_token = std::env::var("HF_TOKEN").ok().filter(|s| !s.trim().is_empty());
     let effective_token = token.or(env_token.as_deref());
 
     let (alias, repo, file, revision, pinned_sha, catalog_meta) =
-        resolved_source(opts, &catalog, &curl, effective_token)?;
+        resolved_source(opts, &catalog, curl, effective_token)?;
 
-    let user_dir = paths.user_model_dir();
-    ensure_private_dir(&user_dir)?;
+    ensure_private_dir(user_dir)?;
 
     let dest = user_dir.join(format!("{alias}.gguf"));
     let part = user_dir.join(format!("{alias}.gguf.part"));
     let url = build_hf_download_url(&repo, &revision, &file);
 
-    run_curl_to_file(&curl, &url, effective_token, &part)?;
+    run_curl_to_file(curl, &url, effective_token, &part)?;
 
-    let inspection = match inspect_gguf_file(&part) {
+    let inspection = match inspect_gguf_payload(&part) {
         Ok(info) => info,
         Err(e) => {
             let _ = fs::remove_file(&part);
@@ -503,5 +513,103 @@ mod tests {
         assert!(format_curl_config("https://example.com/a/b", None).is_err());
         assert!(sanitize_token("bad\"token").is_err());
         assert!(sanitize_token("bad\ntoken").is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn pull_validates_gguf_part_then_renames_and_registers() {
+        use std::os::unix::fs::PermissionsExt;
+        use std::time::{SystemTime, UNIX_EPOCH};
+
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let tmp = std::env::temp_dir().join(format!("nautical-pull-test-{}-{nanos}", std::process::id()));
+        let user_dir = tmp.join("models");
+        let sys_catalog = tmp.join("catalog.toml");
+        fs::create_dir_all(&tmp).unwrap();
+
+        let mut payload = Vec::new();
+        payload.extend_from_slice(b"GGUF");
+        payload.extend_from_slice(&3u32.to_le_bytes());
+        payload.extend_from_slice(&0u64.to_le_bytes());
+        payload.extend_from_slice(&0u64.to_le_bytes());
+        payload.extend_from_slice(b"TESTDATA");
+        let payload_src = tmp.join("fixture.bin");
+        fs::write(&payload_src, &payload).unwrap();
+
+        let mock_curl = tmp.join("mock-curl.sh");
+        fs::write(
+            &mock_curl,
+            format!(
+                "#!/bin/sh\nout=\"\"\nwhile [ $# -gt 0 ]; do\n  if [ \"$1\" = \"--output\" ]; then out=\"$2\"; shift 2; else shift; fi\ndone\ncat >/dev/null\ncp \"{}\" \"$out\"\n",
+                payload_src.display()
+            ),
+        )
+        .unwrap();
+        fs::set_permissions(&mock_curl, fs::Permissions::from_mode(0o755)).unwrap();
+
+        fs::write(
+            &sys_catalog,
+            r#"
+[[model]]
+id = "nautical-light-3b"
+name = "Nautical Light 3B"
+repo = "HishMish/nautical-light-3b"
+file = "gguf/light-q8_0.gguf"
+revision = "main"
+"#,
+        )
+        .unwrap();
+
+        let paths = RuntimePaths {
+            model_dir: tmp.join("sys-models"),
+            gpu_vllm_bin: tmp.join("no-gpu"),
+            cpu_vllm_bin: tmp.join("no-cpu"),
+            llama_server_bin: tmp.join("no-llama"),
+            system_config_path: tmp.join("sys.toml"),
+            user_config_path: tmp.join("user.toml"),
+            state_path: tmp.join("state.toml"),
+            port: 18787,
+        };
+        let opts = PullOptions {
+            catalog_id: None,
+            repo: Some("HishMish/nautical-light-3b".into()),
+            file: Some("gguf/light-q8_0.gguf".into()),
+            name: Some("nautical-light-3b".into()),
+            revision: Some("main".into()),
+            set_default: true,
+            no_checksum: false,
+            token_stdin: false,
+        };
+
+        let pulled = pull_with_curl(&opts, &paths, None, &mock_curl, &user_dir)
+            .expect("pull should validate .gguf.part, rename to .gguf, and register");
+        let final_path = user_dir.join("nautical-light-3b.gguf");
+        let part_path = user_dir.join("nautical-light-3b.gguf.part");
+        assert!(final_path.is_file());
+        assert!(!part_path.exists());
+        assert_eq!(pulled.path, fs::canonicalize(&final_path).unwrap());
+        assert!(pulled.default_custom);
+        assert_eq!(pulled.checksums.len(), 1);
+        assert!(pulled.checksums.contains_key("nautical-light-3b.gguf"));
+
+        let cfg = UserConfig::load(&paths).unwrap();
+        assert_eq!(cfg.active_custom.as_deref(), Some("nautical-light-3b"));
+        assert!(cfg.custom_models.contains_key("nautical-light-3b"));
+
+        // Negative case: invalid GGUF magic must still reject and remove .gguf.part.
+        fs::write(&payload_src, b"NOT-A-GGUF-PAYLOAD-0123456789").unwrap();
+        let bad_opts = PullOptions {
+            name: Some("bad-model".into()),
+            ..opts
+        };
+        let err = pull_with_curl(&bad_opts, &paths, None, &mock_curl, &user_dir).unwrap_err();
+        assert!(err.to_string().contains("invalid GGUF magic header"));
+        assert!(!user_dir.join("bad-model.gguf.part").exists());
+        assert!(!user_dir.join("bad-model.gguf").exists());
+
+        let _ = fs::remove_dir_all(&tmp);
     }
 }
