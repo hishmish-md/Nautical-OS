@@ -1,0 +1,14 @@
+[Unit]
+Description=Mount removable USB filesystems for the Nautical desktop
+PartOf=graphical-session.target
+StartLimitBurst=2
+StartLimitIntervalSec=90
+ConditionPathExists=!/run/archiso
+ConditionKernelCommandLine=!nautical.snapshot=1
+ConditionPathExists=/usr/share/nautical/usb-media.json
+
+[Service]
+ExecStart=/usr/bin/udiskie --automount --no-tray --no-notify --no-file-manager --no-password-prompt --config=/usr/share/nautical/usb-media.json
+Restart=on-abnormal
+RestartSec=5s
+NoNewPrivileges=yes

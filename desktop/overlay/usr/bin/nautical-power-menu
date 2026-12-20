@@ -3,11 +3,17 @@
 
 set -eu
 
-OPTIONS=$(cat <<'EOF'
-󰌾  Lock Screen
+lock_label="󰌾  Lock Screen"
+sleep_item="󰒲  Suspend"
+if [ -f /run/systemd/sleep.conf.d/60-nautical-virtio.conf ]; then
+    lock_label="󰌾  Lock Screen · Pause on host"
+    sleep_item=""
+fi
+OPTIONS=$(cat <<EOF
+$lock_label
 󰖔  Toggle Light / Twilight Theme
-󰒲  Suspend
-󰍃  Log Out
+${sleep_item:+$sleep_item
+}󰍃  Log Out
 󰜉  Restart
 ⏻  Power Off
 EOF
@@ -27,7 +33,7 @@ else
 fi
 
 case "$CHOICE" in
-    "󰌾  Lock Screen")
+    "$lock_label")
         if [ -n "${WAYLAND_DISPLAY:-}" ] && command -v hyprlock >/dev/null 2>&1; then
             exec hyprlock
         elif [ -n "${DISPLAY:-}" ] && command -v i3lock >/dev/null 2>&1; then
@@ -40,6 +46,7 @@ case "$CHOICE" in
         exec nautical-theme toggle
         ;;
     "󰒲  Suspend")
+        [ -n "$sleep_item" ] || exit 0
         # Do not request sleep until this graphical session reports a lock.
         session=${XDG_SESSION_ID:-self}
         command -v loginctl >/dev/null 2>&1 || exit 1

@@ -85,8 +85,15 @@ class SessionLauncherTest(unittest.TestCase):
     def launch(self, program, *args, **env):
         (self.home / "calls").write_text("")
         runner = sys.executable if program == "nautical-shortcuts" else "/bin/sh"
+        script = BIN / program
+        if program == "nautical-power-menu":
+            # Model guest and bare metal independently of the test machine.
+            code = script.read_text(encoding="utf-8").replace(
+                "/run/systemd/sleep.conf.d/60-nautical-virtio.conf", str(self.home / "virtio.conf"))
+            script = self.home / "power-menu"
+            script.write_text(code, encoding="utf-8")
         result = subprocess.run(
-            [runner, BIN / program, *args], cwd=self.home, env={**self.env, **env},
+            [runner, script, *args], cwd=self.home, env={**self.env, **env},
             check=True, timeout=10, capture_output=True, text=True,
         )
         self.assertEqual(result.stderr, "")
@@ -122,6 +129,13 @@ class SessionLauncherTest(unittest.TestCase):
         (self.home / "cat").symlink_to(shutil.which("cat"))
         calls, _ = self.launch("nautical-power-menu", PICK="3", HYPRLAND_INSTANCE_SIGNATURE="test")
         self.assertEqual(calls[-1], "hyprctl dispatch hl.dsp.exit()")
+        self.assertIn("Suspend", (self.home / "menu").read_text())
+        (self.home / "virtio.conf").touch()
+        calls, _ = self.launch("nautical-power-menu", PICK="2", HYPRLAND_INSTANCE_SIGNATURE="test")
+        self.assertEqual(calls[-1], "hyprctl dispatch hl.dsp.exit()")
+        menu = (self.home / "menu").read_text()
+        self.assertIn("Pause on host", menu)
+        self.assertNotIn("Suspend", menu)
 
     def test_x11_routes_to_settings_without_reading_the_clipboard(self):
         for wayland_display in ("", "stale-socket"):

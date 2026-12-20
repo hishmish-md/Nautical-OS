@@ -31,13 +31,16 @@ if command -v nautical-theme-schedule >/dev/null 2>&1; then
     nautical-theme-schedule sync --no-reload || true
 fi
 
-# 2. Ensure generated theme files and cached wallpaper PNGs are up to date
+# The service permits visible USB storage only. A user mask disables it.
+systemctl --user start --no-block nautical-usb-media.service 2>/dev/null || true
+
+# 3. Ensure generated theme files and cached wallpaper PNGs are up to date
 #    (respects user edits; never overwrites user-modified files)
 if command -v nautical-theme >/dev/null 2>&1; then
     nautical-theme apply --no-reload || true
 fi
 
-# 3. Manage only this user's wallpaper process. The environment import must
+# 4. Manage only this user's wallpaper process. The environment import must
 # finish before the first start, even on a slow first login.
 if [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ] && [ -n "${WAYLAND_DISPLAY:-}" ]; then
     if systemctl --user import-environment WAYLAND_DISPLAY HYPRLAND_INSTANCE_SIGNATURE &&

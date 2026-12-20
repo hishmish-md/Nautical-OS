@@ -18,6 +18,7 @@ hyprpolkitagent
 i3lock
 xss-lock
 inter-font
+jq
 kitty
 libnotify
 librsvg
@@ -55,6 +56,7 @@ ttf-cascadia-code-nerd
 ttf-ibm-plex
 ttf-jetbrains-mono-nerd
 tumbler
+udiskie
 waybar
 wireplumber
 wl-clipboard

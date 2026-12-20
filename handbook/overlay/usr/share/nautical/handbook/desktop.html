@@ -143,6 +143,10 @@ nautical-theme status</code></pre>
       </div>
 
       <p>Hyprland normally asks for a lock after five idle minutes and turns off displays thirty seconds later. The default idle policy leaves the computer awake for builds and hosting. Save work before manual suspend. Check that waking requires authentication on your own machine.</p>
+      <p>On the lock screen, confirm the layout under the clock before typing your password. With paired layouts, use the switch chosen during installation, such as <kbd>Alt</kbd> + <kbd>Shift</kbd>. On a VirtIO graphics VM, guest sleep can leave the display black. Use <kbd>Super</kbd> + <kbd>L</kbd> to lock, wait for the password prompt, then pause and resume using the host’s VM controls.</p>
+      <h2 id="usb">Removable USB drives</h2>
+      <p>Open Thunar with <kbd>Super</kbd> + <kbd>E</kbd>. In an installed desktop session, visible external USB filesystems using NTFS, exFAT, ext4 or FAT normally mount under <code>/run/media/</code> in your account’s folder. Nautical leaves internal disks and encrypted volumes alone. The automatic service stays off in the installer and in temporary recovery snapshots.</p>
+      <p>Before unplugging a drive, close its files, use the eject icon beside its name and wait for confirmation. To mount by hand, run <code>systemctl --user mask --now nautical-usb-media.service</code>. To restore the default, run <code>systemctl --user unmask nautical-usb-media.service</code> and sign in again.</p>
       <h2 id="terminal">Terminal and included tools</h2>
       <p>Press <kbd>Super</kbd> + <kbd>Enter</kbd> or <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>T</kbd> to open a terminal. If Kitty cannot display a window under X11, try <code>nautical-fallback-terminal</code>. It can use software rendering or fall back to <code>xterm</code>.</p>
       <p>Preinstalled CLI utilities include <code>rg</code> (ripgrep), <code>fd</code>, <code>fzf</code>, <code>bat</code>, <code>eza</code>, <code>zoxide</code>, <code>jq</code>, <code>btop</code>, <code>htop</code>, and <code>fastfetch</code>.</p>

@@ -180,8 +180,16 @@
     "anchor": "waybar",
     "pageTitle": "Desktop, Control Center & Openbox",
     "title": "Waybar and idle behavior",
-    "keywords": "✦ nautical-shortcuts SUPER / Super Super Tab pavucontrol Super N Super Esc",
-    "text": "Region Module Actions & Shortcuts Left Navigation Star ( ✦ ) Left-click: Sidebar (or Fuzzel) · Right-click: Nautical UI · Middle-click: nautical-shortcuts ( SUPER + / ) Left Workspaces & Window Click a workspace or press Super + a number from 1 to 9. Super + Tab cycles workspaces. Center Clock Click to change the date and time format. Hover to see the calendar. Right Idle, Clipboard, Audio, Network Inhibit idle actions temporarily, open the clipboard, adjust sound or edit network connections. Right-click the audio control for pavucontrol . Right Theme, Quick Panel, Bell, Power Switch themes, launch assistant controls, open notifications with Super + N or reach the power menu with Super + Esc . Hyprland normally asks for a lock after five idle minutes and turns off displays thirty seconds later. The default idle policy leaves the computer awake for builds and hosting. Save work before manual suspend. Check that waking requires authentication on your own machine."
+    "keywords": "✦ nautical-shortcuts SUPER / Super Super Tab pavucontrol Super N Super Esc Alt Shift Super L",
+    "text": "Region Module Actions & Shortcuts Left Navigation Star ( ✦ ) Left-click: Sidebar (or Fuzzel) · Right-click: Nautical UI · Middle-click: nautical-shortcuts ( SUPER + / ) Left Workspaces & Window Click a workspace or press Super + a number from 1 to 9. Super + Tab cycles workspaces. Center Clock Click to change the date and time format. Hover to see the calendar. Right Idle, Clipboard, Audio, Network Inhibit idle actions temporarily, open the clipboard, adjust sound or edit network connections. Right-click the audio control for pavucontrol . Right Theme, Quick Panel, Bell, Power Switch themes, launch assistant controls, open notifications with Super + N or reach the power menu with Super + Esc . Hyprland normally asks for a lock after five idle minutes and turns off displays thirty seconds later. The default idle policy leaves the computer awake for builds and hosting. Save work before manual suspend. Check that waking requires authentication on your own machine. On the lock screen, confirm the layout under the clock before typing your password. With paired layouts, use the switch chosen during installation, such as Alt + Shift . On a VirtIO graphics VM, guest sleep can leave the display black. Use Super + L to lock, wait for the password prompt, then pause and resume using the host’s VM controls."
+  },
+  {
+    "url": "desktop.html",
+    "anchor": "usb",
+    "pageTitle": "Desktop, Control Center & Openbox",
+    "title": "Removable USB drives",
+    "keywords": "Super E /run/media/ systemctl --user mask --now nautical-usb-media.service systemctl --user unmask nautical-usb-media.service",
+    "text": "Open Thunar with Super + E . In an installed desktop session, visible external USB filesystems using NTFS, exFAT, ext4 or FAT normally mount under /run/media/ in your account’s folder. Nautical leaves internal disks and encrypted volumes alone. The automatic service stays off in the installer and in temporary recovery snapshots. Before unplugging a drive, close its files, use the eject icon beside its name and wait for confirmation. To mount by hand, run systemctl --user mask --now nautical-usb-media.service . To restore the default, run systemctl --user unmask nautical-usb-media.service and sign in again."
   },
   {
     "url": "desktop.html",

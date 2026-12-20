@@ -185,12 +185,33 @@ class TestNauticalDesktop(unittest.TestCase):
         actions = (hypr / "hypridle.conf").read_text(encoding="utf-8")
         on = """hyprctl dispatch 'hl.dsp.dpms({action = "on"})'"""
         off = """hyprctl dispatch 'hl.dsp.dpms({action = "off"})'"""
+        for event, state in [("lock", "true"), ("unlock", "false")]:
+            self.assertIn(f"on_{event}_cmd = sh /usr/share/nautical/lib/lock-hint.sh {state}", actions)
+        self.assertIn("SetLockedHint", (LIB_DIR / "lock-hint.sh").read_text(encoding="utf-8"))
         for name, dispatcher in [("on-resume", on), ("after_sleep_cmd", on), ("on-timeout", off)]:
             self.assertIn(f"{name} = {dispatcher}", actions)
         power = (BIN_DIR / "nautical-power-menu").read_text(encoding="utf-8")
         self.assertIn("exec hyprctl dispatch 'hl.dsp.exit()'", power)
         for name in ("nautical-clipboard", "nautical-power-menu", "nautical-shortcuts"):
             self.assertIn("--placeholder=", (BIN_DIR / name).read_text(encoding="utf-8"))
+
+    def test_only_supported_external_usb_filesystems_automount(self) -> None:
+        media = OVERLAY / "usr/share/nautical/usb-media.json"
+        allow, fallback = json.loads(media.read_text())["device_config"]
+        self.assertEqual(fallback, {"automount": False})
+        for flag in ("is_filesystem", "is_external", "automount"):
+            self.assertIs(allow[flag], True)
+        for flag in ("is_crypto", "is_loop", "is_ignored", "is_luks_cleartext"):
+            self.assertIs(allow[flag], False)
+        self.assertTrue(all("usb-" in link for link in allow["symlinks"]))
+        self.assertEqual(set(allow["id_type"]), {"vfat", "exfat", "ntfs", "ext4"})
+        unit = "nautical-usb-media.service"
+        service = (OVERLAY / "usr/lib/systemd/user" / unit).read_text()
+        self.assertIn("ConditionPathExists=!/run/archiso", service)
+        self.assertIn("ConditionKernelCommandLine=!nautical.snapshot=1", service)
+        for switch in ("--no-password-prompt", "--no-file-manager", "--config=/usr/share/nautical/usb-media.json"):
+            self.assertIn(switch, service)
+        self.assertIn(unit, (BIN_DIR / "nautical-session-init").read_text())
 
     def test_terminal_idle_and_remote_control_defaults(self) -> None:
         config = (SKEL_CFG / "kitty" / "kitty.conf").read_text(encoding="utf-8")

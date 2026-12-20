@@ -1,0 +1,3 @@
+# The VirtIO display may stop updating after guest sleep (QEMU issue 1860).
+# Keep this setting in /run so a physical boot uses the normal sleep policy.
+ACTION=="add|bind", SUBSYSTEM=="virtio", DRIVER=="virtio_gpu", PROGRAM=="/usr/bin/systemd-detect-virt --vm --quiet", RUN+="/usr/bin/install -Dm644 /usr/share/nautical/virtio-sleep.conf /run/systemd/sleep.conf.d/60-nautical-virtio.conf"

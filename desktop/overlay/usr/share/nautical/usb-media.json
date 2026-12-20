@@ -1,0 +1,26 @@
+{
+  "device_config": [
+    {
+      "is_external": true,
+      "is_filesystem": true,
+      "is_ignored": false,
+      "is_crypto": false,
+      "is_luks_cleartext": false,
+      "is_loop": false,
+      "symlinks": [
+        "/dev/disk/by-id/usb-*",
+        "/dev/disk/by-path/*-usb-*"
+      ],
+      "id_type": [
+        "ntfs",
+        "exfat",
+        "ext4",
+        "vfat"
+      ],
+      "automount": true
+    },
+    {
+      "automount": false
+    }
+  ]
+}
