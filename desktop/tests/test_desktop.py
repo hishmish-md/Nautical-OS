@@ -134,6 +134,13 @@ class TestNauticalDesktop(unittest.TestCase):
         self.assertIn('export XDG_CURRENT_DESKTOP="Openbox"', x11)
         self.assertIn('hl.env("XDG_CURRENT_DESKTOP", "Hyprland")', wayland)
 
+    def test_close_shortcut_allows_unsaved_work_confirmation(self) -> None:
+        lua = (SKEL_CFG / "hypr" / "hyprland.lua").read_text(encoding="utf-8")
+        self.assertIn('hl.bind(mod .. " + C", hl.dsp.window.close())', lua)
+        self.assertNotIn('hl.dsp.window.kill()', lua)
+        kitty = (SKEL_CFG / "kitty" / "kitty.conf").read_text(encoding="utf-8")
+        self.assertIn("confirm_os_window_close -1", kitty.splitlines())
+
     def test_keyboard_pair_and_switch_are_kept_across_sessions(self) -> None:
         wayland = (SKEL_CFG / "hypr" / "hyprland.lua").read_text(encoding="utf-8")
         for field in ("layout", "variant", "options"):
