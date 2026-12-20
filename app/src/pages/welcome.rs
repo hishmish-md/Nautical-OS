@@ -24,15 +24,20 @@ pub(super) fn build(ui: &Rc<Ui>) -> gtk::ScrolledWindow {
         "Choose a local AI model",
         "Download a Nautical model from Hugging Face, or connect your own local engine anytime from Models.",
     ));
+    let suggestion = std::fs::read_to_string("/etc/nautical/model-suggestion")
+        .unwrap_or_default();
     let list = column(10);
     let footer_actions = row(8);
-    let custom_btn = button("Custom Hugging Face repo or own engine…", "");
+    let custom_btn = button("Other models…", "");
     ui.click(&custom_btn, |u| u.goto(Page::Models));
     let cancel_btn = button("Cancel download", "danger");
     cancel_btn.set_visible(false);
     let open_models_btn = button("Open Models & start", "primary");
     open_models_btn.set_visible(false);
     ui.click(&open_models_btn, |u| u.goto(Page::Models));
+    let without = button("Continue without a model", "");
+    ui.click(&without, |u| u.goto(Page::Chat));
+    footer_actions.append(&without);
     footer_actions.append(&custom_btn);
     footer_actions.append(&cancel_btn);
     footer_actions.append(&open_models_btn);
@@ -55,11 +60,16 @@ pub(super) fn build(ui: &Rc<Ui>) -> gtk::ScrolledWindow {
         let active_pull = active_pull.clone();
         let picker_weak = picker.downgrade();
         let ui_weak = Rc::downgrade(ui);
-        move |entries: Vec<CatalogEntry>| {
+        move |mut entries: Vec<CatalogEntry>| {
+            entries.sort_by_key(|e| e.id != suggestion.trim());
             clear(&list);
             for entry in entries {
                 let r = row(12);
-                let words = title(&entry.name, &entry.summary_line());
+                let mut detail = entry.summary_line();
+                if entry.id == suggestion.trim() && !entry.installed {
+                    detail = format!("Selected during setup · {detail}");
+                }
+                let words = title(&entry.name, &detail);
                 r.append(&words);
                 if entry.installed {
                     let badge = button("Installed · Manage", "");

@@ -88,7 +88,7 @@ The installer requires an empty target. An existing Nautical installation also c
 
 ## First login
 
-In SDDM, press **F1** to cycle sessions, **F2** to switch accounts and **Enter** to sign in. Choose **Hyprland** for the main desktop, or **Nautical Fallback (Openbox X11)** for virtual graphics compatibility. A fresh VM normally favors Openbox. The prepared preview starts with Hyprland selected.
+In SDDM, press **F1** to cycle sessions, **F2** to switch accounts and **Enter** to sign in. Choose **Hyprland** for the main desktop, or **Nautical Fallback (Openbox X11)** for virtual graphics compatibility. New installations select Hyprland first, including in a VM. Later sign-ins remember your choice.
 
 The installed desktop starts in Twilight (Deep Space Minimal). **Super + T** switches to Light. **Super + ,** opens Settings, where **Appearance** offers an optional schedule. **Super + /** shows the active session's shortcuts. If Windows intercepts a shortcut, use the panel or desktop menu.
 

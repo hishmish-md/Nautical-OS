@@ -580,8 +580,8 @@
     "anchor": "hk-windows",
     "pageTitle": "One-Page Hotkey Reference",
     "title": "Windows",
-    "keywords": "SUPER Q SUPER F SUPER Shift F SUPER Arrows SUPER Alt H/J/K/L SUPER Shift Arrows SUPER Ctrl Arrows",
-    "text": "SUPER + Q Close active window SUPER + F Toggle fullscreen SUPER + Shift + F Toggle floating window SUPER + Arrows Move focus (or SUPER + Alt + H/J/K/L ) SUPER + Shift + Arrows Move active window SUPER + Ctrl + Arrows Resize active window"
+    "keywords": "SUPER C SUPER F SUPER Shift F SUPER Arrows SUPER Alt H/J/K/L SUPER Shift Arrows SUPER Ctrl Arrows",
+    "text": "SUPER + C Close active window SUPER + F Toggle fullscreen SUPER + Shift + F Toggle floating window SUPER + Arrows Move focus (or SUPER + Alt + H/J/K/L ) SUPER + Shift + Arrows Move active window SUPER + Ctrl + Arrows Resize active window"
   },
   {
     "url": "hotkeys.html",

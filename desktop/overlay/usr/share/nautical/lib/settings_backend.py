@@ -536,7 +536,7 @@ OPENBOX_KEYS = (
     ("Nautical", "Super + Shift + R", "Open Recovery"),
     ("Nautical", "Super + Shift + O", "Open Host overview"),
     ("Nautical", "Super + Shift + W", "Show Workbench status"),
-    ("Windows", "Super + Q / Alt + F4", "Close the active window"),
+    ("Windows", "Super + C / Alt + F4", "Close the active window"),
     ("Windows", "Super + F / F11", "Toggle fullscreen"),
     ("Windows", "Super + M", "Toggle maximize"),
     ("Windows", "Super + H", "Minimize the window"),

@@ -282,7 +282,7 @@ pub(super) fn build(ui: &Rc<Ui>) -> gtk::ScrolledWindow {
     let schedule = card();
     schedule.append(&title(
         "Scheduled checks",
-        "Optional checks run under your user account. Turn them off at any time.",
+        "Off by default. A daily background check uses CPU, memory and disk and replaces your last saved report.",
     ));
     let buttons = row(8);
     let status = info("");
@@ -294,27 +294,41 @@ pub(super) fn build(ui: &Rc<Ui>) -> gtk::ScrolledWindow {
         let b = button(name, "");
         let controls = buttons.downgrade();
         let output = status.clone();
-        ui.click(&b, move |_| {
+        ui.click(&b, move |u| {
             if let Some(c) = controls.upgrade() {
-                let f = output.clone();
-                wait(
-                    &c,
-                    &output,
-                    "Checking schedule…",
-                    Job::timer(enable),
-                    move |r| {
-                        if r.ok {
-                            f.set_text(match enable {
-                                Some(true) => "Scheduled checks enabled.",
-                                Some(false) => "Scheduled checks disabled.",
-                                None => "Scheduled checks enabled.",
-                            });
-                        } else if r.message.trim() == "disabled" {
-                            f.remove_css_class("error");
-                            f.set_text("Scheduled checks disabled.");
-                        }
-                    },
-                );
+                let output = output.clone();
+                let submit = move || {
+                    let f = output.clone();
+                    wait(
+                        &c,
+                        &output,
+                        "Checking schedule…",
+                        Job::timer(enable),
+                        move |r| {
+                            if r.ok {
+                                f.set_text(match enable {
+                                    Some(true) => "Scheduled checks enabled.",
+                                    Some(false) => "Scheduled checks disabled.",
+                                    None => "Scheduled checks enabled.",
+                                });
+                            } else if r.message.trim() == "disabled" {
+                                f.remove_css_class("error");
+                                f.set_text("Scheduled checks disabled.");
+                            }
+                        },
+                    );
+                };
+                if enable == Some(true) {
+                    confirm(
+                        &u.window,
+                        "Enable daily background checks?",
+                        "A quick check uses CPU, memory and disk each day. A missed check can run when you sign in. Each run replaces the last saved report. No AI model starts. You can disable the schedule here.",
+                        "Enable daily checks",
+                        submit,
+                    );
+                } else {
+                    submit();
+                }
             }
         });
         buttons.append(&b);

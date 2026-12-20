@@ -6,18 +6,21 @@ An Arch-based desktop for daily work, software development and running local ser
 
 ![The Nautical welcome page on Hyprland in an installed UEFI guest](docs/images/welcome.png)
 
-**Private development release · x86-64 UEFI.** Test in a disposable VM. The installer only offers eligible empty, dedicated disks. Choosing an installation target erases that whole disk. Keep existing system disks disconnected for any future hardware trial. Native NVIDIA graphics, suspend, multiple monitors and physical Windows coexistence still need hardware qualification.
+**Private development release · x86-64 UEFI.** Test in a disposable VM. The installer accepts unmounted internal disks, including ones with existing Windows, Linux or data partitions. **Erase disk destroys all partitions on the selected drive.** Verify the physical serial, PCI path and disk ID.
 
-## Pick an image
+## Preview 17 Desktop
 
-| Image | Offline install choices | Minimum target disk |
-|---|---|---|
-| Desktop | No bundled model | 35 GiB |
-| Complete | No bundled model, Light or Full | 35 GiB without a model, 80 GiB with one |
+Install offline on a dedicated disk of at least 35 GiB. The standard image includes the live installer, signed repository, rescue console, development tools, offline speech recognition, searchable handbook and assistant. Container engines are optional user installs. The ISO includes no LLM weights.
 
-Both carry an independent live system, the installed desktop image, a signed local pacman repository and a rescue console. The standard desktop includes the assistant interface, offline speech recognition, development tools, Docker, recovery tools and a searchable handbook. The No model option leaves the inference environment and weights off disk. You can [add a model from signed media](installer/addons/README.md) or import a compatible local model later.
+| Local AI choice | First login |
+|---|---|
+| No model (default) | Use diagnostics, manuals and tools immediately. |
+| Light 3B | Offers the Qwen2.5 Q8_0 GGUF download from Hugging Face (3.06 GiB). |
+| Full 7B | Offers the Qwen2.5 Q6_K GGUF download from Hugging Face (5.82 GiB). |
 
-**Light** uses a tuned Qwen2.5 3B with an 8 GiB total VRAM target. **Full** uses Qwen2.5 7B with a 12 GiB target. These are budgets for the whole graphical session. Actual usage depends on the GPU, context and other applications. NVIDIA serving uses vLLM. The optional GGUF path uses the CPU in a VM or when CUDA is unavailable. A model only starts on request. Use **Nautical Host → Graphics** on a supported NVIDIA system to compare a reading before and after launch.
+The installer saves a preference. Downloading and starting the model each require a separate choice. You can switch later or import your own model. Earlier Complete media and bundled vLLM profiles are separate from this release.
+
+Hyprland is selected at first login, including on virtual displays. Choose Openbox with F1. Use **Super + C** to close a window. Daily diagnostics are opt-in. Enabling the timer schedules background work and replaces the last saved report.
 
 | Start here | Keyboard shortcut in Hyprland |
 |---|---|

@@ -84,8 +84,27 @@ def manifest(path):
     return hashes
 
 
+# These choices only suggest a GGUF download at first login. The verified
+# installation stays "none" and never gets a network-dependent deploy step.
+DOWNLOADS = {
+    "download-light": ("nautical-light-3b", "3.06"),
+    "download-full": ("nautical-full-7b", "5.82"),
+}
+
+
+def offers_downloads(media):
+    path = media / "release.json"
+    if not path.is_file() or path.is_symlink() or path.stat().st_size > 8192:
+        return False
+    release = json.loads(path.read_text(encoding="utf-8"))
+    return release.get("edition") == "desktop" and release.get("profile") == "standard"
+
+
 def describe(media, profile):
     """Build a stable list of regular files on the read-only ISO, without reading weights."""
+    if profile in DOWNLOADS:
+        check(offers_downloads(media), "The selected download is unavailable on this edition.")
+        return {**describe(media, "none"), "selection": profile}
     check(profile in MINIMUM_GIB, "Choose a local model profile.")
     hashes = {}
     for image in ([SYSTEM] if profile == "none" else [SYSTEM, RUNTIME]):
@@ -193,7 +212,7 @@ def copy_models(media, root, plan, progress):
 
 def install(media, root, verified, progress):
     profile = verified["profile"]
-    check(verified == describe(media, profile), "The installation medium changed. Stop and reboot.")
+    check(verified == describe(media, verified.get("selection", profile)), "The installation medium changed. Stop and reboot.")
     has_model = profile != "none"
     extract(media / SYSTEM, root, lambda f: progress(f * (0.6 if has_model else 1)), system=True)
     root.chmod(0o755)
@@ -206,3 +225,8 @@ def install(media, root, verified, progress):
     check(not config.is_symlink(), "Unsafe model configuration path.")
     config.write_text(profile + "\n", encoding="utf-8")
     config.chmod(0o644)
+    if "selection" in verified:
+        suggestion = config.with_name("model-suggestion")
+        with suggestion.open("x", encoding="utf-8") as stream:
+            stream.write(DOWNLOADS[verified["selection"]][0] + "\n")
+        suggestion.chmod(0o644)

@@ -98,7 +98,7 @@ description = "Screenshot active window"
 
 [[shortcut]]
 category = "Windows"
-keys = "SUPER + Q"
+keys = "SUPER + C"
 description = "Close active window"
 
 [[shortcut]]

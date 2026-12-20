@@ -98,7 +98,7 @@ Docker and full reports accept a Compose `--project` and optional `--service`. T
 
 Storage results show the actual mount point when available. Explicit storage and full reports check an existing `smartd.service` and its visible error priorities. Boot and full reports also count current-boot journal errors. Each count covers up to 20 accessible entries. These checks request priority metadata only. Journal access varies by account. An empty result cannot establish disk health or rule out boot failures.
 
-Only `--explain` sends diagnostic evidence to the local model. The explanation request has no tools. `--save` atomically replaces one private report without the generated commentary. A disabled systemd **user** timer can save a daily quick report. Enable it explicitly using `systemctl --user enable --now nautical-diagnostics.timer`. Disable it using `systemctl --user disable --now nautical-diagnostics.timer`. No background model or automatic repair is involved.
+Only `--explain` sends diagnostic evidence to the local model. The explanation request has no tools. `--save` atomically replaces one private report without the generated commentary. A disabled systemd **user** timer can save a daily quick report. It consumes CPU, memory and disk in the background and may run after login if a check was missed. It replaces the last saved report. Enable it explicitly using `systemctl --user enable --now nautical-diagnostics.timer`. Disable it using `systemctl --user disable --now nautical-diagnostics.timer`. No background model or automatic repair is involved.
 
 ### Compare two observations
 

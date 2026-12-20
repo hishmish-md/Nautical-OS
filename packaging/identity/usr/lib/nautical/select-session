@@ -4,17 +4,7 @@ set -euo pipefail
 state=/var/lib/sddm/state.conf
 [[ ! -e $state && ! -L $state ]] || exit 0
 session=/usr/share/wayland-sessions/hyprland.desktop
-# The virtual (non-accelerated) framebuffer is better served by X11.
-if systemd-detect-virt --vm --quiet; then
-    native=no
-    for card in /sys/class/drm/card[0-9]*/device/vendor; do
-        [[ -r $card ]] || continue
-        case "$(cat "$card")" in 0x10de|0x1002|0x8086) native=yes ;; esac
-    done
-    if [[ $native == no ]]; then
-        session=/usr/share/xsessions/nautical-openbox.desktop
-    fi
-fi
+# Hyprland is the first choice on physical and virtual displays. F1 offers Openbox.
 [[ -f $session ]] || exit 0
 # The greeter user owns its private state.
 set -C

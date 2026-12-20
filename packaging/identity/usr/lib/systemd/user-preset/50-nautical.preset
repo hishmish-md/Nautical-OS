@@ -5,5 +5,5 @@ disable nautical-model.service
 disable nautical-model-idle.timer
 disable llama-server.service
 
-# Daily diagnostic snapshot timer runs automatically in user scope.
-enable nautical-diagnostics.timer
+# Daily diagnostics require explicit consent in the current account.
+disable nautical-diagnostics.timer

@@ -91,11 +91,11 @@
       <action name="Execute"><command>thunar</command></action>
     </keybind>
 
-    <!-- Window management (Alt+F4, Super+Q, Fullscreen, Maximize, Iconify) -->
+    <!-- Window management (Alt+F4, Super+C, Fullscreen, Maximize, Iconify) -->
     <keybind key="A-F4">
       <action name="Close"/>
     </keybind>
-    <keybind key="W-q">
+    <keybind key="W-c">
       <action name="Close"/>
     </keybind>
     <keybind key="W-f">

@@ -17,7 +17,7 @@ import yaml
 sys.path.insert(0, "/usr/lib/nautical-installer")
 from disk_guard import (GIB, MINIMUM_GIB, SESSION_BASE, InstallError, candidates,
                         check, check_firmware, output)
-from media import MEDIA, SYSTEM, describe, profile_item
+from media import DOWNLOADS, MEDIA, SYSTEM, describe, offers_downloads, profile_item
 
 
 def clean_environment():
@@ -59,9 +59,20 @@ def configure_choices(disks):
     chooser = yaml.safe_load(Path("/usr/share/nautical-installer/models.conf").read_text())
     available = []
     detected = hardware()
+    downloads = offers_downloads(MEDIA)
     for item in chooser["items"]:
         profile = item["id"]
-        if not any(disk["size"] >= MINIMUM_GIB[profile] * GIB for disk in disks):
+        if downloads and profile != "none":
+            profile = "download-" + profile
+            _, size = DOWNLOADS[profile]
+            item.update(id=profile, name=item["name"] + " · Download later", description=(
+                f"Install offline. At first login, choose Download to get the {size} GiB GGUF "
+                "from Hugging Face. No automatic download or model startup. "
+                "Requires a dedicated internal disk of at least 35 GiB (erased during install). "
+                "With two layouts, use US keys for passwords and disk unlock."
+            ))
+        minimum = MINIMUM_GIB["none" if profile in DOWNLOADS else profile]
+        if not any(disk["size"] >= minimum * GIB for disk in disks):
             continue
         try:
             describe(MEDIA, profile)

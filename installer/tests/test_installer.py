@@ -631,6 +631,26 @@ class MediaTests(TempCase):
         self.assertEqual((self.root / "etc/nautical/model-profile").read_text(), "none\n")
         self.assertFalse((self.root / "opt/nautical/runtime").exists())
 
+    def test_download_choices_only_mark_a_preference(self):
+        release = self.media / "release.json"
+        for choice, expected in (("download-light", "nautical-light-3b"),
+                                 ("download-full", "nautical-full-7b")):
+            release.write_text('{"edition":"desktop","profile":"standard"}')
+            plan = media.describe(self.media, choice)
+            self.assertEqual(plan["profile"], "none")
+            self.assertEqual(list(plan["files"]), [media.SYSTEM])
+            target = self.root / choice
+            target.mkdir(parents=True)
+            with patch.object(media, "extract") as extract:
+                media.install(self.media, target, plan, lambda _: None)
+                self.assertEqual(extract.call_count, 1)
+            cfg = target / "etc/nautical"
+            self.assertEqual((cfg / "model-profile").read_text().strip(), "none")
+            self.assertEqual((cfg / "model-suggestion").read_text().strip(), expected)
+            release.write_text('{"edition":"desktop","profile":"no-assistant"}')
+            with self.assertRaises(media.InstallError):
+                media.describe(self.media, choice)
+
     def test_fallback_full_disclosure_uses_literal_boolean(self):
         metadata = self.media / "models/full/nautical-model.json"
         item = dict(id="full", name="Full", description="Install offline.")
