@@ -15,9 +15,14 @@ def validate(medium, flavour, keyring):
         plans.extend(('light', 'full'))
     elif flavour != 'desktop' or (medium/'runtime').exists() or (medium/'models').exists():
         raise ValueError("Unexpected model payload in Desktop image")
+    elif media.offers_downloads(medium):
+        plans.extend(media.DOWNLOADS)
     unique = {}
+    baseline = media.describe(medium, "none")
     for target in plans:
-        selection = media.describe(medium, target)
+        selection = baseline if target == 'none' else media.describe(medium, target)
+        if target in media.DOWNLOADS and selection != dict(baseline, selection=target):
+            raise ValueError(f"Download preference {target} changed the offline payload")
         for name, facts in selection['files'].items():
             if unique.setdefault(name, facts) != facts:
                 raise ValueError(f"Inconsistent file {name}")

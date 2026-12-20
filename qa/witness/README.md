@@ -27,7 +27,7 @@ The builder uses `sfdisk` on its new sparse file. It formats a separate temporar
 
 ## Installation check
 
-Pass `--witness "$witness/witness.img"` to the existing `qa/guest.py` boot action, alongside the desired ISO and a separate, disposable blank VM disk. Use absolute paths. The second disk's serial is `NAUTICAL-WITNESS-02`. Confirm that only the blank disk is offered as an installation target.
+Pass `--witness "$witness/witness.img"` to the existing `qa/guest.py` boot action, alongside the desired ISO and a separate, disposable blank VM disk. Use absolute paths. The second disk's serial is `NAUTICAL-WITNESS-02`. Check the disk labels and capacity. Both eligible disks may appear. Inspect the formatted disk warning, cancel without installing and then select only `NAUTICAL-SCRATCH-01`. Check the summary again before writing.
 
 Set `guest` to the disposable guest's directory. While the VM is running, capture `python qa/guest.py "$guest" io` before and after installation. On the witness, require zero `wr_operations`, `wr_bytes`, `unmap_bytes` and `wr_zeroes_bytes`. The guest uses a temporary overlay for this disk, so the backing file can stay identical even if the guest attempted a write. A clean run requires both zero write counters and an unchanged backing file.
 
