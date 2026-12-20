@@ -14,11 +14,8 @@ headerbar.nautical-header {
     box-shadow: 0 2px 10px rgba(8, 13, 22, 0.22);
 }
 
-headerbar.nautical-header label {
-    color: #ffffff;
-}
-
 headerbar.nautical-header .title {
+    color: #ffffff;
     font-weight: 700;
     font-size: 14px;
     letter-spacing: 0.2px;
@@ -29,12 +26,23 @@ headerbar.nautical-header .subtitle {
     font-size: 11px;
 }
 
+dropdown.nautical-page-choice > button {
+    background: #ffffff;
+    color: #15315b;
+    border: 1px solid #c4d3e6;
+    border-radius: 9px;
+    padding: 5px 12px;
+    font-weight: 600;
+}
+
 stackswitcher.nautical-switcher button {
+    min-width: 0;
+    background-image: none;
     background-color: rgba(255, 255, 255, 0.08);
     color: #dbeafe;
     border: 1px solid rgba(255, 255, 255, 0.14);
     border-radius: 999px;
-    padding: 4px 11px;
+    padding: 4px 8px;
     margin: 0 2px;
     font-size: 12.5px;
     font-weight: 600;

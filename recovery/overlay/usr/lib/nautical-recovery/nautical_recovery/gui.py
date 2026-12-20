@@ -38,9 +38,9 @@ def _import_gtk():
 
         gi.require_version("Gtk", "4.0")
         gi.require_version("Gdk", "4.0")
-        from gi.repository import Gdk, Gio, GLib, Gtk
+        from gi.repository import Gdk, Gio, GLib, Gtk, Pango
 
-        return Gtk, Gdk, Gio, GLib
+        return Gtk, Gdk, Gio, GLib, Pango
     except Exception as exc:
         raise GtkUnavailableError(
             f"GTK4 (python-gobject + gtk4) is unavailable: {exc}"
@@ -56,16 +56,21 @@ def _format_bytes(num_bytes: int) -> str:
     return f"{num_bytes} B"
 
 
-def launch_gui(argv: Optional[list[str]] = None) -> int:
-    """Start the GTK4 Nautical Recovery application."""
-    Gtk, Gdk, Gio, GLib = _import_gtk()
+def _window_type(Gtk, GLib, Pango):
+    """Keep GTK optional for the CLI and allow layout checks with no system probes."""
+    def _label(**kwargs):
+        # Commands, kernel names and paths can have no spaces for hundreds of characters.
+        return Gtk.Label(wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR, **kwargs)
 
     class NauticalWindow(Gtk.ApplicationWindow):
         def __init__(self, app: Gtk.Application) -> None:
             super().__init__(application=app, title=APP_NAME)
             self.set_default_size(1024, 700)
-            self.set_size_request(760, 560)
             self.add_css_class("nautical-window")
+            # Begin at the smallest layout so a tiler can assign half a screen.
+            self._compact = True
+            self._form_rows = []
+            self._card_rows = {}
 
             self._status: Optional[SystemStatus] = None
             self._maintenance: Optional[MaintenanceReport] = None
@@ -80,6 +85,8 @@ def launch_gui(argv: Optional[list[str]] = None) -> int:
             self._last_restore_plan: Optional[RestorePlan] = None
 
             self._build_ui()
+            self.connect("realize", self._watch_width)
+            self.connect("unrealize", self._unwatch_width)
             self._refresh_all_async()
 
         def _build_ui(self) -> None:
@@ -89,7 +96,7 @@ def launch_gui(argv: Optional[list[str]] = None) -> int:
             title_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
             title_lbl = Gtk.Label(label=APP_NAME, xalign=0)
             title_lbl.add_css_class("title")
-            sub_lbl = Gtk.Label(label=f"Arch Linux Hyprland • Offline Toolkit v{__version__}", xalign=0)
+            sub_lbl = Gtk.Label(label=f"Offline toolkit v{__version__}", xalign=0)
             sub_lbl.add_css_class("subtitle")
             title_box.append(title_lbl)
             title_box.append(sub_lbl)
@@ -107,9 +114,8 @@ def launch_gui(argv: Optional[list[str]] = None) -> int:
                 "Navigation tabs",
                 "Switch between Overview, Maintenance, Snapshots, Backup, Restore, and Guide views",
             )
-            header.set_title_widget(switcher)
-
-            refresh_btn = Gtk.Button(label="Refresh")
+            refresh_btn = Gtk.Button.new_from_icon_name("view-refresh-symbolic")
+            refresh_btn.set_tooltip_text("Refresh diagnostics")
             refresh_btn.add_css_class("nautical-secondary")
             self._set_accessible(
                 refresh_btn,
@@ -128,13 +134,34 @@ def launch_gui(argv: Optional[list[str]] = None) -> int:
             self.stack.add_titled(self._build_restore_page(), "restore", "Restore")
             self.stack.add_titled(self._build_guide_page(), "guide", "Guide")
 
+            pages = self.stack.get_pages()
+            self._pages = [pages.get_item(i) for i in range(pages.get_n_items())]
+            self._choice = Gtk.DropDown.new_from_strings([p.get_title() for p in self._pages])
+            self._choice.add_css_class("nautical-page-choice")
+            self._set_accessible(self._choice, "Recovery page", "Choose a page to view")
+            self._choice.connect("notify::selected", self._choose_page)
+            self.stack.connect("notify::visible-child-name", self._sync_choice)
+            # A wide switcher must never set a minimum width on the window.
+            # Its scroll fallback also accommodates unusually large system fonts.
+            self._tabs = Gtk.ScrolledWindow()
+            self._tabs.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.NEVER)
+            self._tabs.set_propagate_natural_width(True)
+            self._tabs.set_child(switcher)
+            self._tabs.set_visible(False)
+            navigation = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
+            navigation.append(self._choice)
+            navigation.append(self._tabs)
+            header.set_title_widget(navigation)
+
             root_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
             self.stack.set_vexpand(True)
             root_box.append(self.stack)
 
-            self.status_bar_label = Gtk.Label(
+            self.status_bar_label = _label(
                 label="Read-only mode active. No automatic writes, no auto-backup, no telemetry.",
                 xalign=0,
+                lines=2,
+                ellipsize=Pango.EllipsizeMode.END,
             )
             self.status_bar_label.add_css_class("status-bar")
             root_box.append(self.status_bar_label)
@@ -143,8 +170,70 @@ def launch_gui(argv: Optional[list[str]] = None) -> int:
 
         # ---- Helpers ----
 
+        def _choose_page(self, choice, _spec) -> None:
+            index = choice.get_selected()
+            if 0 <= index < len(self._pages):
+                name = self._pages[index].get_name()
+                if name != self.stack.get_visible_child_name():
+                    self.stack.set_visible_child_name(name)
+
+        def _sync_choice(self, stack, _spec) -> None:
+            for i, page in enumerate(self._pages):
+                if page.get_name() == stack.get_visible_child_name():
+                    if self._choice.get_selected() != i:
+                        self._choice.set_selected(i)
+                    return
+
+        def _watch_width(self, _window) -> None:
+            surface = self.get_surface()
+            self._watched_surface = surface
+            self._width_handler = surface.connect("notify::width", self._on_width)
+            self._on_width(surface, None)
+
+        def _unwatch_width(self, _window) -> None:
+            self._watched_surface.disconnect(self._width_handler)
+            self._watched_surface = None
+
+        def _on_width(self, surface, _spec) -> None:
+            # GDK reports logical pixels, including when a monitor uses fractional scaling.
+            compact = surface.get_width() < 960
+            if compact == self._compact:
+                return
+            self._compact = compact
+            self._choice.set_visible(compact)
+            self._tabs.set_visible(not compact)
+            for row in self._form_rows:
+                self._orient(row)
+            for pairs in self._card_rows.values():
+                for row in pairs:
+                    self._orient(row, cards=True)
+
+        def _orient(self, row, *, cards=False) -> None:
+            row.set_orientation(Gtk.Orientation.VERTICAL if self._compact else Gtk.Orientation.HORIZONTAL)
+            row.set_homogeneous(cards and not self._compact)
+
+        def _form_row(self, spacing=10):
+            row = Gtk.Box(spacing=spacing)
+            self._orient(row)
+            self._form_rows.append(row)
+            return row
+
+        def _card_pairs(self, page, cards, spacing):
+            box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=spacing)
+            # Replace the old maintenance rows on refresh. Resizing keeps all widgets intact.
+            self._card_rows[page] = []
+            for i in range(0, len(cards), 2):
+                row = Gtk.Box(spacing=spacing)
+                self._orient(row, cards=True)
+                for card in cards[i:i + 2]:
+                    row.append(card)
+                self._card_rows[page].append(row)
+                box.append(row)
+            return box
+
         def _set_status_bar(self, text: str) -> None:
             self.status_bar_label.set_text(text)
+            self.status_bar_label.set_tooltip_text(text)
 
         def _run_bg(self, fn: Callable, on_done: Callable) -> None:
             def _worker() -> None:
@@ -232,12 +321,9 @@ def launch_gui(argv: Optional[list[str]] = None) -> int:
             self._set_accessible(badge, f"Status: {text}")
             return badge
 
-        def _wrap_scroll(self, widget: Gtk.Widget, *, allow_hscroll: bool = False) -> Gtk.ScrolledWindow:
+        def _wrap_scroll(self, widget: Gtk.Widget) -> Gtk.ScrolledWindow:
             sc = Gtk.ScrolledWindow()
-            sc.set_policy(
-                Gtk.PolicyType.AUTOMATIC if allow_hscroll else Gtk.PolicyType.NEVER,
-                Gtk.PolicyType.AUTOMATIC,
-            )
+            sc.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
             sc.set_child(widget)
             sc.set_vexpand(True)
             return sc
@@ -253,58 +339,53 @@ def launch_gui(argv: Optional[list[str]] = None) -> int:
 
             hero = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
             hero.add_css_class("nautical-card-twilight")
-            h_title = Gtk.Label(label="Workstation Storage, Snapshot & Boot Readiness", xalign=0)
+            h_title = _label(label="Workstation Storage, Snapshot & Boot Readiness", xalign=0)
             h_title.add_css_class("section-title")
-            h_sub = Gtk.Label(
+            h_sub = _label(
                 label="Read-only inspection of Btrfs subvolumes (@, @home), /boot & ESP boundaries, Snapper, and dual-kernel GRUB LTS support.",
                 xalign=0,
-                wrap=True,
             )
             h_sub.add_css_class("section-subtitle")
             hero.append(h_title)
             hero.append(h_sub)
             box.append(hero)
 
-            grid = Gtk.Grid(column_spacing=14, row_spacing=14)
-            grid.set_column_homogeneous(True)
+            self.ov_root_val = _label(label="Detecting...", xalign=0)
+            self.ov_home_val = _label(label="Detecting...", xalign=0)
+            self.ov_esp_val = _label(label="Detecting...", xalign=0)
+            self.ov_snapper_val = _label(label="Detecting...", xalign=0)
+            self.ov_kernel_val = _label(label="Detecting...", xalign=0)
+            self.ov_tools_val = _label(label="Detecting...", xalign=0)
 
-            self.ov_root_val = Gtk.Label(label="Detecting...", xalign=0, wrap=True)
-            self.ov_home_val = Gtk.Label(label="Detecting...", xalign=0, wrap=True)
-            self.ov_esp_val = Gtk.Label(label="Detecting...", xalign=0, wrap=True)
-            self.ov_snapper_val = Gtk.Label(label="Detecting...", xalign=0, wrap=True)
-            self.ov_kernel_val = Gtk.Label(label="Detecting...", xalign=0, wrap=True)
-            self.ov_tools_val = Gtk.Label(label="Detecting...", xalign=0, wrap=True)
-
-            cards = [
-                ("Root Filesystem (/)", self.ov_root_val, 0, 0),
-                ("Home Mount (/home)", self.ov_home_val, 1, 0),
-                ("/boot & EFI System Partition", self.ov_esp_val, 0, 1),
-                ("Snapper Root Config", self.ov_snapper_val, 1, 1),
-                ("Kernels & GRUB Dual-Kernel", self.ov_kernel_val, 0, 2),
-                ("Offline Tools (rsync / pkexec)", self.ov_tools_val, 1, 2),
-            ]
-            for label_text, val_widget, col, row in cards:
+            cards = []
+            for label_text, val_widget in (
+                ("Root Filesystem (/)", self.ov_root_val),
+                ("Home Mount (/home)", self.ov_home_val),
+                ("/boot & EFI System Partition", self.ov_esp_val),
+                ("Snapper Root Config", self.ov_snapper_val),
+                ("Kernels & GRUB Dual-Kernel", self.ov_kernel_val),
+                ("Offline Tools (rsync / pkexec)", self.ov_tools_val),
+            ):
                 card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
                 card.add_css_class("nautical-card")
-                lbl = Gtk.Label(label=label_text, xalign=0)
+                lbl = _label(label=label_text, xalign=0)
                 lbl.add_css_class("metric-label")
                 val_widget.add_css_class("metric-value")
                 card.append(lbl)
                 card.append(val_widget)
-                grid.attach(card, col, row, 1, 1)
+                cards.append(card)
 
-            box.append(grid)
+            box.append(self._card_pairs("overview", cards, 14))
 
             # Prominent ESP boundary card
             esp_notice = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
             esp_notice.add_css_class("nautical-card-warning")
-            esp_t = Gtk.Label(label="Important: Root Snapshots Never Cover the EFI System Partition (ESP)", xalign=0)
+            esp_t = _label(label="Important: Root Snapshots Never Cover the EFI System Partition (ESP)", xalign=0)
             esp_t.add_css_class("metric-value")
-            esp_b = Gtk.Label(
+            esp_b = _label(
                 label="FAT32 EFI partitions (/efi, /boot/efi, or /boot on ESP) live outside Btrfs. "
                 "Nautical Recovery never assumes the ESP is snapshotted and never mutates GRUB or partitions.",
                 xalign=0,
-                wrap=True,
             )
             esp_notice.append(esp_t)
             esp_notice.append(esp_b)
@@ -329,7 +410,7 @@ def launch_gui(argv: Optional[list[str]] = None) -> int:
                 "System Maintenance diagnostics",
                 "Read-only Nautical Arch maintenance diagnostics and review-only full update recipe",
             )
-            loading = Gtk.Label(label="Running read-only system maintenance diagnostics…", xalign=0)
+            loading = _label(label="Running read-only system maintenance diagnostics…", xalign=0)
             loading.add_css_class("section-subtitle")
             self.maint_container.append(loading)
             return self._wrap_scroll(self.maint_container)
@@ -344,31 +425,29 @@ def launch_gui(argv: Optional[list[str]] = None) -> int:
             # Header banner
             hero = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
             hero.add_css_class("nautical-card-twilight")
-            ht = Gtk.Label(label="System Maintenance (Read-Only)", xalign=0)
+            ht = _label(label="System Maintenance (Read-Only)", xalign=0)
             ht.add_css_class("section-title")
-            hs = Gtk.Label(label=report.sync_policy_note, xalign=0, wrap=True, selectable=True)
+            hs = _label(label=report.sync_policy_note, xalign=0, selectable=True)
             hs.add_css_class("section-subtitle")
             hero.append(ht)
             hero.append(hs)
             self._set_accessible(hero, "System Maintenance Policy", report.sync_policy_note)
             self.maint_container.append(hero)
 
-            # Row 1: Pacman History + Lock & Snapper (2-column grid fits 1024px cleanly)
-            top_grid = Gtk.Grid(column_spacing=12, row_spacing=12)
-            top_grid.set_column_homogeneous(True)
+            cards = []
 
             def _diag_card(title: str, status: str, status_text: str, body_lines: list[str]) -> Gtk.Box:
                 card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
                 card.add_css_class("nautical-card")
                 hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-                tl = Gtk.Label(label=title, xalign=0, wrap=True)
+                tl = _label(label=title, xalign=0)
                 tl.add_css_class("metric-value")
                 tl.set_hexpand(True)
                 hdr.append(tl)
                 hdr.append(self._make_badge(status_text, status))
                 card.append(hdr)
                 for line in body_lines:
-                    lbl = Gtk.Label(label=line, xalign=0, wrap=True, selectable=True)
+                    lbl = _label(label=line, xalign=0, selectable=True)
                     lbl.add_css_class("section-subtitle")
                     card.append(lbl)
                 self._set_accessible(card, f"{title}: {status_text}", " ".join(body_lines))
@@ -379,9 +458,8 @@ def launch_gui(argv: Optional[list[str]] = None) -> int:
             ph_lines = [ph.reason]
             for cmd in ph.recent_commands[:3]:
                 ph_lines.append(f"• {cmd}")
-            top_grid.attach(
-                _diag_card("Latest Intentional Update History", ph.status, ph.status.upper(), ph_lines),
-                0, 0, 1, 1,
+            cards.append(
+                _diag_card("Latest Intentional Update History", ph.status, ph.status.upper(), ph_lines)
             )
 
             # Card B: Pacman Lock & Root Snapper
@@ -390,7 +468,7 @@ def launch_gui(argv: Optional[list[str]] = None) -> int:
             combined_st = "warn" if "warn" in (lock_status, snap_status) else (
                 "ok" if lock_status == "ok" and snap_status == "ok" else "info"
             )
-            top_grid.attach(
+            cards.append(
                 _diag_card(
                     "Pacman Lock & Root Snapper",
                     combined_st,
@@ -399,8 +477,7 @@ def launch_gui(argv: Optional[list[str]] = None) -> int:
                         f"Lock: {report.pacman_lock.reason}",
                         f"Snapper: {report.snapper.reason}",
                     ],
-                ),
-                1, 0, 1, 1,
+                )
             )
 
             # Card C: Disk Headroom (/ and /boot)
@@ -411,9 +488,8 @@ def launch_gui(argv: Optional[list[str]] = None) -> int:
                 )
             )
             disk_lines = [f"{d.mountpoint}: [{d.status.upper()}] {d.reason}" for d in report.disk_headroom]
-            top_grid.attach(
-                _diag_card("Disk Headroom (/ and /boot)", disk_st, disk_st.upper(), disk_lines),
-                0, 1, 1, 1,
+            cards.append(
+                _diag_card("Disk Headroom (/ and /boot)", disk_st, disk_st.upper(), disk_lines)
             )
 
             # Card D: /etc .pacnew / .pacsave
@@ -423,12 +499,11 @@ def launch_gui(argv: Optional[list[str]] = None) -> int:
                 pn_lines.append(f"• {p}")
             for p in pn.pacsave_files[:4]:
                 pn_lines.append(f"• {p}")
-            top_grid.attach(
-                _diag_card("Orphan /etc .pacnew / .pacsave", pn.status, pn.status.upper(), pn_lines),
-                1, 1, 1, 1,
+            cards.append(
+                _diag_card("Orphan /etc .pacnew / .pacsave", pn.status, pn.status.upper(), pn_lines)
             )
 
-            self.maint_container.append(top_grid)
+            self.maint_container.append(self._card_pairs("maintenance", cards, 12))
 
             # Kernels & /boot SHA256 verification card
             kern = report.kernels
@@ -452,13 +527,13 @@ def launch_gui(argv: Optional[list[str]] = None) -> int:
             # Bootable Recovery Checklist card
             rec_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
             rec_card.add_css_class("nautical-card")
-            rt = Gtk.Label(label="Bootable Recovery Checklist (Read-Only)", xalign=0)
+            rt = _label(label="Bootable Recovery Checklist (Read-Only)", xalign=0)
             rt.add_css_class("metric-value")
             rec_card.append(rt)
             for chk in report.recovery_checks:
                 row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
                 row.append(self._make_badge(chk.status.upper(), chk.status))
-                desc = Gtk.Label(label=f"{chk.label} — {chk.reason}", xalign=0, wrap=True, selectable=True)
+                desc = _label(label=f"{chk.label} — {chk.reason}", xalign=0, selectable=True)
                 desc.set_hexpand(True)
                 row.append(desc)
                 self._set_accessible(row, chk.label, f"{chk.status}: {chk.reason}")
@@ -468,12 +543,11 @@ def launch_gui(argv: Optional[list[str]] = None) -> int:
             # Review-Only Full Arch Update Recipe card
             recipe_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
             recipe_card.add_css_class("nautical-card")
-            r_title = Gtk.Label(label="Review-Only Recipe: Full Arch Update (No Partial Refresh)", xalign=0, wrap=True)
+            r_title = _label(label="Review-Only Recipe: Full Arch Update (No Partial Refresh)", xalign=0)
             r_title.add_css_class("section-title")
-            r_sub = Gtk.Label(
+            r_sub = _label(
                 label="Manual reference only — Nautical never runs pacman, elevates, modifies /boot, or schedules updates from this page.",
                 xalign=0,
-                wrap=True,
             )
             r_sub.add_css_class("section-subtitle")
             recipe_card.append(r_title)
@@ -481,17 +555,16 @@ def launch_gui(argv: Optional[list[str]] = None) -> int:
 
             for step in report.update_recipe:
                 s_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
-                s_hdr = Gtk.Label(label=f"{step.step_number}. {step.title}", xalign=0, wrap=True)
+                s_hdr = _label(label=f"{step.step_number}. {step.title}", xalign=0)
                 s_hdr.add_css_class("metric-value")
-                s_txt = Gtk.Label(label=step.guidance, xalign=0, wrap=True, selectable=True)
+                s_txt = _label(label=step.guidance, xalign=0, selectable=True)
                 s_txt.add_css_class("section-subtitle")
                 s_box.append(s_hdr)
                 s_box.append(s_txt)
                 if step.commands:
-                    cmd_lbl = Gtk.Label(
+                    cmd_lbl = _label(
                         label="\n".join(f"$ {c}" for c in step.commands),
                         xalign=0,
-                        wrap=True,
                         selectable=True,
                     )
                     cmd_lbl.add_css_class("mono-box")
@@ -513,18 +586,17 @@ def launch_gui(argv: Optional[list[str]] = None) -> int:
             # Create card
             create_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
             create_card.add_css_class("nautical-card")
-            ct = Gtk.Label(label="Create Named Root Snapshot (Explicit Polkit Consent)", xalign=0)
+            ct = _label(label="Create Named Root Snapshot (Explicit Polkit Consent)", xalign=0)
             ct.add_css_class("section-title")
-            cs = Gtk.Label(
+            cs = _label(
                 label="Invokes `pkexec snapper -c root create` only after you confirm. No automatic snapshots or stored credentials.",
                 xalign=0,
-                wrap=True,
             )
             cs.add_css_class("section-subtitle")
             create_card.append(ct)
             create_card.append(cs)
 
-            create_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+            create_row = self._form_row()
             self.snap_name_entry = Gtk.Entry()
             self.snap_name_entry.set_placeholder_text("Snapshot name (e.g., before-hyprland-upgrade)")
             self.snap_name_entry.set_hexpand(True)
@@ -535,8 +607,10 @@ def launch_gui(argv: Optional[list[str]] = None) -> int:
             self.snap_create_btn.connect("clicked", self._on_create_snapshot_clicked)
 
             create_row.append(self.snap_name_entry)
-            create_row.append(self.snap_cleanup_combo)
-            create_row.append(self.snap_create_btn)
+            create_actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+            create_actions.append(self.snap_cleanup_combo)
+            create_actions.append(self.snap_create_btn)
+            create_row.append(create_actions)
             create_card.append(create_row)
             box.append(create_card)
 
@@ -544,7 +618,7 @@ def launch_gui(argv: Optional[list[str]] = None) -> int:
             list_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
             list_card.add_css_class("nautical-card")
             lt_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-            lt = Gtk.Label(label="Root Snapper Snapshots", xalign=0)
+            lt = _label(label="Root Snapper Snapshots", xalign=0)
             lt.add_css_class("section-title")
             lt.set_hexpand(True)
             self.snap_state_badge = Gtk.Label(label="Checking…")
@@ -553,7 +627,7 @@ def launch_gui(argv: Optional[list[str]] = None) -> int:
             lt_row.append(self.snap_state_badge)
             list_card.append(lt_row)
 
-            self.snap_message_label = Gtk.Label(label="", xalign=0, wrap=True)
+            self.snap_message_label = _label(label="", xalign=0)
             self.snap_message_label.add_css_class("section-subtitle")
             list_card.append(self.snap_message_label)
 
@@ -569,10 +643,11 @@ def launch_gui(argv: Optional[list[str]] = None) -> int:
             # Diff summary card
             diff_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
             diff_card.add_css_class("nautical-card")
-            dt = Gtk.Label(label="Snapshot Diff Summary", xalign=0)
+            dt = _label(label="Snapshot Diff Summary", xalign=0)
             dt.add_css_class("section-title")
             diff_card.append(dt)
 
+            diff_form = self._form_row()
             diff_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
             diff_row.append(Gtk.Label(label="From #:"))
             self.diff_from_entry = Gtk.Entry()
@@ -589,12 +664,14 @@ def launch_gui(argv: Optional[list[str]] = None) -> int:
             self.diff_btn = Gtk.Button(label="Compute Diff Summary")
             self.diff_btn.add_css_class("nautical-secondary")
             self.diff_btn.connect("clicked", self._on_diff_clicked)
-            diff_row.append(self.diff_btn)
-            diff_card.append(diff_row)
+            diff_form.append(diff_row)
+            diff_form.append(self.diff_btn)
+            diff_card.append(diff_form)
 
             self.diff_output = Gtk.TextView()
             self.diff_output.set_editable(False)
             self.diff_output.set_monospace(True)
+            self.diff_output.set_wrap_mode(Gtk.WrapMode.WORD_CHAR)
             self.diff_output.add_css_class("mono-box")
             diff_sc = Gtk.ScrolledWindow()
             diff_sc.set_min_content_height(140)
@@ -615,12 +692,11 @@ def launch_gui(argv: Optional[list[str]] = None) -> int:
 
             intro = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
             intro.add_css_class("nautical-card-twilight")
-            it = Gtk.Label(label="Local Safe Rsync Backup (No Deleting, No Overwriting)", xalign=0)
+            it = _label(label="Local Safe Rsync Backup (No Deleting, No Overwriting)", xalign=0)
             it.add_css_class("section-title")
-            isub = Gtk.Label(
+            isub = _label(
                 label="Always uses `--ignore-existing` and writes into a new timestamped subfolder on your chosen external drive. Never uses `--delete`.",
                 xalign=0,
-                wrap=True,
             )
             isub.add_css_class("section-subtitle")
             intro.append(it)
@@ -631,7 +707,7 @@ def launch_gui(argv: Optional[list[str]] = None) -> int:
             src_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
             src_card.add_css_class("nautical-card")
             src_hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-            sl = Gtk.Label(label="1. Source Folders to Back Up", xalign=0)
+            sl = _label(label="1. Source Folders to Back Up", xalign=0)
             sl.add_css_class("metric-value")
             sl.set_hexpand(True)
             add_src_btn = Gtk.Button(label="Add Folder…")
@@ -653,12 +729,12 @@ def launch_gui(argv: Optional[list[str]] = None) -> int:
             # Destination card
             dst_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
             dst_card.add_css_class("nautical-card")
-            dl = Gtk.Label(label="2. Chosen External Destination & Options", xalign=0)
+            dl = _label(label="2. Chosen External Destination & Options", xalign=0)
             dl.add_css_class("metric-value")
             dst_card.append(dl)
 
             dst_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-            self.backup_dest_label = Gtk.Label(label="No external destination selected", xalign=0, wrap=True)
+            self.backup_dest_label = _label(label="No external destination selected", xalign=0)
             self.backup_dest_label.set_hexpand(True)
             pick_dst_btn = Gtk.Button(label="Choose External Folder…")
             pick_dst_btn.add_css_class("nautical-secondary")
@@ -667,7 +743,7 @@ def launch_gui(argv: Optional[list[str]] = None) -> int:
             dst_row.append(pick_dst_btn)
             dst_card.append(dst_row)
 
-            opt_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+            opt_row = self._form_row(spacing=12)
             self.backup_name_entry = Gtk.Entry()
             self.backup_name_entry.set_placeholder_text("Optional folder name (default: nautical-backup-YYYYMMDD-HHMMSS)")
             self.backup_name_entry.set_hexpand(True)
@@ -677,7 +753,7 @@ def launch_gui(argv: Optional[list[str]] = None) -> int:
             opt_row.append(self.backup_excludes_check)
             dst_card.append(opt_row)
 
-            act_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+            act_row = self._form_row()
             self.backup_dryrun_btn = Gtk.Button(label="Preview Backup (Dry Run)")
             self.backup_dryrun_btn.add_css_class("nautical-secondary")
             self.backup_dryrun_btn.connect("clicked", lambda *_: self._run_backup_action(dry_run=True))
@@ -693,12 +769,13 @@ def launch_gui(argv: Optional[list[str]] = None) -> int:
             # Preview / output card
             out_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
             out_card.add_css_class("nautical-card")
-            ol = Gtk.Label(label="Backup Preview & Log", xalign=0)
+            ol = _label(label="Backup Preview & Log", xalign=0)
             ol.add_css_class("metric-value")
             out_card.append(ol)
             self.backup_output = Gtk.TextView()
             self.backup_output.set_editable(False)
             self.backup_output.set_monospace(True)
+            self.backup_output.set_wrap_mode(Gtk.WrapMode.WORD_CHAR)
             self.backup_output.add_css_class("mono-box")
             out_sc = Gtk.ScrolledWindow()
             out_sc.set_min_content_height(180)
@@ -719,12 +796,11 @@ def launch_gui(argv: Optional[list[str]] = None) -> int:
 
             intro = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
             intro.add_css_class("nautical-card-twilight")
-            it = Gtk.Label(label="Read-Only Restore Preview & Non-Destructive Restore to NEW Paths", xalign=0)
+            it = _label(label="Read-Only Restore Preview & Non-Destructive Restore to NEW Paths", xalign=0)
             it.add_css_class("section-title")
-            isub = Gtk.Label(
+            isub = _label(
                 label="Browse a local backup read-only, select files, preview exact target paths, and copy ONLY to new non-existing paths.",
                 xalign=0,
-                wrap=True,
             )
             isub.add_css_class("section-subtitle")
             intro.append(it)
@@ -735,7 +811,7 @@ def launch_gui(argv: Optional[list[str]] = None) -> int:
             browse_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
             browse_card.add_css_class("nautical-card")
             top_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-            self.restore_backup_label = Gtk.Label(label="No backup folder opened", xalign=0, wrap=True)
+            self.restore_backup_label = _label(label="No backup folder opened", xalign=0)
             self.restore_backup_label.set_hexpand(True)
             open_btn = Gtk.Button(label="Open Backup Folder…")
             open_btn.add_css_class("nautical-secondary")
@@ -762,7 +838,7 @@ def launch_gui(argv: Optional[list[str]] = None) -> int:
             dest_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
             dest_card.add_css_class("nautical-card")
             drow = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-            self.restore_dest_label = Gtk.Label(label="No NEW restore destination selected", xalign=0, wrap=True)
+            self.restore_dest_label = _label(label="No NEW restore destination selected", xalign=0)
             self.restore_dest_label.set_hexpand(True)
             pick_dest_btn = Gtk.Button(label="Choose NEW Destination…")
             pick_dest_btn.add_css_class("nautical-secondary")
@@ -771,7 +847,7 @@ def launch_gui(argv: Optional[list[str]] = None) -> int:
             drow.append(pick_dest_btn)
             dest_card.append(drow)
 
-            arow = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+            arow = self._form_row()
             preview_btn = Gtk.Button(label="Preview Restore Plan")
             preview_btn.add_css_class("nautical-secondary")
             preview_btn.connect("clicked", self._on_preview_restore)
@@ -786,6 +862,7 @@ def launch_gui(argv: Optional[list[str]] = None) -> int:
             self.restore_output = Gtk.TextView()
             self.restore_output.set_editable(False)
             self.restore_output.set_monospace(True)
+            self.restore_output.set_wrap_mode(Gtk.WrapMode.WORD_CHAR)
             self.restore_output.add_css_class("mono-box")
             rest_sc = Gtk.ScrolledWindow()
             rest_sc.set_min_content_height(150)
@@ -816,21 +893,20 @@ def launch_gui(argv: Optional[list[str]] = None) -> int:
             for sec in get_recovery_sections(status):
                 card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
                 card.add_css_class("nautical-card")
-                t = Gtk.Label(label=sec.title, xalign=0, wrap=True)
+                t = _label(label=sec.title, xalign=0)
                 t.add_css_class("section-title")
-                s = Gtk.Label(label=sec.summary, xalign=0, wrap=True)
+                s = _label(label=sec.summary, xalign=0)
                 s.add_css_class("section-subtitle")
                 card.append(t)
                 card.append(s)
                 for item in sec.items:
-                    lbl = Gtk.Label(label=f"• {item}", xalign=0, wrap=True)
+                    lbl = _label(label=f"• {item}", xalign=0)
                     card.append(lbl)
                 if sec.commands:
-                    cmd_lbl = Gtk.Label(
+                    cmd_lbl = _label(
                         label="\n".join(f"$ {c}" for c in sec.commands),
                         xalign=0,
                         selectable=True,
-                        wrap=True,
                     )
                     cmd_lbl.add_css_class("mono-box")
                     card.append(cmd_lbl)
@@ -901,14 +977,14 @@ def launch_gui(argv: Optional[list[str]] = None) -> int:
                 self.ov_warnings_box.remove(child)
                 child = nxt
 
-            w_title = Gtk.Label(label="Detected Notices & Recommendations", xalign=0)
+            w_title = _label(label="Detected Notices & Recommendations", xalign=0)
             w_title.add_css_class("metric-value")
             self.ov_warnings_box.append(w_title)
             if not st.warnings:
-                self.ov_warnings_box.append(Gtk.Label(label="All checks look healthy.", xalign=0))
+                self.ov_warnings_box.append(_label(label="All checks look healthy.", xalign=0))
             else:
                 for w in st.warnings:
-                    self.ov_warnings_box.append(Gtk.Label(label=f"• {w}", xalign=0, wrap=True))
+                    self.ov_warnings_box.append(_label(label=f"• {w}", xalign=0))
 
         def _update_snapshots_ui(
             self,
@@ -939,16 +1015,15 @@ def launch_gui(argv: Optional[list[str]] = None) -> int:
                 num_lbl = Gtk.Label(label=f"#{s.number}", xalign=0)
                 num_lbl.add_css_class("metric-value")
                 num_lbl.set_width_chars(6)
-                type_lbl = Gtk.Label(label=s.snap_type, xalign=0)
-                type_lbl.set_width_chars(8)
-                date_lbl = Gtk.Label(label=s.date, xalign=0)
-                date_lbl.set_width_chars(22)
-                desc_lbl = Gtk.Label(label=s.description or "(no description)", xalign=0, wrap=True)
-                desc_lbl.set_hexpand(True)
+                details = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+                details.set_hexpand(True)
+                date_lbl = _label(label=f"{s.snap_type}  •  {s.date}", xalign=0)
+                date_lbl.add_css_class("section-subtitle")
+                desc_lbl = _label(label=s.description or "(no description)", xalign=0)
+                details.append(date_lbl)
+                details.append(desc_lbl)
                 row_box.append(num_lbl)
-                row_box.append(type_lbl)
-                row_box.append(date_lbl)
-                row_box.append(desc_lbl)
+                row_box.append(details)
                 self.snap_listbox.append(row_box)
 
         def _on_create_snapshot_clicked(self, _btn) -> None:
@@ -1049,7 +1124,7 @@ def launch_gui(argv: Optional[list[str]] = None) -> int:
         def _render_backup_sources(self) -> None:
             self._clear_listbox(self.backup_sources_list)
             for p in self._backup_sources:
-                self.backup_sources_list.append(Gtk.Label(label=str(p), xalign=0))
+                self.backup_sources_list.append(_label(label=str(p), xalign=0))
 
         def _on_pick_backup_dest(self, _btn) -> None:
             def _picked(path: Path) -> None:
@@ -1162,11 +1237,11 @@ def launch_gui(argv: Optional[list[str]] = None) -> int:
                 row.append(chk)
 
                 kind = "[DIR]" if entry.is_dir else "[FILE]"
-                name_lbl = Gtk.Label(label=f"{kind} {entry.relative_path}", xalign=0)
+                name_lbl = _label(label=f"{kind} {entry.relative_path}", xalign=0)
                 name_lbl.set_hexpand(True)
                 row.append(name_lbl)
 
-                meta_lbl = Gtk.Label(
+                meta_lbl = _label(
                     label=("—" if entry.is_dir else _format_bytes(entry.size_bytes)) + f"  •  {entry.mtime_iso}",
                     xalign=1,
                 )
@@ -1301,6 +1376,14 @@ def launch_gui(argv: Optional[list[str]] = None) -> int:
                 if result.ok
                 else f"Restore incomplete: {len(result.errors)} error(s)."
             )
+
+    return NauticalWindow
+
+
+def launch_gui(argv: Optional[list[str]] = None) -> int:
+    """Start the GTK4 Nautical Recovery application."""
+    Gtk, Gdk, Gio, GLib, Pango = _import_gtk()
+    NauticalWindow = _window_type(Gtk, GLib, Pango)
 
     class NauticalApp(Gtk.Application):
         def __init__(self) -> None:

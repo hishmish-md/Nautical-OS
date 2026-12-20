@@ -3,7 +3,7 @@
 Offline backup, Snapper snapshot, non-destructive restore, and read-only **System Maintenance** toolkit for the **Nautical Arch Linux (Hyprland)** distribution.
 
 - **Shared Python stdlib backend** (`overlay/usr/lib/nautical-recovery/nautical_recovery/`)
-- **GTK4 GUI** (`python-gobject` + `gtk4`), white & blue twilight theme, fits `1024x700` with vertical scroll and GTK4 AT-SPI screenreader labels
+- **GTK4 GUI** (`python-gobject` + `gtk4`) with GTK4 AT-SPI screen reader labels. The default window is `1024×700`. Below 960 logical pixels wide, choose any of the six pages from the header menu. Cards stack vertically to fit a 600-pixel tile. Resizing preserves the page and your selections.
 - **Console helper** (`nautical-recovery` CLI)
 - **No additional packages** beyond Nautical's existing `base.txt` + `target.txt` (see `packages.txt`)
 
@@ -30,8 +30,8 @@ Snapper entry **#0** is the running system. Only positive numbers count as saved
 sudo cp -a overlay/usr/. /usr/
 sudo chmod 755 /usr/bin/nautical-recovery
 
-# Launch GTK4 GUI (1024x700)
-nautical-recovery
+# Launch the resizable GTK4 window
+nautical-recovery --gui
 
 # Console helper
 nautical-recovery status
