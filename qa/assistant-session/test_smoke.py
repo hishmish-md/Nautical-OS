@@ -90,7 +90,7 @@ for end in socket.socketpair(socket.AF_UNIX):
 
         def fake(*args, text=""):
             if args[0] == "guide":
-                rows = [dict(id=k, title="Example", source="Fixture", body=p)
+                rows = [dict(id=k, title="Example", source="Fixture", body=p, keywords=[k])
                         for k, _, p in smoke.GUIDES if len(args) == 1 or k == args[1]]
                 return {"data": {"topics": rows, "schema": 1}}
             key, phrase = expected[json.loads(text)["query"]]

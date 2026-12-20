@@ -33,7 +33,9 @@ Nautical OS is an independent Arch Linux-based distribution. This file records t
 | Papirus Icon Theme | `papirus-icon-theme` (Arch `[extra]`) | GPL-3.0-or-later | Base `Papirus-Dark` / `Papirus-Light` icons; packaged by Arch with `/usr/share/licenses/papirus-icon-theme/` |
 | Papirus Folders | `PapirusDevelopmentTeam/papirus-folders` `v1.14.0` | MIT | Applied offline during target image assembly (`nordic` for `Papirus-Dark`, `blue` for `Papirus-Light`); license at `/usr/share/licenses/nautical-desktop/papirus-folders/LICENSE` |
 | Bibata-Modern-Ice Cursors | `ful1e5/Bibata_Cursor` `v2.0.7` | GPL-3.0-or-later | Packaged into signed local repo (`nautical-desktop`) with dereferenced regular files (`0755`/`0644`); license at `/usr/share/licenses/nautical-desktop/bibata/LICENSE` |
-| Calamares Installer | `nautical-calamares` (`installer/package/PKGBUILD`) | GPL-3.0-or-later | Built with Nautical disk-guard patch |
+| Calamares Installer | `nautical-calamares` (`installer/package/PKGBUILD`) | GPL-3.0-or-later | Built with Nautical disk selection and label contrast patches |
 | Whisper Base English Model | `nautical-voice-en` (`ggml-base.en.bin`) | MIT | License installed at `/usr/share/licenses/nautical-voice-en/WHISPER-LICENSE` |
-| Moby Rootless Docker Script | `nautical-workbench` (`dockerd-rootless.sh`) | Apache-2.0 | License & Notice installed at `/usr/share/licenses/nautical-workbench/moby/` |
+| llama.cpp, GGML and the Vulkan backend | `llama-cpp`, `ggml`, `ggml-vulkan` | MIT | Arch packages for local inference |
+| whisper.cpp | `whisper-cpp` | MIT | Offline speech recognition |
+| eSpeak NG | `espeak-ng` | GPL-3.0-or-later | Offline speech synthesis |
 | Inter & JetBrainsMono Nerd Font | `inter-font`, `ttf-jetbrains-mono-nerd` (Arch `[extra]`) | OFL-1.1 | Legacy/fallback font packages |

@@ -99,15 +99,15 @@ nautical ask -- "Why did cups.service fail?"</code></pre>
         <li>After a change, choose the same mode and <strong>Compare with saved report</strong>, or run <code>nautical diagnose --quick --compare</code>. It gathers a fresh report once and leaves the saved one intact. The app ignores the save and explanation boxes during comparison. <strong>Copy comparison</strong> copies only the displayed summary.</li>
         <li>Read new and cleared warnings, state changes and skipped checks. A cleared flag may reflect a temporary reading. Recheck the original symptom before concluding it is fixed.</li>
       </ol>
-      <p>Use the same mode and exactly the same Compose project and service filters both times. This example targets a local rootless Docker service. Substitute the actual Compose labels.</p>
+      <p>Use the same mode and exactly the same Compose project and service filters both times. If you installed Docker separately, this example targets a local rootless Docker service. Substitute the actual Compose labels.</p>
       <pre><code>nautical diagnose --docker --project harbor --service web --save
 nautical diagnose --docker --project harbor --service web --compare</code></pre>
       <p>Use <code>--compare</code> separately from <code>--last</code>, <code>--save</code> and <code>--explain</code>. It never runs a model or makes repairs. To explain the saved report with a running local model, use <code>nautical diagnose --last --explain</code>.</p>
       <p>The optional daily quick report uses the same saved file. If the baseline is missing, mismatched or replaced by the timer, save a new baseline. Choose only the command you need.</p>
-      <p>Enable with <code>systemctl --user enable --now nautical-diagnostics.timer</code>.</p>
+      <p>This is off by default. A daily run uses CPU, memory and disk in the background and replaces the saved quick report. Enable with <code>systemctl --user enable --now nautical-diagnostics.timer</code>.</p>
       <p>Disable with <code>systemctl --user disable --now nautical-diagnostics.timer</code>.</p>
 
-      <h2 id="lts-kernel">Flat GRUB Menu: Linux LTS &amp; Text Recovery Entry</h2>
+      <h2 id="lts-kernel">GRUB Menu: Linux LTS &amp; Text Recovery Entry</h2>
       <p>Nautical uses a flat GRUB menu (<code>GRUB_DISABLE_SUBMENU=true</code>) with three direct top-level entries:</p>
       <ol>
         <li><strong>Current Linux (<code>linux</code>):</strong> Default daily kernel.</li>
@@ -153,9 +153,11 @@ nautical diagnose --docker --project harbor --service web --compare</code></pre>
 
       <h2 id="nvidia">Check NVIDIA graphics and model memory</h2>
       <p>The target includes <code>nvidia-open</code>, <code>nvidia-open-lts</code> and <code>nvidia-utils</code>. Run <code>nautical-hardware-check</code> as your normal desktop user under each installed kernel. Compare the running kernel, driver binding, module versions and available VRAM. A live desktop or a successful driver query alone cannot confirm acceleration.</p>
-      <p>Light targets 8 GiB and Full targets 12 GiB total VRAM, including the desktop. Confirm the active provider with <code>nautical-model status</code>. Close competing workloads or try <code>nautical-model start light --cpu</code> with Light installed. See <a href="assistant.html#profiles-headroom">model choices and CPU fallback</a>.</p>
+      <p>Light targets 8 GiB and Full targets 12 GiB total VRAM, including the desktop. Confirm the active provider with <code>nautical-model status</code>. Close competing workloads or try <code>nautical-model start custom --name nautical-light-3b --cpu</code> with Light installed. See <a href="assistant.html#profiles-headroom">model choices and CPU fallback</a>.</p>
       <p>If Hyprland returns you to the login screen, press <kbd>F1</kbd> to select <strong>Nautical Fallback (Openbox X11)</strong> and sign in again. If the login screen never appears, boot <strong>Nautical Linux LTS - Text recovery</strong> in GRUB and check <code>systemctl status sddm</code>. If both kernels fail, follow the <a href="recovery.html#offline-root-audit">offline inspection steps</a>.</p>
       <p>For a new machine, test one monitor first. Check audio, screen sharing and lock behavior before testing an attended suspend with work saved. Native NVIDIA, CUDA, multi-monitor and sleep behavior require physical testing.</p>
+      <p><strong>NVIDIA video decoding.</strong> Check <code>about:support</code> in Firefox, then watch the decoder column of <code>nvidia-smi dmon -s u</code> while playing a supported video. The NVIDIA compatibility settings disable the Gecko remote data decoder sandbox. To opt out and keep the sandbox, create <code>~/.config/nautical/disable-nvidia-vaapi</code> and restart the system. Hardware decoding may then be unavailable.</p>
+      <p><strong>If sudo rejects your password,</strong> check the active layout before trying again. Use <code>hyprctl devices</code>, <code>groups</code> and <code>faillock</code> to check the keymap, membership in wheel and recent failures. Use your login password. The disk unlock passphrase can be different. If locked out, wait for the configured timeout before retrying.</p>
 
       <h2 id="audio-network-portals">Audio, Networking &amp; Screen Sharing</h2>
       <p>The supplied preview and practice VMs have no microphone. Playback requires WSLg audio when the VM starts. Check output and volume in <strong>Control Center → Devices → Sound and microphones</strong>.</p>

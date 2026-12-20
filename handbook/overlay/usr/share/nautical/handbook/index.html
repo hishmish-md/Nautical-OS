@@ -89,10 +89,10 @@ nautical-recovery maintenance</code></pre>
       <p>No server starts at login. Open <strong>Models</strong> in Nautical Assistant to see what's installed.</p>
       <ul>
         <li><strong>No model.</strong> Use diagnostics, manual search, notes and measured questions without loading weights. <code>nautical-model status</code> normally shows <code>stopped (no-ai)</code>.</li>
-        <li><strong>Light 3B or Full 7B.</strong> Complete media provides both choices. The total VRAM targets are 8 GiB for Light and 12 GiB for Full, including the desktop. Both offer NVIDIA vLLM with bitsandbytes (BNB) 4-bit NF4 weights and a <a href="assistant.html#profiles-headroom">CPU GGUF alternative</a>. Try these commands individually for an installed Light profile, or substitute <code>full</code>.
-          <pre><code>nautical-model list
-nautical-model start light --dry-run
-nautical-model start light
+        <li><strong>Light 3B or Full 7B.</strong> The installer remembers a preference. Download your chosen <a href="assistant.html#profiles-headroom">GGUF model</a> from Hugging Face after login or keep the system offline. The total VRAM targets including the desktop are 8 GiB for Light and 12 GiB for Full. For Light, run these commands individually.
+          <pre><code>nautical-model pull nautical-light-3b --set-default
+nautical-model start custom --name nautical-light-3b --dry-run
+nautical-model start custom --name nautical-light-3b
 nautical-model status</code></pre>
         </li>
         <li><strong>Custom GGUF.</strong> Replace the example path with a compatible file you trust. Import keeps the original file in place.
@@ -125,7 +125,7 @@ nautical prompt init</code></pre>
             <tr>
               <td>Local model inference</td>
               <td>Stopped (No-AI)</td>
-              <td><code>nautical-model start &lt;light|full|custom&gt;</code> or <code>nautical-ui --models</code></td>
+              <td><code>nautical-model start custom</code> or <code>nautical-ui --models</code></td>
             </tr>
             <tr>
               <td>Automatic theme schedule</td>
@@ -154,7 +154,7 @@ nautical prompt init</code></pre>
             </tr>
             <tr>
               <td>Daily quick diagnostics timer</td>
-              <td>Disabled</td>
+              <td>Off by default. Enabling it uses CPU, memory and disk in the background.</td>
               <td><code>systemctl --user enable --now nautical-diagnostics.timer</code></td>
             </tr>
           </tbody>

@@ -100,8 +100,8 @@ nautical-workbench aur opt-out</code></pre>
       <p>To compare revisions, use <code>nautical-workbench aur review --opt-in --save package-name</code> and read the recipe before confirming a private copy. Later, use <code>nautical-workbench aur diff --opt-in package-name</code> to compare the current recipe with that copy. The comparison covers the PKGBUILD only. A match says nothing about the contents of external sources or patches.</p>
       <p>Review the exact source, checksums, dependencies, patches and install scripts separately. If anything is unfamiliar, stop. Only run <code>makepkg</code> as an ordinary user in a clean build environment after reviewing all inputs.</p>
 
-      <h2 id="containers-docker">Start rootless Docker for your session</h2>
-      <p>The standard desktop includes Docker and Compose. Start with the user service. Run each command separately. If the preflight reports missing requirements, resolve those before starting.</p>
+      <h2 id="containers-docker">Optional container tools</h2>
+      <p>Nautical ships without Docker, Compose or Podman. These checks are for a rootless Docker setup you installed separately, including its user service. Run each command separately. If the preflight reports missing requirements, resolve those before starting.</p>
       <pre><code>nautical-workbench docker status
 nautical-workbench docker preflight
 nautical-workbench docker start

@@ -68,7 +68,10 @@
         <figcaption>A root snapshot captures the package database. Other subvolumes, boot files and personal data need separate backups.</figcaption>
       </figure>
 
-      <p>The Btrfs root <code>/@</code> includes <code>/var/lib/pacman/local</code>. Snapshots of this root exclude <code>/@home</code>, <code>/@cache</code>, <code>/@log</code>, <code>/@docker</code> and <code>/@models</code>. The separate <code>/boot</code> and <code>/boot/efi</code> partitions are also outside those snapshots. Keep an independent copy on another drive.</p>
+      <p>The Btrfs root <code>/@</code> includes <code>/var/lib/pacman/local</code>. Snapshots of this root exclude <code>/@home</code>, <code>/@cache</code>, <code>/@log</code> and <code>/@models</code>. The separate <code>/boot</code> and <code>/boot/efi</code> partitions are also outside those snapshots. Keep an independent copy on another drive.</p>
+
+      <h2 id="snapshot-boot">Try a recovery snapshot</h2>
+      <p>Choose the snapshots submenu in GRUB, select a snapshot and unlock the disk if prompted. The root system runs with a temporary writable layer. Changes there disappear on reboot. Your home directory and separate data mounts remain live, so personal file edits persist. Boot partitions are read-only. Use this session for inspection and backups. Restart into a normal kernel before updating packages. Booting a snapshot does not restore your installation.</p>
 
       <h2 id="maintenance-status">Read-Only Status &amp; System Maintenance</h2>
       <p>Open <strong>Nautical Recovery → System Maintenance</strong> or use these commands. Status and maintenance inspect the current state without changing packages, removing locks or editing boot files. Review any unavailable readings before deciding what to do next.</p>
@@ -107,7 +110,7 @@ nautical-recovery restore preview --backup "/path/to/backup-folder" --select Doc
         <li>For diagnosis, finish with the cleanup steps. For recovery, the optional writable stage needs a cleanly shut down, backed-up installation. <code>nautical-rescue clone</code> rechecks the evidence and requires the displayed confirmation. Never boot an incomplete clone.</li>
         <li>After cleanup and removal of the ISO, follow the printed one-time GRUB instructions for <strong>Nautical Linux LTS - Text recovery</strong>. Expect a writable clone and read-only home. Leave upgrades and maintenance alone. Reboot normally to return to the original root.</li>
       </ol>
-      <p>The clone remains on the same disk. Boot, EFI, model and Docker volumes stay unmounted in the clone. Standard network services are masked. Keep an independent backup.</p>
+      <p>The clone remains on the same disk. Boot, EFI and model volumes stay unmounted in the clone. Standard network services are masked. Keep an independent backup.</p>
 
       <nav class="pager" aria-label="Chapter navigation">
         <a href="packages-containers.html"><small>← Previous</small>Packages, Upgrades, AUR &amp; Docker</a>

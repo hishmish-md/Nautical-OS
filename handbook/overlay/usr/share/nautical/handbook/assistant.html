@@ -97,37 +97,29 @@ nautical-ui --settings</code></pre>
       <p><strong>No model</strong> leaves the model server stopped. Diagnostics, manual search, project notes and measured questions still work. Installing weights does not start a server at login.</p>
       <div class="table-wrap">
         <table>
-          <thead><tr><th>Complete profile</th><th>Total VRAM target</th><th>CPU alternative</th></tr></thead>
+          <thead><tr><th>Download</th><th>Total VRAM target</th><th>Format</th></tr></thead>
           <tbody>
             <tr><td>Light · Qwen2.5 3B</td><td>8 GiB</td><td>Q8_0 GGUF</td></tr>
             <tr><td>Full · Qwen2.5 7B</td><td>12 GiB</td><td>Q6_K GGUF</td></tr>
           </tbody>
         </table>
       </div>
-      <p>The table describes the paired fine-tunes on the private Complete image. Other builds can bundle a different export. Review the selected model and its origin in <strong>Models</strong>. Both private profiles use bitsandbytes (BNB) 4-bit NF4 weights with vLLM on supported NVIDIA hardware. Each target includes the graphical desktop. Actual memory use varies with context length, the driver and other apps. Use <strong>Tools → Check hardware</strong> for a starting point. When Nautical Host is installed, compare <a href="development.html#graphics-memory">two readings</a> on your own NVIDIA desktop.</p>
-      <p>The automatic budget counts other apps against the total, allows 256 MiB for temporary use and keeps 1 GiB free on the physical GPU. With too little free VRAM or no suitable NVIDIA device, Nautical can choose the matching CPU GGUF through <code>llama-server</code>. CPU inference uses system RAM. Use <strong>Models → Check launch</strong> to review the provider before starting.</p>
+      <p>The Desktop ISO includes the runtime. Both optional downloads use GGUF with <code>llama-server</code>. The targets include your desktop. Check available memory, other applications and context length before starting. Compare <a href="development.html#graphics-memory">two readings</a> to see how much your system uses.</p>
+      <p>Review the source and model license first. In Welcome or Models, choose <strong>Download</strong> to fetch the selected weights from Hugging Face. The supplied catalog specifies a revision and a SHA-256 digest. Once verified, the model can run offline. <strong>Check launch</strong> previews the selected provider.</p>
       <p>In a virtual machine, select the installed model and <strong>GGUF · CPU</strong> under <strong>Launch options</strong>. Choose <strong>Start model</strong>. The first launch can take a few minutes while files are verified and loaded. Wait for <strong>Running</strong> before asking a question. If needed, use <strong>Refresh</strong> to check again.</p>
-      <pre><code>nautical-model list
-nautical-model start light --dry-run
-nautical-model start light
+      <pre><code>nautical-model pull nautical-light-3b --set-default
+nautical-model start custom --name nautical-light-3b --dry-run
+nautical-model start custom --name nautical-light-3b
 nautical-model status</code></pre>
-      <p>Replace <code>light</code> with <code>full</code> for an installed Full profile. To request CPU serving, use <code>nautical-model start light --cpu</code>. Wait for a healthy status before trying <a href="recipes.html#recipe-add-remove-model">the onboarding check</a>. Release resources with <code>nautical-model stop</code>. The default idle timeout is 30 minutes.</p>
-      <p>To try a compatible GGUF from a trusted source, substitute its real path. Import records a local reference and checksum. Keep the file in place.</p>
+      <p>Substitute <code>nautical-full-7b</code> for the larger model. For CPU serving add <code>--cpu</code> to the start command. Check status before trying <a href="recipes.html#recipe-add-remove-model">the onboarding check</a>. Stop with <code>nautical-model stop</code>. The default idle timeout is 30 minutes.</p>
+      <p>To try a compatible GGUF from a trusted source, substitute its real path. Import records a local reference and checksum. Leave it in place. GGUF files under <code>/tmp</code> or <code>/var/tmp</code> are copied to your managed directory so the isolated service can read them.</p>
       <pre><code>nautical-model import /path/to/model.gguf --name my-model --set-default
 nautical-model start custom --cpu</code></pre>
       <p>After stopping it, <code>nautical-model forget my-model</code> removes that reference and leaves the weights on disk.</p>
 
-      <h2 id="nautical-media">Add or remove a signed model</h2>
-      <p>Use the verified original <strong>Complete</strong> ISO mounted read-only as ISO9660. Replace <code>/mnt/complete</code> with the mount root. The app's <strong>Models → Complete media guide</strong> offers commands to copy and review.</p>
-      <pre><code>nautical-media list --media /mnt/complete</code></pre>
-      <p>Choose one missing profile. For example, the first command installs Light and its companion GGUF. Run the second only if you also need the shared NVIDIA runtime.</p>
-      <pre><code>sudo nautical-media add light --media /mnt/complete
-sudo nautical-media add runtime --media /mnt/complete</code></pre>
-      <p>Use <code>full</code> in place of <code>light</code> for the larger model. Read each size and path, then enter the displayed phrase. The utility verifies signatures, digests and free space. Start the chosen model yourself.</p>
-      <p>To remove an unchanged bundled Light installation, stop serving first and use the same release media. Review the exact files before typing <code>REMOVE light</code>.</p>
-      <pre><code>nautical-model stop
-sudo nautical-media remove light --media /mnt/complete</code></pre>
-      <p>Removal keeps the runtime, other profiles and personal settings. If Light was the installer's choice, the system selection becomes <code>none</code>. Select another available model yourself. For project software updates, follow <a href="packages-containers.html#offline-updates">signed package updates</a>.</p>
+      <h2 id="nautical-media">Manage downloaded models</h2>
+      <p>Run <code>nautical-model list</code> to inspect aliases and file paths. Stop the model first. Use <code>nautical-model forget nautical-light-3b</code> to unregister Light and keep its file. To delete a managed download as well, use <code>nautical-model remove nautical-light-3b --delete-file</code> instead. Review the path before deleting.</p>
+      <p>The <code>nautical-media</code> commands for older Complete images do not apply to Desktop downloads. See <a href="packages-containers.html#offline-updates">signed package updates</a> to update system software.</p>
 
       <h2 id="prompts-preferences">Edit your master prompt</h2>
       <p>Open <strong>Settings → Assistant</strong>, edit the master prompt and choose <strong>Save settings</strong>. A useful first instruction is “Give me one step at a time. Explain what each command changes. Tell me when you need a fresh measurement.” Test it in a new chat with your local model.</p>

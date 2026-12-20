@@ -44,7 +44,7 @@
   <text x="606" y="174" font-family="Inter, sans-serif" font-size="11" font-weight="600" fill="#E6F1FC">Profiles:</text>
   <text x="606" y="192" font-family="Inter, sans-serif" font-size="10.5" fill="#94AFCB">• No-AI (default, stopped)</text>
   <text x="606" y="209" font-family="Inter, sans-serif" font-size="10.5" fill="#94AFCB">• light / full / custom</text>
-  <text x="606" y="226" font-family="Inter, sans-serif" font-size="10.5" fill="#94AFCB">• vLLM or llama-server</text>
+  <text x="606" y="226" font-family="Inter, sans-serif" font-size="10.5" fill="#94AFCB">• GGUF on llama-server</text>
   <text x="606" y="243" font-family="Inter, sans-serif" font-size="10.5" fill="#2DD4BF">• Auto idle unload (30m)</text>
 
   <text x="410" y="298" text-anchor="middle" font-family="Inter, sans-serif" font-size="11" fill="#94AFCB">Local inference · Bundled weights live under /var/lib/nautical/models</text>
