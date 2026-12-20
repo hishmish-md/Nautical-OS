@@ -90,7 +90,9 @@ impl Install {
             (Profile::None, _, _) => {
                 "Pull a Nautical model from Hugging Face, connect your own local engine, or use offline tools."
             }
-            (Profile::Unknown, _, _) => "Pull from Hugging Face, import a local file, or connect your own engine.",
+            (Profile::Unknown, _, _) => {
+                "Pull from Hugging Face, import a local file, or connect your own engine."
+            }
         }
     }
     pub fn setup(&self) -> &'static str {
@@ -177,34 +179,7 @@ pub struct CatalogEntry {
 }
 
 impl CatalogEntry {
-    pub fn defaults() -> Vec<Self> {
-        vec![
-            Self {
-                id: "nautical-full-7b".into(),
-                name: "Nautical Full 7B".into(),
-                description: "Higher-accuracy Nautical assistant (Q6_K GGUF, ~5.8 GiB). Best on 8–16 GB GPUs or 12+ GB RAM.".into(),
-                repo: "HishMish/nautical-full-7b".into(),
-                file: "gguf/full-q6_k.gguf".into(),
-                revision: "main".into(),
-                size_gib: Some(5.8),
-                recommended_vram_gib: Some(8),
-                installed: false,
-                installed_alias: None,
-            },
-            Self {
-                id: "nautical-light-3b".into(),
-                name: "Nautical Light 3B".into(),
-                description: "Fast, compact Nautical assistant (Q8_0 GGUF, ~3.1 GiB). Ideal for 4–8 GB GPUs or CPU use.".into(),
-                repo: "HishMish/nautical-light-3b".into(),
-                file: "gguf/light-q8_0.gguf".into(),
-                revision: "main".into(),
-                size_gib: Some(3.1),
-                recommended_vram_gib: Some(4),
-                installed: false,
-                installed_alias: None,
-            },
-        ]
-    }
+    pub const UNAVAILABLE: &'static str = "No download catalog available. Check nautical-model catalog or choose a local file in Models.";
 
     pub fn parse_json(raw: &str) -> Option<Vec<Self>> {
         #[derive(serde::Deserialize)]
@@ -217,7 +192,7 @@ impl CatalogEntry {
     pub fn summary_line(&self) -> String {
         let size = self
             .size_gib
-            .map(|s| format!("{s:.1} GiB"))
+            .map(|s| format!("{s:.2} GiB"))
             .unwrap_or_else(|| "GGUF".into());
         format!("{} · {size} · {}", self.repo, self.description)
     }
@@ -462,15 +437,15 @@ impl Inventory {
                 "This model has no GGUF file. Choose a vLLM provider in Launch options or import/pull a GGUF model.",
             ),
             4 => Err("This GGUF needs llama-server. Install it before starting the model."),
-            1 if !gpu && gguf => {
-                Err("vLLM GPU inference is unavailable. Choose GGUF · Auto (GPU/CPU) in Launch options.")
-            }
+            1 if !gpu && gguf => Err(
+                "vLLM GPU inference is unavailable. Choose GGUF · Auto (GPU/CPU) in Launch options.",
+            ),
             1 if !gpu && cpu_hf => Err(
                 "GPU inference is unavailable. Choose vLLM · CPU in Launch options and check compatibility.",
             ),
-            2 if !cpu_hf && gguf => {
-                Err("The vLLM CPU runtime is unavailable. Choose GGUF · Auto (GPU/CPU) in Launch options.")
-            }
+            2 if !cpu_hf && gguf => Err(
+                "The vLLM CPU runtime is unavailable. Choose GGUF · Auto (GPU/CPU) in Launch options.",
+            ),
             2 if !cpu_hf => Err(
                 "The vLLM CPU runtime is unavailable. Choose the configured provider or pull/import a GGUF file.",
             ),
@@ -484,9 +459,7 @@ impl Inventory {
             _ if self.nvidia == Some(false) => Err(
                 "No NVIDIA GPU was detected. Pull or import a GGUF model for Vulkan/CPU inference below.",
             ),
-            _ => Err(
-                "Hugging Face models need vLLM, or pull a GGUF model below for llama-server.",
-            ),
+            _ => Err("Hugging Face models need vLLM, or pull a GGUF model below for llama-server."),
         }
     }
 
@@ -634,6 +607,28 @@ impl Launch {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn model_picker_uses_the_controller_catalog() {
+        assert!(CatalogEntry::parse_json("{}").is_none());
+        assert!(
+            CatalogEntry::parse_json(r#"{"models":[]}"#)
+                .unwrap()
+                .is_empty()
+        );
+        let entries = CatalogEntry::parse_json(
+            r#"{"models":[{"name":"Small","id":"small",
+            "file":"small.gguf","repo":"owner/gguf","revision":"custom","size_gib":3.06,
+            "description":"Check terms.","installed":true}]}"#,
+        )
+        .unwrap();
+        assert!(entries[0].installed);
+        assert_eq!(entries[0].revision, "custom");
+        assert_eq!(
+            entries[0].summary_line(),
+            "owner/gguf · 3.06 GiB · Check terms."
+        );
+    }
+
     #[test]
     fn reads_choice_and_boolean_without_claiming_availability() {
         let fixture = tempfile::tempdir().unwrap();

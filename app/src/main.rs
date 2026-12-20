@@ -122,6 +122,92 @@ struct Ui {
     watches: RefCell<Vec<gio::FileMonitor>>,
 }
 
+// A tiled window may be narrower than the combined minimum widths of the
+// navigation and content. Keep the same navigation and project controls in
+// a menu below the breakpoint. The viewport also lets unusually wide
+// third-party names scroll instead of pushing controls outside the window.
+fn adaptive_shell(
+    shell: &gtk::Box,
+    rail: &gtk::ScrolledWindow,
+    bar: &gtk::HeaderBar,
+    links: &[(Page, gtk::Button)],
+) -> gtk::ScrolledWindow {
+    let viewport = gtk::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk::PolicyType::Automatic)
+        .vscrollbar_policy(gtk::PolicyType::Never)
+        .child(shell)
+        .build();
+    let panel = gtk::Popover::new();
+    let menu = gtk::MenuButton::builder()
+        .icon_name("open-menu-symbolic")
+        .tooltip_text("Navigation and projects")
+        .popover(&panel)
+        .visible(false)
+        .build();
+    bar.pack_start(&menu);
+    for (_, link) in links {
+        let panel = panel.downgrade();
+        link.connect_clicked(move |_| {
+            if let Some(panel) = panel.upgrade() {
+                panel.popdown();
+            }
+        });
+    }
+
+    let shell = shell.downgrade();
+    let rail = rail.downgrade();
+    let menu = menu.downgrade();
+    let panel = panel.downgrade();
+    viewport.hadjustment().connect_changed(move |adjustment| {
+        let width = adjustment.page_size();
+        if width <= 0.0
+            || menu
+                .upgrade()
+                .is_none_or(|m| m.is_visible() == (width < 860.0))
+        {
+            return;
+        }
+        let (shell, rail, menu, panel, adjustment) = (
+            shell.clone(),
+            rail.clone(),
+            menu.clone(),
+            panel.clone(),
+            adjustment.downgrade(),
+        );
+        // Reparent outside GTK's allocation pass. Recheck after a resize burst.
+        glib::idle_add_local_once(move || {
+            let (Some(shell), Some(rail), Some(menu), Some(panel), Some(adjustment)) = (
+                shell.upgrade(),
+                rail.upgrade(),
+                menu.upgrade(),
+                panel.upgrade(),
+                adjustment.upgrade(),
+            ) else {
+                return;
+            };
+            let narrow = adjustment.page_size() < 860.0;
+            if narrow == menu.is_visible() {
+                return;
+            }
+            if narrow {
+                shell.remove(&rail);
+                rail.set_width_request(242);
+                rail.set_min_content_height((shell.height() - 70).clamp(260, 590));
+                panel.set_child(Some(&rail));
+            } else {
+                panel.popdown();
+                panel.set_child(None::<&gtk::Widget>);
+                rail.set_min_content_height(-1);
+                rail.set_width_request(-1);
+                shell.prepend(&rail);
+            }
+            menu.set_visible(narrow);
+            adjustment.set_value(0.0);
+        });
+    });
+    viewport
+}
+
 impl Ui {
     fn new(app: &gtk::Application, paths: Paths, mode: Mode) -> Rc<Self> {
         let mut error = None;
@@ -187,7 +273,9 @@ impl Ui {
         let brand = row(11);
         brand.add_css_class("brand-line");
         brand.append(&visual::emblem(34));
-        brand.append(&label("Nautical", "brand"));
+        let name = label("Nautical", "brand");
+        name.set_wrap(false);
+        brand.append(&name);
         rail.append(&brand);
         let mut links = Vec::new();
         for page in Page::ALL {
@@ -228,11 +316,12 @@ impl Ui {
         scope.set_child(Some(&current));
         scope.set_tooltip_text(Some("Switch project"));
         scope.set_margin_top(10);
-        if compact {
+        let side_scroll = if compact {
             scope.set_margin_top(0);
             scope.set_icon_name("folder-symbolic");
             scope.set_always_show_arrow(false);
             bar.pack_end(&scope);
+            None
         } else {
             scope.set_direction(gtk::ArrowType::Up);
             rail.append(&scope);
@@ -258,7 +347,8 @@ impl Ui {
                     }
                 });
             shell.append(&side_scroll);
-        }
+            Some(side_scroll)
+        };
         let stack = gtk::Stack::builder()
             .hexpand(true)
             .vexpand(true)
@@ -276,7 +366,11 @@ impl Ui {
         margin(&banner, 12, 16);
         layered.add_overlay(&banner);
         shell.append(&layered);
-        window.set_child(Some(&shell));
+        if let Some(rail) = side_scroll {
+            window.set_child(Some(&adaptive_shell(&shell, &rail, &bar, &links)));
+        } else {
+            window.set_child(Some(&shell));
+        }
         let chat = chat::Chat::new(mode);
         stack.add_named(&chat.root, Some(Page::Chat.flag()));
         let ui = Rc::new(Self {
@@ -420,7 +514,9 @@ impl Ui {
     }
     fn refresh_engine_badge(&self) {
         let s = self.settings.borrow();
-        let tip = if s.endpoint == state::DEFAULT_ENDPOINT && s.model_alias == state::DEFAULT_MODEL_ALIAS {
+        let tip = if s.endpoint == state::DEFAULT_ENDPOINT
+            && s.model_alias == state::DEFAULT_MODEL_ALIAS
+        {
             "Switch model, pull from Hugging Face, or configure local engine".to_owned()
         } else {
             format!(

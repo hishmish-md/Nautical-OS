@@ -24,8 +24,7 @@ pub(super) fn build(ui: &Rc<Ui>) -> gtk::ScrolledWindow {
         "Choose a local AI model",
         "Download a Nautical model from Hugging Face, or connect your own local engine anytime from Models.",
     ));
-    let suggestion = std::fs::read_to_string("/etc/nautical/model-suggestion")
-        .unwrap_or_default();
+    let suggestion = std::fs::read_to_string("/etc/nautical/model-suggestion").unwrap_or_default();
     let list = column(10);
     let footer_actions = row(8);
     let custom_btn = button("Other models…", "");
@@ -82,7 +81,7 @@ pub(super) fn build(ui: &Rc<Ui>) -> gtk::ScrolledWindow {
                     r.append(&badge);
                 } else {
                     let dl = button("Download", "primary");
-                    let list_ref = list.clone();
+                    let list_ref = list.downgrade();
                     let status_ref = status.clone();
                     let cancel_ref = cancel_btn.clone();
                     let open_ref = open_models_btn.clone();
@@ -92,11 +91,13 @@ pub(super) fn build(ui: &Rc<Ui>) -> gtk::ScrolledWindow {
                     let entry_id = entry.id.clone();
                     let entry_name = entry.name.clone();
                     let entry_repo = entry.repo.clone();
+                    let dl_weak = dl.downgrade();
                     dl.connect_clicked(move |_| {
                         if active_ref.borrow().is_some() {
                             return;
                         }
-                        list_ref.set_sensitive(false);
+                        let Some(list_done) = list_ref.upgrade() else { return };
+                        list_done.set_sensitive(false);
                         cancel_ref.set_sensitive(true);
                         cancel_ref.set_visible(true);
                         open_ref.set_visible(false);
@@ -106,7 +107,7 @@ pub(super) fn build(ui: &Rc<Ui>) -> gtk::ScrolledWindow {
                             "Downloading {entry_name} from {entry_repo}… This can take several minutes."
                         ));
                         let job = Job::model_pull(&["pull", &entry_id, "--set-default"], None);
-                        let list_done = list_ref.clone();
+                        let download = dl_weak.clone();
                         let status_done = status_ref.clone();
                         let cancel_done = cancel_ref.clone();
                         let open_done = open_ref.clone();
@@ -119,6 +120,10 @@ pub(super) fn build(ui: &Rc<Ui>) -> gtk::ScrolledWindow {
                             cancel_done.set_visible(false);
                             list_done.set_sensitive(true);
                             if reply.ok {
+                                if let Some(download) = download.upgrade() {
+                                    download.set_label("Installed");
+                                    download.set_sensitive(false);
+                                }
                                 status_done.remove_css_class("error");
                                 status_done.set_text(&format!(
                                     "{entry_done} downloaded and verified. Click Open Models & start when ready."
@@ -140,14 +145,16 @@ pub(super) fn build(ui: &Rc<Ui>) -> gtk::ScrolledWindow {
         }
     };
 
-    render_entries(CatalogEntry::defaults());
-    let render_loaded = render_entries;
+    let loading = label("Loading model choices…", "muted");
+    list.append(&loading);
     start(Job::model(&["catalog", "--json"]), move |reply| {
         if reply.ok
             && let Some(entries) = CatalogEntry::parse_json(&reply.message)
             && !entries.is_empty()
         {
-            render_loaded(entries);
+            render_entries(entries);
+        } else {
+            loading.set_text(CatalogEntry::UNAVAILABLE);
         }
     });
 

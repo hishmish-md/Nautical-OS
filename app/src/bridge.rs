@@ -513,6 +513,13 @@ impl Job {
             stdout.trim()
         };
         if !success {
+            let text = if self.program == "nautical-model"
+                && self.args.first().is_some_and(|a| a == "pull")
+            {
+                text.strip_prefix("error: service error: ").unwrap_or(text)
+            } else {
+                text
+            };
             return Reply::error(if text.is_empty() {
                 format!("{} exited without completing the request.", self.program)
             } else {
@@ -636,6 +643,20 @@ fn reader(mut source: impl Read + Send + 'static) -> std::sync::mpsc::Receiver<S
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn download_errors_display_the_recovery_advice_without_nested_prefixes() {
+        let pull = Job::model_pull(&["pull", "light-3b"], None);
+        let message = "error: service error: Check your connection.";
+        assert_eq!(
+            pull.decode(false, "", message).message,
+            "Check your connection."
+        );
+        assert_eq!(
+            Job::model(&["start"]).decode(false, "", message).message,
+            message
+        );
+    }
+
     #[test]
     fn diagnostic_comparison_is_an_independent_read_only_operation() {
         for mode in [

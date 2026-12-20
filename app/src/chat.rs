@@ -271,22 +271,22 @@ impl Chat {
         choices.append(&options);
         self.empty.append(&choices);
         if !compact {
-            let quick = row(6);
-            let example = action(
-                "edit-paste-symbolic",
-                "What is using my disk space?",
-                "flat",
-            );
-            let second = action("edit-paste-symbolic", "What is a systemd unit?", "flat");
-            for (b, text) in [
-                (&example, "What is using my disk space?"),
-                (&second, "What is a systemd unit?"),
+            let quick = gtk::FlowBox::builder()
+                .min_children_per_line(1)
+                .max_children_per_line(2)
+                .selection_mode(gtk::SelectionMode::None)
+                .column_spacing(6)
+                .build();
+            for text in [
+                "How much disk space is free in /var?",
+                "What is a systemd unit?",
             ] {
-                ui.click(b, move |u| {
+                let b = action("edit-paste-symbolic", text, "flat");
+                ui.click(&b, move |u| {
                     u.chat.entry.buffer().set_text(text);
                     u.chat.entry.grab_focus();
                 });
-                quick.append(b);
+                quick.append(&b);
             }
             self.empty.append(&quick);
         }
@@ -729,9 +729,9 @@ impl Ui {
             u.chat.send.set_sensitive(true);
             u.chat.wake.set_sensitive(true);
             u.chat.mic.set_icon_name("audio-input-microphone-symbolic");
-            u.chat
-                .mic
-                .set_tooltip_text(Some("Record up to 8 seconds, or hold Ctrl+Alt+V (Super+Shift+A globally)"));
+            u.chat.mic.set_tooltip_text(Some(
+                "Record up to 8 seconds, or hold Ctrl+Alt+V (Super+Shift+A globally)",
+            ));
             if u.chat.discard.get() {
                 return;
             }

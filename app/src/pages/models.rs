@@ -5,7 +5,9 @@ use crate::{
         CatalogEntry, Choice, Install, Inventory, Launch, Outcome, Progress, Server, Target, field,
         valid_alias, valid_hf_repo,
     },
-    state::{DEFAULT_ENDPOINT, DEFAULT_MODEL_ALIAS, validate_loopback_endpoint, validate_model_alias},
+    state::{
+        DEFAULT_ENDPOINT, DEFAULT_MODEL_ALIAS, validate_loopback_endpoint, validate_model_alias,
+    },
     widgets::*,
 };
 use gtk::{Align, glib, prelude::*};
@@ -508,7 +510,7 @@ pub(super) fn build(ui: &Rc<Ui>) -> gtk::ScrolledWindow {
     update_model.set_visible(false);
     let remove_model = button("Remove", "danger");
     remove_model.set_visible(false);
-    targets.append(&mounted);
+    selection.append(&mounted);
     targets.append(&check);
     targets.append(&run);
     targets.append(&update_model);
@@ -795,7 +797,11 @@ pub(super) fn build(ui: &Rc<Ui>) -> gtk::ScrolledWindow {
             let (Some(c), Some(dd)) = (outer.upgrade(), pick.upgrade()) else {
                 return;
             };
-            let Some(choice) = inventory.borrow().choices.get(dd.selected() as usize).cloned()
+            let Some(choice) = inventory
+                .borrow()
+                .choices
+                .get(dd.selected() as usize)
+                .cloned()
             else {
                 return;
             };
@@ -866,7 +872,7 @@ pub(super) fn build(ui: &Rc<Ui>) -> gtk::ScrolledWindow {
             panel.controls();
         }
     });
-    extras.append(&huggingface_panel(ui, &refresh, preferred.clone(), &body));
+    extras.append(&huggingface_panel(ui, &refresh, preferred.clone()));
     extras.append(&engine_panel(ui));
     extras.append(&samples);
     extras.append(&import_panel(ui, &refresh, preferred, &body));
@@ -892,7 +898,7 @@ fn import_panel(
     let custom = card();
     custom.append(&title(
         "Import an existing model",
-        "Choose a trusted GGUF file for CPU use. Hugging Face folders need the optional vLLM runtime.",
+        "Choose a trusted GGUF for GPU or CPU use. Hugging Face folders need the optional vLLM runtime.",
     ));
     let fields = column(8);
     let location = row(8);
@@ -914,7 +920,7 @@ fn import_panel(
     fields.append(&options);
     custom.append(&fields);
     custom.append(&label(
-        "Import verifies files in place. Keep them available. Nothing starts automatically.",
+        "Temporary GGUF files are copied into managed storage. Keep other sources in place. Starting a model is a separate step.",
         "footnote",
     ));
     let output = info("");
@@ -1002,7 +1008,6 @@ fn huggingface_panel(
     ui: &Rc<Ui>,
     refresh: &gtk::Button,
     preferred: Rc<RefCell<Option<String>>>,
-    page: &gtk::Box,
 ) -> gtk::Box {
     let box_card = card();
     box_card.append(&title(
@@ -1010,22 +1015,22 @@ fn huggingface_panel(
         "Pull a Nautical GGUF or any compatible Hugging Face GGUF repository into ~/.local/share/nautical/models.",
     ));
 
-    let catalog_entries = Rc::new(RefCell::new(CatalogEntry::defaults()));
-    let catalog_dd = gtk::DropDown::from_strings(
-        &catalog_entries
-            .borrow()
-            .iter()
-            .map(|e| e.name.as_str())
-            .collect::<Vec<_>>(),
-    );
+    // Keep cancellation outside the disabled input group. The controller
+    // owns all model metadata, including the installed catalog revisions.
+    let inputs = column(8);
+    box_card.append(&inputs);
+    let catalog_entries = Rc::new(RefCell::new(Vec::<CatalogEntry>::new()));
+    let catalog_dd = gtk::DropDown::from_strings(&[]);
+    catalog_dd.set_sensitive(false);
     catalog_dd.set_hexpand(true);
     let pull_catalog = button("Download", "primary");
+    pull_catalog.set_sensitive(false);
     let catalog_row = row(8);
     catalog_row.append(&catalog_dd);
     catalog_row.append(&pull_catalog);
-    let catalog_note = label(&catalog_entries.borrow()[0].summary_line(), "muted");
-    box_card.append(&catalog_row);
-    box_card.append(&catalog_note);
+    let catalog_note = label("Loading model choices…", "muted");
+    inputs.append(&catalog_row);
+    inputs.append(&catalog_note);
 
     let custom_exp = gtk::Expander::new(Some("Custom Hugging Face repository"));
     let custom_col = column(8);
@@ -1051,7 +1056,7 @@ fn huggingface_panel(
     custom_col.append(&custom_opts);
     custom_col.append(&token_entry);
     custom_exp.set_child(Some(&custom_col));
-    box_card.append(&custom_exp);
+    inputs.append(&custom_exp);
 
     let progress_row = row(8);
     let status = info("");
@@ -1088,32 +1093,64 @@ fn huggingface_panel(
         let dd_weak = catalog_dd.downgrade();
         let note_weak = catalog_note.downgrade();
         let btn_weak = pull_catalog.downgrade();
-        start(Job::model(&["catalog", "--json"]), move |reply| {
-            if reply.ok
-                && let Some(loaded) = CatalogEntry::parse_json(&reply.message)
-                && !loaded.is_empty()
-                && let (Some(dd), Some(note), Some(btn)) =
-                    (dd_weak.upgrade(), note_weak.upgrade(), btn_weak.upgrade())
-            {
-                let names: Vec<_> = loaded.iter().map(|e| e.name.as_str()).collect();
-                dd.set_model(Some(&gtk::StringList::new(&names)));
-                if let Some(first) = loaded.first() {
-                    note.set_text(&first.summary_line());
-                    btn.set_label(if first.installed { "Update" } else { "Download" });
+        let generation = Rc::new(Cell::new(0u64));
+        // The page emits Refresh on map, after a pull, and after removal.
+        // Preserve the chosen ID across reorderings and reject stale replies.
+        refresh.connect_clicked(move |_| {
+            let seq = generation.get() + 1;
+            generation.set(seq);
+            let generation = generation.clone();
+            let entries = entries_ref.clone();
+            let (Some(dd), Some(note), Some(btn)) =
+                (dd_weak.upgrade(), note_weak.upgrade(), btn_weak.upgrade())
+            else {
+                return;
+            };
+            let selected = entries
+                .borrow()
+                .get(dd.selected() as usize)
+                .map(|e| e.id.clone());
+            btn.set_sensitive(false);
+            dd.set_sensitive(false);
+            start(Job::model(&["catalog", "--json"]), move |reply| {
+                if generation.get() != seq {
+                    return;
                 }
-                entries_ref.replace(loaded);
-            }
+                if reply.ok
+                    && let Some(loaded) = CatalogEntry::parse_json(&reply.message)
+                    && !loaded.is_empty()
+                {
+                    let current = loaded
+                        .iter()
+                        .position(|e| Some(&e.id) == selected.as_ref())
+                        .unwrap_or(0);
+                    let names: Vec<_> = loaded.iter().map(|e| e.name.as_str()).collect();
+                    let model = gtk::StringList::new(&names);
+                    entries.replace(loaded);
+                    dd.set_model(Some(&model));
+                    dd.set_selected(current as u32);
+                    let data = entries.borrow();
+                    let item = &data[current];
+                    note.set_text(&item.summary_line());
+                    btn.set_label(if item.installed { "Update" } else { "Download" });
+                    btn.set_sensitive(true);
+                    dd.set_sensitive(true);
+                } else {
+                    entries.borrow_mut().clear();
+                    dd.set_model(None::<&gtk::gio::ListModel>);
+                    note.set_text(CatalogEntry::UNAVAILABLE);
+                }
+            });
         });
     }
 
     let run_pull = {
-        let page_weak = page.downgrade();
         let refresh_weak = refresh.downgrade();
         let preferred = preferred.clone();
         let status = status.clone();
         let cancel_btn = cancel_btn.clone();
         let active_stop = active_stop.clone();
-        let box_weak = box_card.downgrade();
+        let box_weak = inputs.downgrade();
         move |u: &Rc<Ui>, args: Vec<String>, token: Option<String>, summary: String| {
             if active_stop.borrow().is_some() {
                 u.toast("A Hugging Face download is already running.");
@@ -1122,7 +1159,6 @@ fn huggingface_panel(
             let Some(outer_box) = box_weak.upgrade() else {
                 return;
             };
-            let _ = &page_weak;
             outer_box.set_sensitive(false);
             cancel_btn.set_sensitive(true);
             cancel_btn.set_visible(true);
@@ -1171,17 +1207,20 @@ fn huggingface_panel(
             let Some(item) = entries_ref.borrow().get(dd.selected() as usize).cloned() else {
                 return;
             };
-            let args = vec![
-                "pull".into(),
-                item.id.clone(),
-                "--set-default".into(),
-            ];
-            let verb = if item.installed { "Updating" } else { "Downloading" };
+            let args = vec!["pull".into(), item.id.clone(), "--set-default".into()];
+            let verb = if item.installed {
+                "Updating"
+            } else {
+                "Downloading"
+            };
             run_pull(
                 u,
                 args,
                 None,
-                format!("{verb} {} from {}… This can take several minutes.", item.name, item.repo),
+                format!(
+                    "{verb} {} from {}… This can take several minutes.",
+                    item.name, item.repo
+                ),
             );
         });
     }
@@ -1247,7 +1286,11 @@ fn engine_panel(ui: &Rc<Ui>) -> gtk::Box {
             DEFAULT_ENDPOINT,
             DEFAULT_MODEL_ALIAS,
         ),
-        ("Ollama (127.0.0.1:11434)", "http://127.0.0.1:11434/v1", "qwen2.5:7b"),
+        (
+            "Ollama (127.0.0.1:11434)",
+            "http://127.0.0.1:11434/v1",
+            "qwen2.5:7b",
+        ),
         (
             "LM Studio (127.0.0.1:1234)",
             "http://127.0.0.1:1234/v1",

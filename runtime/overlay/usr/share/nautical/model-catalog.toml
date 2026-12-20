@@ -4,25 +4,25 @@
 [[models]]
 id = "nautical-full-7b"
 name = "Nautical Full 7B"
-description = "Higher-accuracy Nautical assistant (Q6_K GGUF, ~5.8 GiB). Best on 8–16 GB GPUs or 12+ GB RAM."
+description = "Q6_K · Apache 2.0 base model. Target 12 GiB VRAM including the desktop. CPU mode available."
 repo = "HishMish/nautical-full-7b"
 file = "gguf/full-q6_k.gguf"
 revision = "fe8107ec6e215e61e8387f8400a7ce5571b71b0c"
 sha256 = "0298cae6baf98e8944773305773414095f801704d576b666638cc8a167e6d20e"
-size_gib = 5.8
-recommended_vram_gib = 8
+size_gib = 5.82
+recommended_vram_gib = 12
 fine_tuned = true
 base_model = "Qwen/Qwen2.5-7B-Instruct"
 
 [[models]]
 id = "nautical-light-3b"
 name = "Nautical Light 3B"
-description = "Fast, compact Nautical assistant (Q8_0 GGUF, ~3.1 GiB). Ideal for 4–8 GB GPUs or CPU use."
+description = "Q8_0 · Qwen Research License for research or evaluation. Target 8 GiB VRAM including the desktop. CPU mode available."
 repo = "HishMish/nautical-light-3b"
 file = "gguf/light-q8_0.gguf"
 revision = "4fc4a7f71571b4c8c13b6d393f34f17693bd22a0"
 sha256 = "94dd3d24d18886f9580b5bb55cd9d776cfc3a978baeea14042f81b6be31ab4e9"
-size_gib = 3.1
-recommended_vram_gib = 4
+size_gib = 3.06
+recommended_vram_gib = 8
 fine_tuned = true
 base_model = "Qwen/Qwen2.5-3B-Instruct"

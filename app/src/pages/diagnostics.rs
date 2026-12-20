@@ -11,7 +11,8 @@ use std::rc::Rc;
 mod report;
 use report::{Filter, Report, Status, plain};
 
-const MODES: [(&str, &str); 9] = [
+type Mode = (&'static str, &'static str);
+const MODES: [Mode; 9] = [
     ("Quick overview", "--quick"),
     ("Full report", "--full"),
     ("Graphics", "--gpu"),
@@ -23,8 +24,16 @@ const MODES: [(&str, &str); 9] = [
     ("Last saved report", "--last"),
 ];
 
+fn available_modes(docker: bool) -> Vec<Mode> {
+    MODES
+        .into_iter()
+        .filter(|(_, flag)| docker || *flag != "--docker")
+        .collect()
+}
+
 #[derive(Clone)]
 struct Form {
+    modes: Vec<Mode>,
     mode: gtk::DropDown,
     project: gtk::Entry,
     service: gtk::Entry,
@@ -34,7 +43,7 @@ struct Form {
 
 impl Form {
     fn flag(&self) -> &'static str {
-        MODES
+        self.modes
             .get(self.mode.selected() as usize)
             .map(|item| item.1)
             .unwrap_or("")
@@ -140,8 +149,12 @@ pub(super) fn build(ui: &Rc<Ui>) -> gtk::ScrolledWindow {
     );
     let panel = card();
     let form = column(11);
+    let docker = std::path::Path::new("/usr/bin/docker").is_file();
+    let modes = available_modes(docker);
+    let names: Vec<_> = modes.iter().map(|m| m.0).collect();
     let fields = Form {
-        mode: gtk::DropDown::from_strings(&MODES.map(|item| item.0)),
+        mode: gtk::DropDown::from_strings(&names),
+        modes: modes.clone(),
         project: entry("Compose project"),
         service: entry("Service (optional)"),
         save: gtk::CheckButton::with_label("Save report locally"),
@@ -202,10 +215,10 @@ pub(super) fn build(ui: &Rc<Ui>) -> gtk::ScrolledWindow {
         let run = run.downgrade();
         let compare = compare.downgrade();
         fields.mode.connect_selected_notify(move |mode| {
-            let flag = MODES.get(mode.selected() as usize).map(|item| item.1);
+            let flag = modes.get(mode.selected() as usize).map(|item| item.1);
             let previous = flag == Some("--last");
             security.set_visible(flag == Some("--security"));
-            filters.set_visible(matches!(flag, Some("--docker" | "--full")));
+            filters.set_visible(docker && matches!(flag, Some("--docker" | "--full")));
             save.set_sensitive(!previous);
             if previous {
                 save.set_active(false);
@@ -337,6 +350,15 @@ pub(super) fn build(ui: &Rc<Ui>) -> gtk::ScrolledWindow {
     schedule.append(&status);
     body.append(&schedule);
     scroll
+}
+
+#[test]
+fn desktop_report_flags_do_not_shift_when_docker_is_absent() {
+    let desktop = available_modes(false);
+    assert_eq!(desktop[4], ("Desktop", "--desktop"));
+    assert_eq!(desktop.last(), Some(&("Last saved report", "--last")));
+    assert!(!desktop.iter().any(|(_, flag)| *flag == "--docker"));
+    assert_eq!(available_modes(true), MODES);
 }
 
 fn render_report(container: &gtk::Box, data: &Value, report: Report<'_>) {

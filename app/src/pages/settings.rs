@@ -32,7 +32,12 @@ pub(super) fn build(ui: &Rc<Ui>) -> gtk::ScrolledWindow {
         .stack(&tabs)
         .halign(Align::Start)
         .build();
-    body.append(&links);
+    let tab_bar = gtk::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk::PolicyType::Automatic)
+        .vscrollbar_policy(gtk::PolicyType::Never)
+        .child(&links)
+        .build();
+    body.append(&tab_bar);
     body.append(&tabs);
     let assistant = card();
     let fields = row(12);

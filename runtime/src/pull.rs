@@ -111,6 +111,22 @@ fn curl_command(curl: &Path) -> Command {
     command
 }
 
+// Report a useful next step without echoing curl's diagnostics, which
+// can include private repository paths or temporary download URLs.
+fn transfer_error(code: Option<i32>) -> NauticalError {
+    let message = match code {
+        Some(5..=7 | 28) => "Could not reach Hugging Face. Check your connection and retry, or continue without a model.",
+        Some(18 | 52 | 55 | 56) => "The connection was interrupted. Retry the download when the connection is stable.",
+        Some(22) => "Hugging Face rejected the request. Check the repository, file, revision and access permissions.",
+        Some(23) => "Could not save the model. Check free disk space and write permissions in the model directory.",
+        Some(35 | 60) => "Could not establish a trusted connection to Hugging Face. Check the system clock and trusted certificates.",
+        Some(33) => "The server did not accept a resumed download. Check the partial file and the selected revision.",
+        Some(n) => return NauticalError::Service(format!("Hugging Face transfer failed (curl error {n}).")),
+        None => "The Hugging Face transfer stopped before completion.",
+    };
+    NauticalError::Service(message.into())
+}
+
 fn run_curl_to_stdout(curl: &Path, url: &str, token: Option<&str>) -> Result<Vec<u8>> {
     let cfg = format_curl_config(url, token)?;
     let mut child = curl_command(curl)
@@ -146,12 +162,7 @@ fn run_curl_to_stdout(curl: &Path, url: &str, token: Option<&str>) -> Result<Vec
         .wait_with_output()
         .map_err(|e| NauticalError::io("failed waiting for curl metadata request", e))?;
     if !out.status.success() {
-        let err = String::from_utf8_lossy(&out.stderr).trim().to_owned();
-        return Err(NauticalError::Service(if err.is_empty() {
-            format!("Hugging Face request failed with status {}", out.status)
-        } else {
-            format!("Hugging Face request failed: {err}")
-        }));
+        return Err(transfer_error(out.status.code()));
     }
     Ok(out.stdout)
 }
@@ -204,12 +215,7 @@ fn run_curl_to_file(
         .wait_with_output()
         .map_err(|e| NauticalError::io("failed waiting for curl download", e))?;
     if !out.status.success() {
-        let err = String::from_utf8_lossy(&out.stderr).trim().to_owned();
-        return Err(NauticalError::Service(if err.is_empty() {
-            format!("Hugging Face download failed with status {}", out.status)
-        } else {
-            format!("Hugging Face download failed: {err}")
-        }));
+        return Err(transfer_error(out.status.code()));
     }
     Ok(())
 }
@@ -552,6 +558,25 @@ fn pull_with_curl(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn transfer_failures_offer_specific_recovery_steps() {
+        for code in [5, 6, 7, 28] {
+            assert!(transfer_error(Some(code))
+                .to_string()
+                .contains("continue without a model"));
+        }
+        assert!(transfer_error(Some(22))
+            .to_string()
+            .contains("access permissions"));
+        assert!(transfer_error(Some(23)).to_string().contains("disk space"));
+        assert!(transfer_error(Some(60))
+            .to_string()
+            .contains("trusted certificates"));
+        assert!(transfer_error(Some(82))
+            .to_string()
+            .contains("curl error 82"));
+    }
 
     #[test]
     fn resolves_single_gguf_and_lists_multiple_candidates() {
