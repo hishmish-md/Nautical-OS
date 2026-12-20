@@ -139,6 +139,26 @@ class SchemaValidationTests(unittest.TestCase):
 
 
 class RenderOutputTests(unittest.TestCase):
+    def test_preview14_pair_keeps_legacy_paths_separate_from_preview17(self) -> None:
+        pair = make_dummy_release()
+        pair["pkgrel"] = 14
+        hero = dict(name="welcome.png", title="Welcome", caption="Fixture", width=16,
+                    height=9, data_uri="data:image/png;base64,AA==")
+        doc = render.render_html(render.validate_release(pair), hero, [], companions=True)
+        text = " ".join(re.sub("<[^>]+>", " ", doc).split())
+        for phrase in ("0.1.0 (pkgrel 14)", "Try Nautical.cmd", "Open Installer.cmd",
+                       "Preview 14 requires an empty disk", "Preview 17 Desktop is a separate single-image workflow",
+                       "All three Preview 17 choices require at least 35 GiB",
+                       "Preview 17 separately tries to append Nautical",
+                       "nautical-model start custom --name nautical-light-3b",
+                       "nautical-model start light --cpu"):
+            self.assertIn(phrase, text)
+        self.assertNotIn("only eligible empty drives", text)
+        self.assertNotIn("VM-verified only", text)
+        # Desktop-only releases cannot be represented by inventing a Complete entry.
+        with self.assertRaises(ValueError):
+            render.validate_release({**pair, "pkgrel": 21, "images": pair["images"][:1]})
+
     def test_cli_renders_standalone_offline_html_with_real_images(self) -> None:
         release = make_dummy_release()
         with tempfile.TemporaryDirectory() as tmp:

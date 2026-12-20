@@ -1543,7 +1543,7 @@ dialog.lightbox::backdrop {{
       <span class="brand-meta">
         <span>Nautical {esc(version)}</span>
         <span class="pill">r{esc(pkgrel)}</span>
-        <span class="pill pill-warn">Experimental · VM-verified only</span>
+        <span class="pill pill-warn">Experimental · Try in a VM</span>
       </span>
     </a>
 
@@ -1630,10 +1630,10 @@ dialog.lightbox::backdrop {{
     <div class="notice notice-warn">
       {_icon("alert", 19)}
       <div>
-        <strong>Private experimental release — VM-verified only.</strong>
-        Start in a disposable x86-64 UEFI virtual machine. Native NVIDIA graphics, suspend/resume,
-        multiple monitors, and physical Windows coexistence still require hardware qualification.
-        The installer only accepts a dedicated, completely empty drive and refuses Secure Boot.
+        <strong>This guide covers the Desktop and Complete pair shown above.</strong>
+        Preview 17 Desktop is a separate single-image workflow. Check the image digest before following
+        these instructions. Start in a disposable x86-64 UEFI VM with Secure Boot off.
+        Keep other operating system disks disconnected for a hardware trial.
       </div>
     </div>
 
@@ -1682,8 +1682,8 @@ dialog.lightbox::backdrop {{
       <div>
         <h2 id="choose-heading" class="section-title">{_icon("layers", 20)} Choose Desktop vs Complete</h2>
         <p class="section-sub">
-          Both images install the same offline desktop, development tools, Docker, recovery tools, and searchable handbook.
-          The only difference is whether local AI model weights and the inference runtime are bundled on the ISO.
+          Both images install the same offline desktop, development tools, recovery tools and searchable handbook.
+          Complete adds model weights and the vLLM runtime for offline installation.
         </p>
       </div>
     </div>
@@ -1732,7 +1732,7 @@ dialog.lightbox::backdrop {{
         <ul class="clean-list">
           <li><strong>Installer model choice</strong> — No bundled model.</li>
           <li><strong>Minimum target disk</strong> — 35 GiB.</li>
-          <li><strong>Included</strong> — Live UEFI session, installed desktop (Hyprland and Openbox), signed local pacman repository, assistant UI, offline Whisper English speech recognition, dev tools, Docker, recovery tools, and rescue console.</li>
+          <li><strong>Included</strong> — Live UEFI session, installed desktop (Hyprland and Openbox), local pacman repository, assistant UI, offline Whisper English speech recognition, dev tools, recovery tools and rescue console.</li>
           <li><strong>Later expansion</strong> — Add a signed model add-on or import a compatible local GGUF later.</li>
         </ul>
       </article>
@@ -1769,7 +1769,7 @@ dialog.lightbox::backdrop {{
             <td>Desktop &amp; Complete</td>
             <td>35 GiB</td>
             <td>None installed</td>
-            <td>Leaves inference weights and runtime off disk. All desktop, host, workbench, docs, and diagnostic tools work offline.</td>
+            <td>Leaves model weights and the optional vLLM runtime off disk. Desktop, Host, Workbench, manuals and diagnostics work offline.</td>
           </tr>
           <tr>
             <td><strong>Light</strong></td>
@@ -1918,10 +1918,10 @@ dialog.lightbox::backdrop {{
     <div class="card" style="margin-bottom: 1rem;">
       <h3>What to expect inside a VM</h3>
       <ul class="clean-list">
-        <li>A fresh VM installation may select <strong>Openbox</strong> for virtual graphics compatibility. Press <strong>F1</strong> at login to choose <strong>Hyprland</strong> on supported graphics.</li>
+        <li>Press <strong>F1</strong> at login to cycle between <strong>Hyprland</strong> and the <strong>Openbox</strong> fallback. Preview 14 may select Openbox first in a VM. Preview 17 starts with Hyprland selected.</li>
         <li><strong>Super key on Windows hosts</strong> — If Windows intercepts a <code>Super</code> shortcut while the VM window is focused, use the top panel or desktop menu instead.</li>
         <li><strong>Offline by design</strong> — The VM omits network interfaces, GPU passthrough, and shared clipboard.</li>
-        <li><strong>CPU model testing</strong> — If testing the Light model on CPU inside a VM, allow 8–12 GiB of guest RAM and use <code>nautical-model start light --cpu</code> after installing.</li>
+        <li><strong>Bundled CPU model testing</strong> — With Light installed from Complete, allow 8–12 GiB of guest RAM and use <code>nautical-model start light --cpu</code>.</li>
       </ul>
     </div>
 
@@ -1984,16 +1984,17 @@ dialog.lightbox::backdrop {{
           <div>
             <strong>Launch the installer.</strong>
             Select <strong>Install Nautical</strong> from the live welcome window (or run <code>nautical-install</code>).
-            The live disk guard inspects block devices and passes only eligible empty drives to Calamares.
+            Check the target serial, disk ID, size and partition layout. Preview 14 requires an empty disk.
+            Preview 17 also lists eligible unmounted drives with existing partitions.
           </div>
         </li>
         <li>
           <div>
             <strong>Choose locale, keyboard, and model tier.</strong>
             To keep English dates and numbers in another time zone, use the lower <strong>Change</strong> button on Location.
-            Desktop offers <strong>No model</strong>, while Complete offers <strong>No model</strong>, <strong>Light</strong>,
-            or <strong>Full</strong> depending on target disk size. The model page displays detected graphics and RAM
-            without assuming available VRAM.
+            Select <strong>No model</strong> for the offline desktop. Complete also offers bundled <strong>Light</strong>
+            or <strong>Full</strong> on disks of at least 80 GiB. In Preview 17 Desktop, Light and Full save a download
+            suggestion only. All three Preview 17 choices require at least 35 GiB.
           </div>
         </li>
         <li>
@@ -2014,8 +2015,9 @@ dialog.lightbox::backdrop {{
         <li>
           <div>
             <strong>Power off, detach media, and boot via firmware menu.</strong>
-            GRUB installs with <code>--no-nvram</code> using fallback <code>EFI/BOOT/BOOTX64.EFI</code>, preserving your
-            existing UEFI boot order. Select the new disk from your firmware boot menu.
+            GRUB installs with <code>--no-nvram</code>. The disk fallback is <code>EFI/BOOT/BOOTX64.EFI</code>.
+            Preview 17 separately tries to append Nautical after existing UEFI boot entries.
+            Select the new disk from your firmware boot menu.
           </div>
         </li>
       </ol>
@@ -2047,7 +2049,7 @@ dialog.lightbox::backdrop {{
           <tr>
             <td><strong>3</strong></td>
             <td>Btrfs · remaining space</td>
-            <td>Root, <code>/home</code>, logs, cache, Docker, and model subvolumes</td>
+            <td>Root, <code>/home</code>, logs, cache and model storage</td>
             <td>Optional LUKS2 (<code>sd-encrypt</code> in initramfs)</td>
           </tr>
         </tbody>
@@ -2115,7 +2117,7 @@ dialog.lightbox::backdrop {{
           before starting one.
         </p>
         {_copy_block(
-            "Start Light in the VM",
+            "Start bundled Light from Complete in the VM",
             "nautical-model start light --cpu\n"
             "nautical-model status",
             multiline=True,
@@ -2129,7 +2131,8 @@ dialog.lightbox::backdrop {{
         )}
         {_copy_block("Release memory when finished", "nautical-model stop")}
         <ul class="clean-list muted" style="margin-top: 0.7rem;">
-          <li><strong>Supported NVIDIA GPU</strong> — use <code>nautical-model start light</code> or <code>nautical-model start full</code>.</li>
+          <li><strong>Bundled models on a supported NVIDIA GPU</strong> — use <code>nautical-model start light</code> or <code>nautical-model start full</code>.</li>
+          <li><strong>Preview 17 Desktop</strong> — On a connected installation, choose Download in Welcome or Models. After downloading Light, use <code>nautical-model start custom --name nautical-light-3b</code>. The offline VM cannot download weights.</li>
           <li>Browse the offline reference with <code>nautical guide</code>. Find a manual by purpose with <code>nautical docs discover -- compress</code>.</li>
           <li><strong>Safety boundary</strong> — services stay on loopback. A model response cannot authorize a package transaction or service restart.</li>
         </ul>
@@ -2149,9 +2152,9 @@ dialog.lightbox::backdrop {{
     <div class="card">
       <h3>Experimental Status &amp; Known Limits</h3>
       <ul class="clean-list">
-        <li><strong>Verification scope</strong> — Private experimental release, <strong>VM-verified only</strong>. Passing VM fixtures does not establish physical hardware qualification.</li>
+        <li><strong>Verification scope</strong> — Compare the exact digest and revision with the test record for your build. A VM trial cannot establish physical hardware compatibility.</li>
         <li><strong>Pending hardware checks</strong> — Native NVIDIA graphics, suspend/resume, multiple monitors, and physical Windows coexistence remain separate hardware checks.</li>
-        <li><strong>Disk guard caveat</strong> — The guard checks device metadata, mount points, known filesystems, partition signatures, and the first/last MiB, but unrecognized raw data could still exist elsewhere on a disk. Use an intentionally empty drive.</li>
+        <li><strong>Disk selection</strong> — Erase disk destroys all partitions on the selected drive. Always check its identity. Existing Windows, Arch or data partitions can appear on an eligible Preview 17 installation target.</li>
         <li><strong>Independence</strong> — Nautical is independent of the Arch Linux project. Review third-party licenses and data provenance before redistributing any build.</li>
       </ul>
     </div>

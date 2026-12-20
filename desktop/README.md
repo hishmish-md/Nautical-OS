@@ -1,7 +1,7 @@
 # Nautical OS — Hyprland 0.57.2+ Lua, Control Center & Openbox X11 Fallback
 
 The complete, offline-ready desktop overlay for **Nautical OS** (Arch Linux, targeting **Hyprland 0.57.2+** native Lua configuration).
-Designed around white translucent frosted glass with cool blue accents (**Light**, default) and a deep maritime dark counterpart (**Twilight**), original scalable SVG artwork, a GTK4 **Nautical Control Center** (`nautical-settings`), privacy-first opt-in clipboard history, an X11 SDDM Qt6 greeter defaulting to Hyprland Wayland, and a matching Openbox + `tint2` + `xcompmgr` X11 fallback session for low-GPU VMs.
+Preview 17 starts in **Twilight**. Switch to **Light** for white translucent surfaces with cool blue accents. The desktop includes original SVG artwork, a GTK4 **Nautical Control Center** (`nautical-settings`), opt-in clipboard history and an X11 SDDM Qt6 greeter. Hyprland Wayland is selected first. Press **F1** for the Openbox X11 fallback with `tint2` and `xcompmgr`.
 
 ## Installer & Locale Integration
 
@@ -28,7 +28,7 @@ Nautical stores visual, schedule and clipboard preferences in `$XDG_CONFIG_HOME/
 
 ### Automatic Light / Twilight Schedule & Blur Strength
 
-- **Opt-in only**: Automatic theme switching is **off by default** (`[theme_schedule] enabled = false`). Nautical stays on **Light** unless you switch manually or explicitly enable the schedule inside Nautical Control Center.
+- Automatic theme switching is **off by default** (`[theme_schedule] enabled = false`). Nautical stays on **Twilight** until you switch manually or enable the schedule inside Nautical Control Center.
 - **Clock format**: Morning (`light_time`, default `07:00`) and evening (`twilight_time`, default `19:00`) use **24-hour local wall-clock time (`HH:MM`)** with no network access, geolocation or privileged helpers. Both daytime (`07:00`–`19:00`) and overnight schedules are supported; morning and evening times must differ.
 - **Manual toggle interaction**: Pressing **Super + T**, running `nautical-theme light|twilight|toggle`, or clicking Light/Twilight in Control Center switches immediately and records a per-period override in `$XDG_STATE_HOME/nautical/theme-schedule-state.json`. The scheduler will not revert your manual choice during the current window and resumes automatically at the next scheduled boundary. Applying new schedule times or toggling the schedule on clears any previous override and applies the scheduled theme right away; turning the schedule off stops the watcher and keeps your current theme.
 - **Suspend / resume & session process**: While enabled inside a graphical session (Hyprland or Openbox) with a private, user-owned `XDG_RUNTIME_DIR`, `nautical-theme-schedule` runs a single dormant per-user session process protected by an advisory lock (`$XDG_RUNTIME_DIR/nautical/theme-schedule/worker.lock`, never falling back to `/tmp` and never following symlinks). It wakes in bounded intervals (`wake_check_seconds` from `appearance.toml`, default 60 s) so waking from suspend or local clock changes catch up cleanly without polling subprocesses or burning CPU. Stopping, toggling off/on, or signing into a new session uses zero process signaling: the worker self-stops cleanly when settings are disabled, the session changes, or the display socket closes. When disabled, no scheduler process runs.
@@ -51,7 +51,7 @@ The service tracks its watchers in `$XDG_RUNTIME_DIR/nautical/cliphist/pids.json
 ## Openbox X11 Fallback Session
 
 Selectable from SDDM (`F1`) as **Nautical Fallback (Openbox X11)**:
-- Preserves active `xcompmgr -n` compositing, `xset` blanking, `feh` sea-horizon wallpaper, `dunst` notifications, and the `polkit-gnome` authentication agent.
+- Uses `xcompmgr -n` compositing, `xset` blanking, `feh` wallpaper and the `polkit-gnome` authentication agent. SwayNC runs in Hyprland only.
 - Polished `tint2` top bar with **Apps** button, quick launchers (Settings, Thunar, Terminal, Network Connections, Shortcuts), multi-desktop workspace switcher (1–4), system tray, battery, clock, and **Session (Power / Lock / Logout)** button.
 - Consistent `Nautical-Light` (and `Nautical-Twilight`) Openbox themes, complete desktop right-click menu (`menu.xml`), and mirrored hotkeys (`SUPER + ,` Settings, `SUPER + L` Lock via `i3lock`, `SUPER + V` Clipboard privacy, `SUPER + Return` Terminal, `SUPER + Space` Rofi, `SUPER + E` Thunar, `SUPER + /` Shortcuts, `SUPER + Esc` Power Menu).
 
