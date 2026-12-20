@@ -1,0 +1,9 @@
+# Nautical OS — Explicit systemd --user presets (BUG-07 + WATCH-03).
+# On-demand AI inference stays disabled by default so No-AI mode runs zero LLM processes
+# and upstream llama-server.service never collides with nautical-model on port 8787.
+disable nautical-model.service
+disable nautical-model-idle.timer
+disable llama-server.service
+
+# Daily diagnostic snapshot timer runs automatically in user scope.
+enable nautical-diagnostics.timer

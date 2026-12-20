@@ -843,6 +843,9 @@ def run_live_reloads(t: dict[str, Any], generated_dir: Path, wallpaper_path: Pat
         if is_wayland and shutil.which("swaync-client") and _owned_pids_by_comm("swaync"):
             _run_bounded(["swaync-client", "-rs"], timeout=2.0)
         _signal_owned("waybar", signal.SIGUSR2)
+        rtmin = getattr(signal, "SIGRTMIN", None)
+        if rtmin is not None:
+            _signal_owned("waybar", rtmin + 8)
         _signal_owned("kitty", signal.SIGUSR1)
     elif is_x11:
         if shutil.which("feh") and wallpaper_path.is_file():

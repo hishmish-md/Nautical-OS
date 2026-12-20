@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Compact CPU, RAM, and optional GPU VRAM status readout for Waybar (JSON)."""
+"""Compact CPU, RAM, and optional GPU VRAM status readout for Waybar (JSON).
+
+Use ``--watch`` from Waybar to keep one lightweight process running instead of
+respawning Python and nvidia-smi every few seconds.
+"""
 
 from __future__ import annotations
 
@@ -8,12 +12,17 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import time
+
+DEFAULT_INTERVAL_SECS = 3.0
+GPU_POLL_INTERVAL_SECS = 15.0
 
 
 def _read_cpu_times() -> tuple[int, int] | None:
     try:
-        line = Path("/proc/stat").read_text(encoding="utf-8").splitlines()[0]
+        with open("/proc/stat", "r", encoding="utf-8") as fh:
+            line = fh.readline()
     except OSError:
         return None
     parts = line.split()
@@ -22,6 +31,12 @@ def _read_cpu_times() -> tuple[int, int] | None:
     values = [int(v) for v in parts[1:9]]
     idle = values[3] + (values[4] if len(values) > 4 else 0)
     return sum(values), idle
+
+
+def _cpu_from_delta(prev: tuple[int, int], now: tuple[int, int]) -> int:
+    dt = max(now[0] - prev[0], 1)
+    di = max(now[1] - prev[1], 0)
+    return max(0, min(100, int(round((dt - di) * 100.0 / dt))))
 
 
 def cpu_percent() -> int | None:
@@ -47,14 +62,13 @@ def cpu_percent() -> int | None:
             state_file.write_text(json.dumps([now[0], now[1]]), encoding="utf-8")
         except OSError:
             pass
-    dt = max(now[0] - prev[0], 1)
-    di = max(now[1] - prev[1], 0)
-    return max(0, min(100, int(round((dt - di) * 100.0 / dt))))
+    return _cpu_from_delta(prev, now)
 
 
 def memory_gib() -> tuple[float, float] | None:
     try:
-        lines = Path("/proc/meminfo").read_text(encoding="utf-8").splitlines()
+        with open("/proc/meminfo", "r", encoding="utf-8") as fh:
+            lines = fh.readlines()
     except OSError:
         return None
     info: dict[str, int] = {}
@@ -64,6 +78,8 @@ def memory_gib() -> tuple[float, float] | None:
             parts = rest.split()
             if parts and parts[0].isdigit():
                 info[key] = int(parts[0])
+            if len(info) == 2:
+                break
     if "MemTotal" not in info or "MemAvailable" not in info:
         return None
     total_gib = info["MemTotal"] / (1024.0 * 1024.0)
@@ -71,8 +87,24 @@ def memory_gib() -> tuple[float, float] | None:
     return used_gib, total_gib
 
 
-def gpu_vram_gib() -> tuple[float, float] | None:
-    nvidia_smi = shutil.which("nvidia-smi")
+def _discover_drm_vram_paths() -> list[tuple[Path, Path]]:
+    pairs: list[tuple[Path, Path]] = []
+    drm_root = Path("/sys/class/drm")
+    if not drm_root.is_dir():
+        return pairs
+    for card in sorted(drm_root.glob("card*/device")):
+        used_p = card / "mem_info_vram_used"
+        total_p = card / "mem_info_vram_total"
+        if used_p.is_file() and total_p.is_file():
+            pairs.append((used_p, total_p))
+    return pairs
+
+
+def gpu_vram_gib(
+    *,
+    nvidia_smi: str | None = None,
+    drm_pairs: list[tuple[Path, Path]] | None = None,
+) -> tuple[float, float] | None:
     if nvidia_smi:
         try:
             proc = subprocess.run(
@@ -89,27 +121,22 @@ def gpu_vram_gib() -> tuple[float, float] | None:
         except (OSError, ValueError, subprocess.SubprocessError):
             pass
 
-    drm_root = Path("/sys/class/drm")
-    if drm_root.is_dir():
-        for card in sorted(drm_root.glob("card*/device")):
-            used_p = card / "mem_info_vram_used"
-            total_p = card / "mem_info_vram_total"
-            if used_p.is_file() and total_p.is_file():
-                try:
-                    used_b = int(used_p.read_text(encoding="utf-8").strip())
-                    total_b = int(total_p.read_text(encoding="utf-8").strip())
-                    if total_b > 0:
-                        return used_b / (1024.0 ** 3), total_b / (1024.0 ** 3)
-                except (OSError, ValueError):
-                    continue
+    for used_p, total_p in (drm_pairs if drm_pairs is not None else _discover_drm_vram_paths()):
+        try:
+            used_b = int(used_p.read_text(encoding="utf-8").strip())
+            total_b = int(total_p.read_text(encoding="utf-8").strip())
+            if total_b > 0:
+                return used_b / (1024.0 ** 3), total_b / (1024.0 ** 3)
+        except (OSError, ValueError):
+            continue
     return None
 
 
-def main() -> int:
-    cpu = cpu_percent()
-    mem = memory_gib()
-    vram = gpu_vram_gib()
-
+def build_payload(
+    cpu: int | None,
+    mem: tuple[float, float] | None,
+    vram: tuple[float, float] | None,
+) -> dict[str, str]:
     segments: list[str] = []
     tips: list[str] = []
     css_class = "normal"
@@ -132,11 +159,55 @@ def main() -> int:
         if v_total > 0 and (v_used / v_total) >= 0.90:
             css_class = "warning"
 
-    payload = {
+    return {
         "text": " · ".join(segments) if segments else "SYS —",
         "tooltip": "\n".join(tips) if tips else "System telemetry unavailable",
         "class": css_class,
     }
+
+
+def _watch_loop(interval: float = DEFAULT_INTERVAL_SECS) -> int:
+    nvidia_smi = shutil.which("nvidia-smi")
+    drm_pairs = _discover_drm_vram_paths()
+    # Keep NVIDIA subprocess overhead low; DRM sysfs reads have negligible cost.
+    gpu_cadence = GPU_POLL_INTERVAL_SECS if nvidia_smi else interval
+    prev_cpu = _read_cpu_times()
+    cached_vram: tuple[float, float] | None = None
+    last_gpu_poll = 0.0
+
+    # Emit an initial reading immediately after a short CPU delta.
+    if prev_cpu is not None:
+        time.sleep(0.15)
+    while True:
+        now_cpu = _read_cpu_times()
+        cpu: int | None = None
+        if prev_cpu is not None and now_cpu is not None:
+            cpu = _cpu_from_delta(prev_cpu, now_cpu)
+        prev_cpu = now_cpu
+
+        now_mono = time.monotonic()
+        if last_gpu_poll == 0.0 or (now_mono - last_gpu_poll) >= gpu_cadence:
+            cached_vram = gpu_vram_gib(nvidia_smi=nvidia_smi, drm_pairs=drm_pairs)
+            last_gpu_poll = now_mono
+
+        payload = build_payload(cpu, memory_gib(), cached_vram)
+        try:
+            sys.stdout.write(json.dumps(payload) + "\n")
+            sys.stdout.flush()
+        except BrokenPipeError:
+            return 0
+        time.sleep(interval)
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = sys.argv[1:] if argv is None else argv
+    if "--watch" in args:
+        try:
+            return _watch_loop()
+        except KeyboardInterrupt:
+            return 0
+    nvidia_smi = shutil.which("nvidia-smi")
+    payload = build_payload(cpu_percent(), memory_gib(), gpu_vram_gib(nvidia_smi=nvidia_smi))
     print(json.dumps(payload))
     return 0
 

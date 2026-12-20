@@ -1,0 +1,9 @@
+#!/usr/bin/env sh
+# Nautical OS — Conditional NVIDIA VA-API / hardware video decode environment (BUG-02).
+# Emits variables only when the NVIDIA kernel driver/device is present.
+if [ -e /dev/nvidia0 ] || [ -d /sys/module/nvidia ]; then
+    printf '%s\n' \
+        'LIBVA_DRIVER_NAME=nvidia' \
+        'NVD_BACKEND=direct' \
+        'MOZ_DISABLE_RDD_SANDBOX=1'
+fi

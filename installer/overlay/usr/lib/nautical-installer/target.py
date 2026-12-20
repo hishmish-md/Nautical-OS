@@ -334,7 +334,7 @@ def configure(root, part, storage, progress):
     progress(0.85)
 
     command("systemctl", "--root", root, "enable", "NetworkManager.service",
-            "sddm.service", "snapper-cleanup.timer")
+            "sddm.service", "snapper-cleanup.timer", "grub-btrfsd.service")
     command("systemctl", "--root", root, "set-default", "graphical.target")
     snapper = ("snapper", "--no-dbus", "-c", "root")
     inside(*snapper, "create-config", "/")
@@ -343,5 +343,9 @@ def configure(root, part, storage, progress):
     # create-config may enable the global timer even for manual snapshots.
     command("systemctl", "--root", root, "disable", "snapper-timeline.timer")
     inside(*snapper, "create", "--description", "Nautical initial installation")
+    inside("grub-mkconfig", "-o", "/boot/grub/grub.cfg")
+    label_boot_menu(root)
+    inside("grub-script-check", "/boot/grub/grub.cfg")
+    check_boot_files(root, part)
     command("sync", "-f", root, root / "boot", root / "boot/efi")
     progress(1.0)

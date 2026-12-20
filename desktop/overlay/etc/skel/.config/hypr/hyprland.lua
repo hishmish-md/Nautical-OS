@@ -69,6 +69,22 @@ hl.env("MOZ_ENABLE_WAYLAND", "1")
 hl.env("ELECTRON_OZONE_PLATFORM_HINT", "auto")
 hl.env("OZONE_PLATFORM", "wayland")
 
+-- Conditional NVIDIA VA-API / hardware video decode environment (BUG-02)
+local function file_exists(path)
+    local fh = io.open(path, "r")
+    if fh then
+        fh:close()
+        return true
+    end
+    return false
+end
+local has_nvidia = file_exists("/dev/nvidia0") or file_exists("/sys/module/nvidia/version")
+if has_nvidia then
+    hl.env("LIBVA_DRIVER_NAME", "nvidia")
+    hl.env("NVD_BACKEND", "direct")
+    hl.env("MOZ_DISABLE_RDD_SANDBOX", "1")
+end
+
 -- Cursor defaults
 hl.env("XCURSOR_THEME", "Bibata-Modern-Ice")
 hl.env("XCURSOR_SIZE", "24")
@@ -389,7 +405,7 @@ hl.bind(
     { locked = true, repeating = true }
 )
 hl.bind("XF86AudioMute", hl.dsp.exec_cmd("wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"), { locked = true })
-hl.bind("XF86AudioMicMute", hl.dsp.exec_cmd("wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle"), { locked = true })
+hl.bind("XF86AudioMicMute", hl.dsp.exec_cmd("wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle && pkill -RTMIN+9 waybar || true"), { locked = true })
 
 hl.bind("XF86MonBrightnessUp", hl.dsp.exec_cmd("brightnessctl set 5%+"), { locked = true, repeating = true })
 hl.bind("XF86MonBrightnessDown", hl.dsp.exec_cmd("brightnessctl set 5%-"), { locked = true, repeating = true })
@@ -403,8 +419,8 @@ hl.bind("XF86ScreenSaver", hl.dsp.exec_cmd("hyprlock"), { locked = true })
 ---- AUTOSTART --------
 -----------------------
 hl.on("hyprland.start", function()
-    hl.exec_cmd("dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE XDG_SESSION_DESKTOP HYPRLAND_INSTANCE_SIGNATURE QT_QPA_PLATFORM MOZ_ENABLE_WAYLAND")
-    hl.exec_cmd("systemctl --user import-environment WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE XDG_SESSION_DESKTOP HYPRLAND_INSTANCE_SIGNATURE QT_QPA_PLATFORM MOZ_ENABLE_WAYLAND")
+    hl.exec_cmd("dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE XDG_SESSION_DESKTOP HYPRLAND_INSTANCE_SIGNATURE QT_QPA_PLATFORM MOZ_ENABLE_WAYLAND LIBVA_DRIVER_NAME NVD_BACKEND MOZ_DISABLE_RDD_SANDBOX")
+    hl.exec_cmd("systemctl --user import-environment WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE XDG_SESSION_DESKTOP HYPRLAND_INSTANCE_SIGNATURE QT_QPA_PLATFORM MOZ_ENABLE_WAYLAND LIBVA_DRIVER_NAME NVD_BACKEND MOZ_DISABLE_RDD_SANDBOX")
 
     -- Generate/refresh theme files, wallpaper PNG cache, live installer shortcut, and first-login welcome
     hl.exec_cmd("nautical-session-init")
@@ -412,9 +428,9 @@ hl.on("hyprland.start", function()
     -- Polkit agent (systemd user unit with direct binary fallback)
     hl.exec_cmd("systemctl --user start hyprpolkitagent || /usr/lib/hyprpolkitagent")
 
-    -- Core shell services
+    -- Core shell services (swaync is owned exclusively by systemd --user to prevent crash loops)
     hl.exec_cmd("waybar")
-    hl.exec_cmd("swaync")
+    hl.exec_cmd("systemctl --user start swaync.service || swaync")
     hl.exec_cmd("hypridle")
 
     -- Opt-in clipboard history watcher (disabled by default for privacy)

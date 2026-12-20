@@ -29,6 +29,8 @@ xarchiver
 unrar
 snapper
 snap-pac
+grub-btrfs
+inotify-tools
 micro
 ripgrep
 fd

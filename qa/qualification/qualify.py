@@ -12,6 +12,10 @@ import sys
 import textwrap
 
 LIMIT = 256 * 1024
+# Documented desktop idle budget (without a local LLM loaded).
+IDLE_RAM_BUDGET_MIB = 2048
+IDLE_CPU_BUDGET_PCT = 5.0
+IDLE_BAR_METRICS_CPU_MAX_PCT = 2.0
 LETTERS = "ABCDEF"
 STATUS = {"pass": "Pass", "warn": "Review", "fail": "Fail", "skip": "Skip", None: "-"}
 SECTIONS = {

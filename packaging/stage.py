@@ -39,6 +39,7 @@ def add_tree(src, dst):
             # The main app owns the launcher. The live installer is separate.
             continue
         executable = (rel.parts[:2] == ('usr', 'bin')
+                      or rel.parts[:4] == ('usr', 'lib', 'systemd', 'user-environment-generators')
                       or rel.as_posix() == 'usr/lib/nautical-handbook/viewer'
                       or child.name in {'nautical-model-wait-ready', 'select-session'})
         put(child, dst / rel, 0o755 if executable else 0o644)

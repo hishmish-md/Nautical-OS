@@ -2,7 +2,6 @@ arandr
 blueman
 brightnessctl
 cliphist
-dunst
 feh
 firefox
 fuzzel

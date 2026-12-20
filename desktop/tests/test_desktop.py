@@ -107,6 +107,7 @@ class TestNauticalDesktop(unittest.TestCase):
             self.assertNotIn(line, seen, f"Duplicate package in packages.txt: {line}")
             seen.add(line)
         self.assertNotIn("weston", seen)
+        self.assertNotIn("dunst", seen)
 
     def test_no_installer_shortcut_or_duplicate_assistant_launcher(self) -> None:
         apps_dir = OVERLAY / "usr" / "share" / "applications"
@@ -261,6 +262,40 @@ class TestNauticalDesktop(unittest.TestCase):
         self.assertEqual(wb["custom/files"]["on-click"], "thunar")
         self.assertEqual(wb["custom/terminal"]["on-click"], "kitty")
         self.assertEqual(wb["network"]["on-click"], "nm-connection-editor")
+        # BUG-13: streaming metrics + signal-driven theme/voice modules (no tight polling forks)
+        self.assertEqual(wb["custom/metrics"]["exec"], "nautical-bar-metrics --watch")
+        self.assertNotIn("interval", wb["custom/metrics"])
+        self.assertEqual(wb["custom/theme"].get("signal"), 8)
+        self.assertNotIn("interval", wb["custom/theme"])
+        self.assertEqual(wb["custom/voice"].get("signal"), 9)
+        self.assertNotIn("interval", wb["custom/voice"])
+
+    def test_single_notification_daemon_and_nvidia_vaapi_firefox_defaults(self) -> None:
+        pkgs = (ROOT / "packages.txt").read_text(encoding="utf-8").splitlines()
+        self.assertNotIn("dunst", pkgs)
+        self.assertIn("swaync", pkgs)
+        self.assertFalse((SKEL_CFG / "dunst" / "dunstrc").exists())
+
+        lua_text = (SKEL_CFG / "hypr" / "hyprland.lua").read_text(encoding="utf-8")
+        self.assertIn('systemctl --user start swaync.service || swaync', lua_text)
+        self.assertNotIn('hl.exec_cmd("swaync")', lua_text)
+        self.assertIn('LIBVA_DRIVER_NAME', lua_text)
+        self.assertIn('NVD_BACKEND', lua_text)
+        self.assertIn('MOZ_DISABLE_RDD_SANDBOX', lua_text)
+
+        policies = json.loads((OVERLAY / "etc" / "firefox" / "policies" / "policies.json").read_text(encoding="utf-8"))
+        prefs = policies["policies"]["Preferences"]
+        self.assertTrue(prefs["media.ffmpeg.vaapi.enabled"]["Value"])
+        self.assertTrue(prefs["media.rdd-ffmpeg.enabled"]["Value"])
+        self.assertTrue(prefs["widget.dmabuf.force-enabled"]["Value"])
+        self.assertTrue(prefs["general.autoScroll"]["Value"])
+
+    def test_bar_metrics_payload_builder(self) -> None:
+        mod = load_python_module_from_path("nautical_bar_metrics_test", BIN_DIR / "nautical-bar-metrics")
+        payload = mod.build_payload(7, (2.4, 16.0), (1.1, 16.0))
+        self.assertEqual(payload["text"], "CPU 7% · RAM 2.4G · VRAM 1.1G")
+        self.assertEqual(payload["class"], "normal")
+        self.assertEqual(mod._cpu_from_delta((100, 80), (200, 170)), 10)
 
     def test_openbox_fallback_polish_and_xcompmgr_preserved(self) -> None:
         autostart = (SKEL_CFG / "openbox" / "autostart").read_text(encoding="utf-8")
@@ -268,7 +303,7 @@ class TestNauticalDesktop(unittest.TestCase):
         self.assertIn("polkit-gnome-authentication-agent-1", autostart)
         self.assertNotIn("hyprpolkitagent", autostart)
         self.assertIn("nautical-launch-ui --welcome-once", autostart)
-        self.assertIn("dunst", autostart)
+        self.assertNotIn("dunst", autostart)
         self.assertIn("tint2", autostart)
         self.assertIn("nautical-managed: true", autostart)
         self.assertIn("xset", autostart)

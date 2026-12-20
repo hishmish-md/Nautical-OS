@@ -47,11 +47,6 @@ if [ -x "$POLKIT_GNOME" ]; then
     fi
 fi
 
-# Notifications daemon (Dunst for X11)
-if command -v dunst >/dev/null 2>&1; then
-    dunst >/dev/null 2>&1 &
-fi
-
 # Top panel matching active Nautical Light / Twilight theme
 # Uses user's hand-edited ~/.config/tint2/tint2rc if customized; otherwise uses live-themed generated tint2rc.
 if command -v tint2 >/dev/null 2>&1; then

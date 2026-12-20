@@ -94,18 +94,17 @@
   },
 
   "custom/metrics": {
-    "exec": "nautical-bar-metrics",
+    "exec": "nautical-bar-metrics --watch",
     "return-type": "json",
-    "interval": 3,
     "on-click": "nautical-launch-ui --diagnostics"
   },
 
   "custom/voice": {
     "exec": "if wpctl get-volume @DEFAULT_AUDIO_SOURCE@ 2>/dev/null | grep -q MUTED; then printf '{\"text\":\"󰍭\",\"tooltip\":\"Microphone muted — Left-click: Voice (SUPER + Shift + A) | Right-click: Unmute mic\",\"class\":\"muted\"}'; else printf '{\"text\":\"󰍬\",\"tooltip\":\"Voice ready — Left-click: Voice (SUPER + Shift + A) | Right-click: Mute mic\",\"class\":\"ready\"}'; fi",
     "return-type": "json",
-    "interval": 4,
+    "signal": 9,
     "on-click": "nautical-launch-ui --voice",
-    "on-click-right": "wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle"
+    "on-click-right": "wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle && pkill -RTMIN+9 waybar || true"
   },
 
   "tray": {
@@ -177,9 +176,9 @@
   },
 
   "custom/theme": {
-    "exec": "t=$(nautical-theme status 2>/dev/null || echo twilight); if [ \"$t\" = \"twilight\" ]; then printf '{\"text\":\"󰖔\",\"tooltip\":\"Theme: Nautical Twilight (click for Light · SUPER + T)\",\"class\":\"twilight\"}'; else printf '{\"text\":\"󰖙\",\"tooltip\":\"Theme: Nautical Light (click for Twilight · SUPER + T)\",\"class\":\"light\"}'; fi",
+    "exec": "t=$(awk -F'\"' '/^active[[:space:]]*=/{print $2; exit}' \"${XDG_CONFIG_HOME:-$HOME/.config}/nautical/theme.toml\" 2>/dev/null); t=${t:-twilight}; if [ \"$t\" = \"twilight\" ]; then printf '{\"text\":\"󰖔\",\"tooltip\":\"Theme: Nautical Twilight (click for Light · SUPER + T)\",\"class\":\"twilight\"}'; else printf '{\"text\":\"󰖙\",\"tooltip\":\"Theme: Nautical Light (click for Twilight · SUPER + T)\",\"class\":\"light\"}'; fi",
     "return-type": "json",
-    "interval": 5,
+    "signal": 8,
     "on-click": "nautical-theme toggle"
   },
 

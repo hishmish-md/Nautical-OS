@@ -42,6 +42,14 @@ The report omits input paths, free-form messages, raw versions and identifiers. 
 - Use regular files in a trusted local directory. Avoid network or cloud mounts, links, junctions and parent references. The script cannot identify the backing storage of a mapped drive. Output files must be new `.html` or `.txt` files. On POSIX they are created with owner-only permissions.
 - Exit **0** means the report was generated and no automated failures were recorded. Warnings, skips and manual tests can remain. Exit **1** means a report was generated with at least one failed check in any run, including earlier runs. Exit **2** indicates invalid input or an output error.
 
+## Idle resource budget (without local LLM)
+
+After boot with no browser tabs or local LLM running, verify desktop resource usage stays within budget:
+- Total used RAM: `<= 2048 MiB` (`free -m` / `nautical diagnose --quick`)
+- Total idle CPU: `<= 5%` average over 10 seconds
+- Waybar metrics helper (`nautical-bar-metrics --watch`): single persistent process, `<= 2%` CPU (`ps -C python3 -o pid,pcpu,rss,args`)
+- `nautical-ui`: exits cleanly when its window is closed (do not leave resident after `--welcome-once`)
+
 ## Fixture checks
 
 ```sh
