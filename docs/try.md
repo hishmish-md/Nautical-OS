@@ -2,7 +2,7 @@
 
 Nautical boots on x86-64 UEFI. Start with a virtual machine. The project helper creates a fresh virtual disk with no network adapter, hardware passthrough or shared clipboard.
 
-## On the prepared Windows PC
+## On the prepared Windows PC (legacy Preview 14 launchers)
 
 In File Explorer, open **Launch Nautical** beside the verified private release folder. The [launch menu](../tools/launcher/README.md) provides all four modes. The individual files below work directly on the prepared PC. Close one session before starting another.
 
@@ -68,15 +68,15 @@ Use `--temporary` for a throwaway session after installation. All guest disk and
 
 1. Boot the verified image with Secure Boot off. Choose **Nautical live and install** or the **basic graphics** entry for display problems. The live desktop signs in automatically. **System Check** shows visible devices. The installer separately checks eligible targets.
 2. Choose **Install Nautical**. This opens the privileged installer without a password. On **Location**, keep **Asia/Dubai** for Dubai time. English menus can still have Arabic date and number formats. To use English formats, click the **lower Change…** beside numbers and dates, choose `en_US.UTF-8` or `en_GB.UTF-8` and press **OK**. Test the keyboard layout before entering secrets.
-3. On **Local AI**, **No model** is the default and needs at least 35 GiB of disk capacity. Complete can also offer **Light** or **Full** with an eligible 80 GiB or larger disk. Only the selected model is copied.
-4. Match the new 128 GiB virtual disk before choosing **Erase disk**. It replaces the entire target. Cancel on any uncertainty. The installer rejects partitioned disks, detected signatures, active volumes and data at either end. A disk can still contain data in the middle. For physical trials [disconnect existing drives first](hardware.md).
+3. On **Local AI**, leave **No model** selected or choose **Light** or **Full**. Preview 17 Desktop records a preference. Click **Download** in Welcome after login to fetch the weights from Hugging Face, or continue offline without a model.
+4. Match the new 128 GiB virtual disk before choosing **Erase disk**. This removes all partitions on the target. Existing installations can appear in the list. Cancel if unsure and read the [hardware guide](hardware.md) before considering a physical trial.
 5. Optional LUKS2 encryption covers the system, home and application data. EFI and boot stay readable. Keep the unlock passphrase separately. After each GRUB selection, enter it before signing in.
 6. Choose your own login name, avoiding `root` and `live`. Use a strong password of at least 10 characters. This account password is for login and sudo. The installed system disables root login and automatic login.
 7. Review the disk summary, then confirm. Verification of the selected files can take time. Leave the ISO attached until setup finishes. Power off and start the installed virtual disk without the ISO using the boot command above.
 
 ### If setup cannot proceed
 
-The installer requires an empty target. An existing Nautical installation also counts as occupied. For a new trial, create another guest in a fresh directory. Leave the existing disk intact.
+For a new trial, create another guest in a fresh directory. Leave the existing disk intact. A formatted disk may still be selectable.
 
 ![The installer declines to start with two occupied virtual disks](images/occupied.png)
 
@@ -96,7 +96,7 @@ Run `nautical diagnose --quick` for a deterministic health report. Open **Nautic
 
 ### Local AI
 
-Run `nautical-model list` before selecting a profile. The selection during installation makes files available. It leaves the model stopped. In a VM with Light installed, use the following sequence.
+Run `nautical-model list` before selecting a profile. On Preview 17 Desktop, complete the optional download first. In a VM with Light installed, use the following sequence.
 
 ```sh
 nautical-model start light --cpu

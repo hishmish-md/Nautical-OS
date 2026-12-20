@@ -2,7 +2,7 @@
 
 An Arch-based desktop for daily work, software development and running local services. A white daytime theme and a darker nautical twilight theme carry through login, the desktop and the assistant. Use Hyprland on supported graphics or choose Openbox at login.
 
-[Preview 14 and results](docs/release.md) · [Install in a VM](docs/try.md) · [Build the images](docs/build.md) · [Installer](installer/README.md) · [Model management](runtime/docs/CLI.md) · [Recovery](installer/rescue/README.md)
+[Preview 17 qualification](docs/preview17.md) · [Preview 14 and results](docs/release.md) · [Install in a VM](docs/try.md) · [Build the images](docs/build.md) · [Installer](installer/README.md) · [Model management](runtime/docs/CLI.md) · [Recovery](installer/rescue/README.md)
 
 ![The Nautical welcome page on Hyprland in an installed UEFI guest](docs/images/welcome.png)
 

@@ -57,3 +57,11 @@ python -ISB qa/qualification/test_qualify.py
 ```
 
 The tests use the checker's synthetic host fixture. They cover valid sessions, malformed input, comparison semantics, privacy, safe HTML and output-file protection. No live hardware or exported personal reports are needed.
+
+## Sample idle resources and monitor settings
+
+Run `python -ISB idle.py --seconds 60` as the signed-in desktop user. Leave the system idle with inference stopped. The script samples CPU counters once a second and estimates used memory as total minus available. It reports the busiest single logical CPU separately from the aggregate CPU peak. A short spike between samples may be missed. Compare runs with the same kernel, applications and display settings. The script reports observations without assigning a hardware pass.
+
+For a monitor check, supply `--plan displays.json`. Each key is a connector. Each value lists the panel width, height, Hz, scale and Hyprland transform. For example, `{"DP-1":[1920,1080,144,1,0]}`. It reads active modes once from Hyprland without applying settings. Refresh tolerance is 0.25 Hz. A rotated output can report either dimension order. Exit 1 means an expected display differed. Exit 2 indicates invalid arguments or unavailable monitor data. Unlisted displays are ignored. VRR state is informational. Verify smoothness and adaptive sync separately.
+
+Only the requested display fields, kernel release and summary measurements appear in the JSON output. The helper requires no network, privileged commands or running model.
