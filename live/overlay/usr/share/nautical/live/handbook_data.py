@@ -32,7 +32,7 @@ HANDBOOK_TOPICS: tuple[HandbookTopic, ...] = (
                     "Setup erases the entire selected disk. Back up important files first. For a physical trial, verify the target disk's serial number, PCI address, and /dev/disk/by-id path, and disconnect your Windows, Arch and backup drives when unsure.",
                 ),
                 bullets=(
-                    "Minimum target disk size: 35 GiB for No model, or 80 GiB with Light or Full local AI.",
+                    "Desktop requires a 35 GiB or larger disk. Reserve another 3.1 GiB for Light or 5.9 GiB for Full if downloading after login.",
                     "Any eligible unmounted internal disk (empty, RAW, MBR, GPT, or previously formatted) can be selected directly in the installer—manual pre-clearing is not required.",
                     "The installer protects the live boot media, mounted live filesystems, removable and USB drives, read-only devices, and disks with mounted partitions or active LVM/RAID/device-mapper holders.",
                     "Double-check the device node, model, serial number, PCI address, and /dev/disk/by-id path in System Check and in the installer before choosing Erase disk. Cancel if you cannot identify the drive, especially when identical disk models are installed.",
@@ -67,11 +67,11 @@ HANDBOOK_TOPICS: tuple[HandbookTopic, ...] = (
             HandbookSection(
                 heading="Optional LUKS2 Encryption Scope",
                 paragraphs=(
-                    "During installation, you may optionally enable LUKS2 encryption on the Nautical target disk. When enabled, LUKS2 encrypts the Btrfs system (/), home (/home), and data subvolumes (including local models, logs, cache, and Docker data).",
+                    "During installation, you may optionally enable LUKS2 encryption on the Nautical target disk. When enabled, LUKS2 encrypts the Btrfs system (/), home (/home), and data subvolumes (including local models, logs and cache).",
                     "The /boot (ext4) partition and the EFI System Partition (/boot/efi) stay unencrypted so your firmware and bootloader can start the system.",
                 ),
                 bullets=(
-                    "Encrypted when enabled: Btrfs root (/), /home, /var/lib/nautical/models, /var/log, /var/cache, and /var/lib/docker.",
+                    "Encrypted when enabled: Btrfs root (/), /home, /var/lib/nautical/models, /var/log and /var/cache.",
                     "Unencrypted: /boot (2 GiB ext4) and /boot/efi (512 MiB EFI System Partition).",
                     "Keep the passphrase separately. Enter it after GRUB at each boot, then sign in with your account password. Nautical keeps no recovery key.",
                 ),
@@ -95,7 +95,7 @@ HANDBOOK_TOPICS: tuple[HandbookTopic, ...] = (
                     "System Check looks for the files on the ISO. Before writing to the disk, the installer verifies the signatures and SHA-256 checksums for your selection.",
                 ),
                 bullets=(
-                    "No model is the default and the only choice on the Desktop ISO. An eligible internal disk of at least 35 GiB gives you the desktop, development tools and assistant.",
+                    "Desktop defaults to No model. Select Light or Full to remember your preference. Click Download in Welcome after signing in to fetch that model from Hugging Face. No model starts automatically.",
                     "The Complete ISO also offers Light and Full on an eligible internal disk of at least 80 GiB. Only the selected model is installed. Start it from Models after login.",
                     "To add a model later, import your own in Models or use nautical-media with a read-only Complete ISO. Add the GPU runtime separately if needed. Check free space first.",
                 ),

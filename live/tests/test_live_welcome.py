@@ -151,6 +151,20 @@ class MediaPayloadPreflightTests(unittest.TestCase):
             self.assertEqual(payload.mode, "desktop")
             self.assertTrue(all(not p.available for p in profiles))
 
+    def test_only_standard_desktop_offers_downloads(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            media = _build_synthetic_media(Path(td), include_target=True)
+            release = media / "release.json"
+            release.write_text('{"edition":"desktop","profile":"standard"}')
+            payload, profiles = preflight.probe_media_payload(media)
+            self.assertTrue(payload.downloads)
+            self.assertIn("optional downloads", payload.runtime_detail)
+            self.assertFalse(any(p.available for p in profiles))
+            for value in ('{"edition":"complete","profile":"standard"}',
+                          '{"edition":"desktop","profile":"minimal"}', 'bad json', '[]'):
+                release.write_text(value)
+                self.assertFalse(preflight.probe_media_payload(media)[0].downloads)
+
     def test_live_only_iso_without_target_sfs(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             media = _build_synthetic_media(Path(td), include_target=False)

@@ -1,7 +1,7 @@
 # Nautical's guarded installer. Intended only for the live image.
 pkgname=nautical-calamares
 pkgver=3.4.3
-pkgrel=3
+pkgrel=4
 pkgdesc='Calamares for Nautical, with disk-ID verification and live-media protection'
 arch=(x86_64)
 url='https://codeberg.org/Calamares/calamares'
@@ -16,9 +16,11 @@ makedepends=(cmake extra-cmake-modules ninja qt6-tools qt6-translations
              libglvnd pybind11)
 options=(!lto !debug)
 source=("$url/releases/download/v$pkgver/calamares-$pkgver.tar.gz"
-        'nautical-disk-guard.patch')
+        'nautical-disk-guard.patch'
+        'nautical-labels.patch')
 sha256sums=('144cbbf6bdcebfb21685950db4f0777218519df095f62f4aa392f28348110d18'
-            '25e61f4f51e80e46e73ecd8c251852403af47995add984728a05eae6cd20c760')
+            '25e61f4f51e80e46e73ecd8c251852403af47995add984728a05eae6cd20c760'
+            '0ac3ba9b07e0bc2b3d5080048bdefac9b842f77bceef86f2e55e52099ec4b57d')
 
 _modules=(welcome locale keyboard packagechooser partition users summary
           mount unpackfs machineid localecfg fstab shellprocess umount finished)
@@ -26,6 +28,7 @@ _modules=(welcome locale keyboard packagechooser partition users summary
 prepare() {
     cd "calamares-$pkgver"
     patch -Np1 -i "$srcdir/nautical-disk-guard.patch"
+    patch -Np1 -i "$srcdir/nautical-labels.patch"
     # Build against the version of Python and pybind11 that Arch ships.
     sed -i 's|add_subdirectory(3rdparty/pybind11)|find_package(pybind11 CONFIG REQUIRED)|' CMakeLists.txt
 }

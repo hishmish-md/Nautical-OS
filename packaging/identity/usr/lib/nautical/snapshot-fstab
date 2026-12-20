@@ -1,0 +1,18 @@
+#!/bin/sh
+# Only the initrd's temporary overlay may be changed. A normal root or
+# another volatile mode must never be edited by the recovery boot path.
+set -eu
+[ -e /etc/initrd-release ] || exit 0
+read -r bootargs < /proc/cmdline
+case " $bootargs " in *" nautical.snapshot=1 "*) ;; *) exit 0 ;; esac
+while read -r device mountpoint fstype rest; do
+    [ "$mountpoint" = /sysroot ] && [ "$fstype" = overlay ] || continue
+    [ -f /sysroot/etc/fstab ] && [ ! -L /sysroot/etc/fstab ] || exit 1
+    # The real Btrfs root mount options cannot be applied to overlayfs.
+    # Keep separate data mounts, and protect the live boot partitions.
+    sed -i -e '\|^[^#[:space:]][^[:space:]]*[[:space:]]\+/[[:space:]]|d' \
+           -e 's|^\([^#[:space:]][^[:space:]]*[[:space:]]\+/boot\(/efi\)\?[[:space:]]\+[^[:space:]]\+[[:space:]]\+[^[:space:]]\+\).*|\1,ro 0 0|' \
+           /sysroot/etc/fstab
+    exit 0
+done < /proc/mounts
+exit 1

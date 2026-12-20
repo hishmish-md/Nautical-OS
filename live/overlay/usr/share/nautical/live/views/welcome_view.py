@@ -179,7 +179,7 @@ class WelcomeView(Gtk.ScrolledWindow):
         facts = (
             (
                 "Select an internal target disk",
-                "Setup erases the whole chosen disk (35 GiB+ or 80 GiB+ with AI). Double-check its disk ID, serial, and PCI path first. Disconnect other system or backup drives when unsure.",
+                "Setup erases the whole chosen disk (35 GiB minimum for Desktop). Double-check its disk ID, serial, and PCI path first. Disconnect other system or backup drives when unsure.",
             ),
             (
                 "Optional LUKS2 encryption",

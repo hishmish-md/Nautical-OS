@@ -97,6 +97,7 @@ class MediaPayloadInfo:
     runtime_detail: str
     mode: MediaMode
     mode_label: str
+    downloads: bool = False
 
 
 @dataclass(frozen=True)
@@ -193,6 +194,8 @@ class PreflightReport:
         names = self.available_profile_names
         if names:
             return ", ".join(names) + " (+ No model)"
+        if self.media.downloads:
+            return "Optional downloads after login"
         return "No bundled model detected"
 
     def compact_status_line(self) -> str:
@@ -561,6 +564,20 @@ def probe_media_payload(
     system_ready, system_size, system_detail = _probe_squashfs_image(media_root, SYSTEM_IMAGE)
     runtime_ready, runtime_size, runtime_detail = _probe_squashfs_image(media_root, RUNTIME_IMAGE)
 
+    # Only the standard Desktop profile offers on-demand downloads.
+    # A damaged Complete image must still show missing files as an error.
+    downloads = False
+    release = media_root / "release.json"
+    try:
+        if system_ready and not release.is_symlink() and release.is_file() and release.stat().st_size <= 8192:
+            metadata = json.loads(release.read_text(encoding="utf-8"))
+            downloads = (isinstance(metadata, dict) and metadata.get("edition") == "desktop"
+                         and metadata.get("profile") == "standard")
+    except (OSError, ValueError):
+        pass
+    if downloads:
+        runtime_detail = "Included in Desktop. Model weights are optional downloads."
+
     profiles = tuple(
         _probe_single_profile(
             media_root,
@@ -591,6 +608,7 @@ def probe_media_payload(
         runtime_detail=runtime_detail,
         mode=mode,
         mode_label=mode_label,
+        downloads=downloads,
     )
     return payload, profiles
 

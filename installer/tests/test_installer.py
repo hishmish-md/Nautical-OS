@@ -407,6 +407,24 @@ class DiskTests(TempCase):
         with self.assertRaises(InstallError):
             target.encryption(dict(luksUuid=identifier, luksMapperName='bad"$(bad)'))
 
+    def test_efi_reinstall_matches_partition_id_and_preserves_other_entries(self):
+        guid = "37ecc9f0-436d-4376-82b0-81918a48b511"
+        stale = "f7d16cf1-b7ea-4a6e-9070-a3e28de21019"
+        before = ("BootOrder: 0000,0002,0004\nBoot0000* Windows Boot Manager\nBoot0002* Arch\n"
+                  f"Boot0004* Nautical\tHD(1,GPT,{stale},0x800,0x10000)/\\EFI\\Nautical\\grubx64.efi\n")
+        after = before + f"Boot000A* Nautical\tHD(1,GPT,{guid},0x800,0x10000)/File(\\EFI\\Nautical\\grubx64.efi)\n"
+        with patch.object(Path, "is_dir", return_value=True), patch.object(target.shutil, "which", return_value="efibootmgr"):
+            with patch.object(target, "output", side_effect=[guid, before, "", after, ""]) as invoke:
+                target.register_efi_entry("/dev/nvme3n1p1")
+                self.assertEqual(invoke.call_args_list[2].args[2:6], ("--disk", "/dev/nvme3n1", "--part", "1"))
+                invoke.assert_called_with("efibootmgr", "--bootorder", "0000,0002,0004,000A")
+            with patch.object(target, "output", side_effect=[guid, after.replace("0002,0004", "0002,0004,000A")]) as invoke:
+                target.register_efi_entry("/dev/nvme3n1p1")
+                self.assertEqual(invoke.call_count, 2)
+            with patch.object(target, "output", side_effect=[guid, before, "", after.replace("0002,0004", "0004,0002")]) as invoke:
+                target.register_efi_entry("/dev/nvme3n1p1")
+                self.assertEqual(invoke.call_count, 4)
+
     def test_luks_uses_public_boot_theme_and_systemd_unlock(self):
         root = self.folder
         (root / "etc/default").mkdir(parents=True)
@@ -418,7 +436,16 @@ class DiskTests(TempCase):
         (base / "background.png").write_bytes(b"test")
         (base / "private.key").write_text("exclude")
         identifier = "37ecc9f0-436d-4376-82b0-81918a48b511"
+        snapshots = root / "etc/default/grub-btrfs/config"
+        snapshots.parent.mkdir()
+        snapshots.write_text("# distro defaults\n")
         target.boot_settings(root, dict(luksUuid=identifier, luksMapperName="vault"))
+        initrd = (root / "etc/mkinitcpio.conf.d/90-nautical.conf").read_text()
+        self.assertIn("btrfs ext4 overlay", initrd)
+        self.assertIn("systemd-volatile-root.service", initrd)
+        self.assertIn("/usr/lib/nautical/snapshot-fstab", initrd)
+        self.assertIn("systemd.volatile=overlay nautical.snapshot=1", snapshots.read_text())
+        self.assertNotIn("systemd.volatile", grub.read_text())
         copied = root / "boot/grub/themes/nautical"
         self.assertTrue((copied / "background.png").is_file())
         self.assertFalse((copied / "private.key").exists())

@@ -2,7 +2,7 @@
 componentName: nautical
 welcomeStyleCalamares: false
 welcomeExpandingLogo: true
-windowExpanding: normal
+windowExpanding: noexpand
 windowSize: 920px,620px
 windowPlacement: center
 sidebar: widget

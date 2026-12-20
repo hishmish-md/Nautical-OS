@@ -65,7 +65,7 @@ for service in sddm NetworkManager bluetooth systemd-timesyncd nautical-session-
     systemctl --root "$root" enable "$service.service"
 done
 systemctl --root "$root" enable fstrim.timer
-for user_unit in nautical-model.service nautical-model-idle.timer llama-server.service nautical-diagnostics.timer; do
+for user_unit in nautical-model.service nautical-model-idle.timer llama-server.service nautical-diagnostics.timer swaync.service; do
     if [[ -f "$root/usr/lib/systemd/user/$user_unit" ]]; then
         systemctl --root "$root" --global preset "$user_unit"
     fi

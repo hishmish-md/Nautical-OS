@@ -254,7 +254,7 @@ class DetailsView(Gtk.ScrolledWindow):
             storage_card.append(s_empty)
             storage_note_text = (
                 "No drive information was available. "
-                "The installer selects from eligible internal disks (35 GiB+ or 80 GiB+ with AI). "
+                "The installer selects from eligible internal disks (35 GiB minimum for Desktop). "
                 "Verify the disk ID and serial number in the installer before erasing."
             )
 
@@ -286,7 +286,7 @@ class DetailsView(Gtk.ScrolledWindow):
         images_line = Gtk.Label(
             label=(
                 f"System image (x86_64/target.sfs): {report.media.system_detail}\n"
-                f"AI runtime (runtime/runtime.sfs): {report.media.runtime_detail}"
+                f"Model runtime: {report.media.runtime_detail}"
             )
         )
         images_line.add_css_class("mono-text")
@@ -317,7 +317,7 @@ class DetailsView(Gtk.ScrolledWindow):
                 p_disc.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
                 p_left.append(p_disc)
 
-            p_path = Gtk.Label(label=profile.path)
+            p_path = Gtk.Label(label="Available from Hugging Face after login" if report.media.downloads else profile.path)
             p_path.add_css_class("mono-text")
             p_path.set_xalign(0.0)
             p_path.set_wrap(True)
@@ -326,6 +326,8 @@ class DetailsView(Gtk.ScrolledWindow):
 
             p_row.append(p_left)
             pill_label = "Bundled" if profile.available else ("Invalid" if profile.status == "warn" else "Absent")
+            if report.media.downloads:
+                pill_label = "Optional"
             p_row.append(
                 self._make_pill(
                     "ok" if profile.available else profile.status,

@@ -114,7 +114,7 @@ def launch():
             disks = list(candidates())
             check(disks, "No eligible internal disk was found.\n\n"
                   "Use an internal, non-removable, unmounted disk of at least 35 GiB "
-                  "(or 80 GiB with Local AI). Existing partitions or partition tables are "
+                  "(80 GiB for bundled weights on Complete). Existing partitions or partition tables are "
                   "supported and can be erased in the installer.\n\n"
                   "Live boot media, removable drives, read-only devices, and disks with "
                   "mounted filesystems are protected. This check left all disks unchanged.")

@@ -27,7 +27,7 @@ from .preflight import collect_preflight
 from .views import DetailsView, HandbookView, WelcomeView
 
 TARGET_WIDTH = 840
-TARGET_HEIGHT = 530
+TARGET_HEIGHT = 600
 
 
 def compute_window_geometry(mon_w: int, mon_h: int) -> tuple[int, int, bool]:

@@ -236,7 +236,17 @@ def boot_settings(root, part):
     directory = root / "etc/mkinitcpio.conf.d"
     directory.mkdir(exist_ok=True)
     (directory / "90-nautical.conf").write_text(
-        "MODULES+=(btrfs ext4)\nHOOKS=(" + " ".join(hooks) + ")\n")
+        "MODULES+=(btrfs ext4 overlay)\n"
+        "BINARIES+=(/usr/lib/systemd/systemd-volatile-root /usr/bin/sed)\n"
+        "FILES+=(/usr/lib/systemd/system/systemd-volatile-root.service /usr/lib/systemd/system/systemd-volatile-root.service.d/nautical.conf /usr/lib/nautical/snapshot-fstab)\n"
+        "HOOKS=(" + " ".join(hooks) + ")\n")
+    # Snapper snapshots stay read-only. Give logind and other desktop services
+    # a volatile upper layer on snapshot boots only.
+    snapshot_config = root / "etc/default/grub-btrfs/config"
+    check(snapshot_config.is_file() and not snapshot_config.is_symlink(),
+          "Missing grub-btrfs configuration.")
+    with snapshot_config.open("a") as config:
+        config.write('\nGRUB_BTRFS_SNAPSHOT_KERNEL_PARAMETERS="ro systemd.volatile=overlay nautical.snapshot=1"\n')
     # /boot is a separate ext4 filesystem. The initramfs prompts for LUKS2.
     grub = root / "etc/default/grub"
     check(grub.is_file() and not grub.is_symlink(), "GRUB defaults are missing.")
@@ -296,8 +306,25 @@ def check_boot_files(root, part):
               f"Missing Btrfs mount for {mount} in fstab.")
 
 
+def _efi_record(listing, partuuid):
+    """Return the entry for this ESP, ignoring other disks and stale GUIDs."""
+    record = re.compile(
+        r"^Boot([0-9a-f]{4})\*?\s+Nautical\s+.*?HD\(1,GPT,"
+        + re.escape(partuuid)
+        + r",[^)]*\)/(?:File\()?\\EFI\\Nautical\\grubx64\.efi(?:\)|\s|$)",
+        re.IGNORECASE | re.MULTILINE,
+    )
+    match = record.search(listing)
+    return match[1].upper() if match else None
+
+
+def _efi_order(listing):
+    match = re.search(r"(?mi)^BootOrder:[ \t]*([0-9a-f]{4}(?:,[0-9a-f]{4})*)[ \t]*$", listing)
+    return match[1].upper().split(",") if match else []
+
+
 def register_efi_entry(esp_device):
-    """Best-effort branded 'Nautical' UEFI boot entry without disturbing existing OS order."""
+    """Add this ESP at the end of BootOrder, preserving other OS records."""
     if not Path("/sys/firmware/efi/efivars").is_dir() or not shutil.which("efibootmgr"):
         return
     match = re.fullmatch(r"(/dev/(?:nvme\d+n\d+|mmcblk\d+))p1|(/dev/[a-z]+)1", esp_device)
@@ -305,29 +332,21 @@ def register_efi_entry(esp_device):
         return
     disk = match.group(1) or match.group(2)
     try:
+        guid = str(uuid.UUID(output("blkid", "-s", "PARTUUID", "-o", "value", esp_device)))
         listing = output("efibootmgr")
-        # Avoid duplicate 'Nautical' entries if re-installing onto the same system.
-        if re.search(r"(?m)^Boot[0-9A-Fa-f]{4}\*?\s+Nautical\s", listing):
-            return
-        prev_order = re.search(r"(?m)^BootOrder:\s*([0-9A-Fa-f,]+)", listing)
-        # --create-only registers the named Nautical entry without overriding existing BootOrder.
-        subprocess.run(
-            ["efibootmgr", "--create-only", "--disk", disk, "--part", "1",
-             "--label", "Nautical", "--loader", r"\EFI\Nautical\grubx64.efi"],
-            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-            check=False,
-        )
-        if prev_order:
+        entry = _efi_record(listing, guid)
+        order = _efi_order(listing)
+        if not entry:
+            output("efibootmgr", "--create-only", "--disk", disk, "--part", "1",
+                   "--label", "Nautical", "--loader", r"\EFI\Nautical\grubx64.efi")
             after = output("efibootmgr")
-            new_match = re.search(r"(?m)^Boot([0-9A-Fa-f]{4})\*?\s+Nautical\s", after)
-            if new_match and new_match.group(1) not in prev_order.group(1).split(","):
-                order = f"{prev_order.group(1)},{new_match.group(1)}"
-                subprocess.run(
-                    ["efibootmgr", "--bootorder", order],
-                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                    check=False,
-                )
-    except (OSError, InstallError, subprocess.SubprocessError):
+            entry = _efi_record(after, guid)
+            if _efi_order(after) != order:
+                return
+        if order and entry and entry not in order:
+            output("efibootmgr", "--bootorder", ",".join([*order, entry]))
+    except (OSError, InstallError, subprocess.SubprocessError, ValueError):
+        # The disk also has the standard EFI fallback loader.
         return
 
 
