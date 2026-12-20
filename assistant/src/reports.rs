@@ -112,7 +112,7 @@ pub fn baseline(
         "Saved report is dated in the future. Check the system clock"
     );
     let rows = index(&data)?;
-    let compose = mode == "docker";
+    let compose = mode == "docker" || (mode == "full" && project.is_some());
     let scope = json!({"project":project,"service":service});
     if let Some(recorded) = data.get("scope") {
         ensure!(recorded == &scope, SCOPE);

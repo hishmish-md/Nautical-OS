@@ -16,7 +16,7 @@ groups = [["nautical", "model", "models"], ["light"], ["full"]]
 avoid = ["install", "upgrade", "remove", "benchmark", "quantize", "download", "theme", "wallpaper", "training"]
 example = "What is the difference between Nautical Light and Full?"
 body = '''
-Light uses a 3B model and targets 8 GiB of total graphics memory use. Full uses 7B and targets 12 GiB. Other apps affect both budgets. The Complete image offers both profiles and a CPU alternative for each. No model keeps local checks, manual search and the assistant interface. You can add your own weights later.
+Light uses a 3B model and targets 8 GiB of total graphics memory use. Full uses 7B and targets 12 GiB. Other apps affect both budgets. Desktop installs offline. Light and Full are optional Hugging Face downloads after login and both support CPU mode. Light uses the Qwen Research License for research or evaluation. No model keeps local checks, manual search and the assistant interface. You can add your own weights later.
 
 ```sh
 nautical-model list
@@ -30,7 +30,7 @@ groups = [["nautical"], ["import", "register", "add"], ["custom model", "local m
 avoid = ["train", "convert", "online", "hub", "download", "error", "fine tune"]
 example = "How do I register a local GGUF model with Nautical?"
 body = '''
-Use the model page to register a trusted GGUF file or a compatible Hugging Face folder with safetensors, configuration and tokenizer. Nautical records the path and checksums. Keep the files in a permanent location. Registration and starting a compatible provider are separate steps. Review the available import options first.
+Use the model page to register a trusted GGUF file or a compatible Hugging Face folder with safetensors, configuration and tokenizer. Nautical records the path and checksums. A GGUF file in `/tmp` or `/var/tmp` is copied into managed storage. Keep other sources in a permanent location. Registration and starting a compatible provider are separate steps. Review the available import options first.
 
 ```sh
 nautical-model import --help

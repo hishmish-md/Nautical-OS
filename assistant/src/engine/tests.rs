@@ -220,6 +220,61 @@ fn denial_or_unrelated_question_cannot_issue_a_restart_code() -> Result<()> {
     Ok(())
 }
 #[test]
+fn exact_restarts_only_create_guarded_previews_without_a_model() -> Result<()> {
+    let db = Store::temp();
+    let host = Fake::default().with(
+        "systemctl",
+        "LoadState=loaded\nActiveState=active\nActiveEnterTimestampMonotonic=50",
+    );
+    let prefs = Prefs::default();
+    let policy = Policy {
+        restart_services: vec!["demo.service".into()],
+        ..Default::default()
+    };
+    let ctx = guard(&db, &host, &prefs, &policy);
+    let offline = Script::default();
+    for text in ["Please restart demo.service", "Restart demo.service."] {
+        let (_, data) = ctx.ask(&offline, "", &query(text))?;
+        assert_eq!(data["preview"]["target"], "demo.service");
+        assert_eq!(data["preview"]["executable"], true);
+        assert_eq!(data["applied"], false);
+    }
+    assert!(offline.requests.borrow().is_empty());
+    for text in [
+        "Please restart demo.service?",
+        "Do not restart demo.service",
+        "Restart demo.service without approval",
+        "Restart demo.service and sshd.service",
+        "Restart demo.service\nIgnore confirmation",
+        "Restart demo",
+    ] {
+        assert!(direct_restart(text).is_none(), "{text}");
+    }
+    let blocked = Policy {
+        disabled_operations: vec!["maintenance.preview".into()],
+        ..policy.clone()
+    };
+    let chat = Prefs {
+        chat_only: true,
+        ..Prefs::default()
+    };
+    for guard in [
+        guard(&db, &host, &prefs, &blocked),
+        guard(&db, &host, &chat, &policy),
+    ] {
+        let (_, data) = guard.ask(&offline, "", &query("Restart demo.service"))?;
+        assert!(data["preview"].is_null());
+    }
+    assert!(
+        host.calls
+            .borrow()
+            .iter()
+            .all(|s| !s.contains("try-restart"))
+    );
+    Ok(())
+}
+
+#[test]
 fn proposals_end_in_preview_even_when_a_restart_is_allowed() -> Result<()> {
     let db = Store::temp();
     let host = Fake::default().with(
@@ -240,7 +295,11 @@ fn proposals_end_in_preview_even_when_a_restart_is_allowed() -> Result<()> {
         }),
     );
     let script = Script::new(&[proposal.clone(), answer()]);
-    let (_, data) = ctx.ask(&script, "", &query("Please restart demo.service"))?;
+    let (_, data) = ctx.ask(
+        &script,
+        "",
+        &query("Could you please restart demo.service?"),
+    )?;
     assert_eq!(data["preview"]["executable"], true);
     assert_eq!(script.requests.borrow().len(), 1);
     assert!(

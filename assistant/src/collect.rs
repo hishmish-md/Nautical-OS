@@ -1017,7 +1017,9 @@ fn report_with(
             push(&name, result);
         }
     }
-    if mode == "docker" {
+    // Container tooling is optional. An unfiltered full report must never
+    // probe it. A named project requests this check explicitly.
+    if mode == "docker" || (mode == "full" && opts.project.is_some()) {
         let args = opts
             .project
             .map_or_else(|| json!({}), |name| json!({"project":name}));

@@ -545,6 +545,16 @@ fn compose_scope_is_explicit_even_when_the_socket_is_unavailable() -> Result<()>
     let policy = Policy::default();
     let old=Fake::default().with("docker",r#"{"name":"demo-one","state":"running","status":"Up 1 second (healthy)","project":"demo","service":"web","ports":"8080/tcp"}"#);
     let new=Fake::default().with("docker",r#"{"name":"demo-one","state":"running","status":"Up 2 hours (healthy)","project":"demo","service":"web","ports":"8080/tcp"}"#);
+    let full = comparison_for("--full", &old, &new)?;
+    assert!(!full.to_string().contains("Docker"));
+    assert!(
+        !old.calls
+            .borrow()
+            .iter()
+            .any(|cmd| cmd.starts_with("docker "))
+    );
+    let scoped_full = comparison_for("--full --project demo --service web", &old, &new)?;
+    assert_eq!(kind(&scoped_full, "Docker"), "unchanged");
     let scoped = "--docker --project demo --service web";
     let same = comparison_for(scoped, &old, &new)?;
     assert_eq!(kind(&same, "Docker"), "unchanged");

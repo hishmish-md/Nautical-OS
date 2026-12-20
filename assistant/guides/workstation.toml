@@ -76,7 +76,7 @@ groups = [["nautical"], ["media", "iso", "isos", "image", "images", "installer",
 avoid = ["checksum", "signature", "download", "flash", "erase", "partition", "upgrade", "light and full", "light or full", "light vs full", "wallpaper", "background", "docker", "container", "theme", "audio", "blur", "photo", "edit", "screenshot"]
 example = "How do the Desktop and Complete installation images differ in Nautical?"
 body = '''
-Desktop offers the No model installation with a 35 GiB drive minimum. Complete also offers Light or Full, each requiring at least 80 GiB. Selecting a model makes its files available and leaves the server stopped. Preview media is for trying the desktop and cannot install Nautical.'''
+The standard Desktop image needs a dedicated drive of at least 35 GiB. Select No model, Light or Full. All three install offline without weights. Light and Full suggest an optional download after first login. The legacy Complete image carried its own weights and required 80 GiB for a model. The live preview mode lets you try Nautical without installing.'''
 
 [[topic]]
 id = "root-snapshot-coverage"
@@ -86,7 +86,7 @@ groups = [["nautical", "btrfs", "snapper"], ["root snapshot", "root snapshots", 
 avoid = ["backup", "backups", "back up", "delete", "create", "restore", "rollback", "boot into", "clone", "other distro"]
 example = "What does a Nautical root snapshot leave out?"
 body = '''
-Nautical’s root snapshot includes the local pacman database. Home, cache, logs, Docker data and model storage use separate subvolumes. The boot and EFI partitions also sit outside the snapshot. A root snapshot alone cannot recover files from those locations.'''
+Nautical’s root snapshot includes the local pacman database. Home, the package cache, logs and model storage use separate subvolumes. The boot and EFI partitions also sit outside the snapshot. A root snapshot alone cannot recover files from those locations.'''
 
 [[topic]]
 id = "boot-kernels"

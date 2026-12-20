@@ -63,6 +63,17 @@ fn wants_change(q: &str) -> bool {
             ],
         )
 }
+// Match only a complete imperative typed in this turn. Keep the unit's
+// original case and leave qualifiers, questions and prose to normal routing.
+fn direct_restart(q: &str) -> Option<&str> {
+    let (prefix, target) = q.strip_suffix('.').unwrap_or(q).rsplit_once(' ')?;
+    ((prefix.eq_ignore_ascii_case("restart") || prefix.eq_ignore_ascii_case("please restart"))
+        && target.ends_with(".service")
+        && crate::evidence::restart_requested(q, target)
+        && explicit_target(q, target))
+    .then_some(target)
+}
+
 fn offered(ctx: &Guard<'_>, q: &str) -> Vec<&'static Spec> {
     let mut tools = vec![];
     let mut add = |ops: &[Op]| {
@@ -754,6 +765,29 @@ impl Guard<'_> {
             "Question is empty after filtering"
         );
         let lower = query.to_ascii_lowercase();
+        if !self.prefs.chat_only
+            && query == question.query.trim()
+            && let Some(target) = direct_restart(&query)
+            && self
+                .policy
+                .restart_services
+                .iter()
+                .any(|unit| unit == target)
+            && [Service, Preview, Verify]
+                .iter()
+                .all(|&op| for_op(op).enabled(self.prefs, self.policy))
+        {
+            // Use the same typed preconditions, short-lived approval and
+            // postcondition as the CLI. An ask can never perform the restart.
+            let preview = self.plan("restart", target)?;
+            return Ok((
+                preview.display(),
+                json!({
+                    "mode":"observation","decision":"propose","preview":preview,
+                    "applied":false,"evidence":[],"sources":[]
+                }),
+            ));
+        }
         if !self.prefs.chat_only && draft::requested(&lower) {
             return draft::compose(model, &query, instructions, self.prefs.context_length);
         }
