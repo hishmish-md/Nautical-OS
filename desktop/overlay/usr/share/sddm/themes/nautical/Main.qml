@@ -57,7 +57,7 @@ Rectangle {
     }
 
     Component.onCompleted: {
-        // Keep the session seeded for software-only virtual GPUs, even before first login.
+        // Use the configured default if the packaged session seed is absent.
         var preferred = (config.DefaultSession || "hyprland").toLowerCase()
         if (sessionModel.count > 0 && sessionModel.lastIndex < 0) {
             for (var i = 0; i < sessionModel.count; i++) {

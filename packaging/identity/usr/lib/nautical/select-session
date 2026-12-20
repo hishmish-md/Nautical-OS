@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Seed SDDM once, before the first greeter. Preserve subsequent user choices.
+# Seed SDDM once, before the first greeter. SDDM keeps this default across fallback logins.
 set -euo pipefail
 state=/var/lib/sddm/state.conf
 [[ ! -e $state && ! -L $state ]] || exit 0

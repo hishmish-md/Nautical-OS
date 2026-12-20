@@ -20,7 +20,7 @@ Install offline on a dedicated disk of at least 35 GiB. The standard image inclu
 
 The installer saves a preference. Downloading and starting the model each require a separate choice. You can switch later or import your own model. Earlier Complete media and bundled vLLM profiles are separate from this release.
 
-Hyprland is selected at first login, including on virtual displays. Choose Openbox with F1. Use **Super + C** to close a window. Daily diagnostics are opt-in. Enabling the timer schedules background work and replaces the last saved report. On VirtIO graphics VMs, lock the guest and use the host’s pause controls. Guest sleep can lose the display. The [offline desktop handbook](handbook/overlay/usr/share/nautical/handbook/desktop.html) covers USB storage and session settings.
+Hyprland is selected at each login, including on virtual displays. Press **F1** to use Openbox for one session. **Super + C** requests a normal close so applications can offer to save your work. Daily diagnostics are opt-in. Enabling the timer schedules background work and replaces the last saved report. On VirtIO graphics VMs, lock the guest and use the host’s pause controls. Guest sleep can lose the display. The [offline desktop handbook](handbook/overlay/usr/share/nautical/handbook/desktop.html) covers USB storage and session settings.
 
 | Start here | Keyboard shortcut in Hyprland |
 |---|---|

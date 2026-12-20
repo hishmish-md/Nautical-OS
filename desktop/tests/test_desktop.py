@@ -134,6 +134,15 @@ class TestNauticalDesktop(unittest.TestCase):
         self.assertIn('export XDG_CURRENT_DESKTOP="Openbox"', x11)
         self.assertIn('hl.env("XDG_CURRENT_DESKTOP", "Hyprland")', wayland)
 
+    def test_fallback_choice_is_limited_to_the_current_login(self) -> None:
+        conf = configparser.ConfigParser(interpolation=None)
+        self.assertTrue(conf.read(OVERLAY / "etc/sddm.conf.d/10-nautical.conf", encoding="utf-8"))
+        self.assertFalse(conf.getboolean("Users", "RememberLastSession"))
+        seed = ROOT.parent / "packaging/identity/usr/lib/nautical/select-session"
+        self.assertIn("/usr/share/wayland-sessions/hyprland.desktop", seed.read_text(encoding="utf-8"))
+        theme = OVERLAY / "usr/share/sddm/themes/nautical/theme.conf"
+        self.assertIn("DefaultSession=hyprland", theme.read_text(encoding="utf-8").splitlines())
+
     def test_close_shortcut_allows_unsaved_work_confirmation(self) -> None:
         lua = (SKEL_CFG / "hypr" / "hyprland.lua").read_text(encoding="utf-8")
         self.assertIn('hl.bind(mod .. " + C", hl.dsp.window.close())', lua)
