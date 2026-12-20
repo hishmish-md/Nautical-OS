@@ -1,80 +1,51 @@
-# Nautical OS Model Runtime Controller (`nautical-model`)
+# Nautical model manager
 
-`nautical-model` is a lightweight standalone Rust binary and systemd user-service integration layer that manages local AI model payloads and OpenAI-compatible serving for **Nautical OS** (Arch Linux x86-64).
+`nautical-model` manages local language models for the Nautical desktop. Preview 17 includes llama.cpp and Vulkan support. It ships without LLM weights, a bundled vLLM environment, Docker or Podman. The installer records a suggestion. No inference service starts at login.
 
-## Architecture
+## Start with a catalog model
 
-- **Loopback-Only Serving**: Always binds `127.0.0.1:8787` (never `0.0.0.0`).
-- **OpenAI-Compatible Endpoint**: `http://127.0.0.1:8787/v1/chat/completions`
-- **Served Model Alias**: Always `nautical`.
-- **User-Level Systemd Units**: Managed via `systemctl --user` (`nautical-model.service` and `nautical-model-idle.timer`).
-- **No-AI Mode First-Class**: Disabled by default. Systems with no model weights or stopped services operate cleanly with zero background AI processes.
-- **Pluggable Providers**:
-  - **Default GPU HF Provider (CUDA-only)**: `/opt/nautical/runtime/gpu/bin/vllm` (validated on RTX 5060 Ti 16GB with vLLM 0.35.0, `vllm-bnb-plugin==0.0.3`, `bitsandbytes==0.50.2`, `torch 2.14.0`). Supports native NVIDIA (`/dev/nvidia0`) and WSL2 NVIDIA (`/dev/dxg`); never loads AMD into CUDA. Supports `Qwen2.5-3B` NF4 (`light`) and finetuned `Qwen2.5-7B` NF4 or stock `Qwen2.5-7B` AWQ (`full`).
-  - **Automatic GPU headroom**. Existing GPU usage counts toward an 8 GiB Light or 12 GiB Full desktop target. The default model caps are 4.25 GiB and 8 GiB respectively. The planner allows 256 MiB for transient allocations and reserves 1 GiB on the device. It considers a lower user limit and checks the budget again after a model switch. The defaults are one sequence and eager execution. When memory counters are unavailable or the resulting model budget falls below 3.75 GiB (Light) or 7 GiB (Full), automatic selection prefers a matching CPU GGUF if allowed. See the [launch options](docs/CLI.md) for overrides and measurement limits.
-  - **CPU GGUF Provider**: `/usr/bin/llama-server` for optional sibling `light.gguf`, `full.gguf`, or imported `.gguf` payloads (preferred when no NVIDIA GPU is present).
-  - **CPU HF Provider**: `/opt/nautical/runtime/cpu/bin/vllm` for CPU-compatible unquantized HF models.
-- **Idle Unloading**: Optional automatic unload via `nautical-model-idle.timer` polling loopback `/metrics` (works with both vLLM and `llama-server`).
+Run as your regular user in a systemd desktop session. `catalog` reads local metadata. Only `pull` needs an internet connection. Choose one profile and review its terms before downloading.
 
-## Model Payload Layout
+| Catalog ID | GGUF | Approximate download | Desktop VRAM target |
+| --- | --- | --- | --- |
+| `nautical-light-3b` | Qwen2.5 3B Q8_0 | 3.06 GiB | 8 GiB |
+| `nautical-full-7b` | Qwen2.5 7B Q6_K | 5.82 GiB | 12 GiB |
 
-System-installed models live in `/var/lib/nautical/models/`:
+The standard catalog identifies Light for research or evaluation. VRAM figures are planning targets. Other applications, the driver and the selected context affect actual use.
 
-```text
-/var/lib/nautical/models/
-├── light/            # HF weights (e.g. Qwen2.5-3B-Instruct) + optional SHA256SUMS
-├── light.gguf        # Optional GGUF fallback for CPU llama-server (+ optional light.gguf.sha256)
-├── full/             # HF weights (e.g. Qwen2.5-7B-Instruct bitsandbytes NF4) + optional SHA256SUMS
-└── full.gguf         # Optional GGUF fallback for CPU llama-server (+ optional full.gguf.sha256)
+```sh
+nautical-model catalog
+nautical-model pull nautical-light-3b --set-default
+nautical-model start custom --name nautical-light-3b --dry-run
+nautical-model start custom --name nautical-light-3b
+nautical-model status
 ```
 
-User-imported models are registered by canonical path pointer (without duplicating multi-GB weights) in `~/.config/nautical/model.toml`.
+Use the Full ID throughout to try Full. For CPU inference add `--cpu` to both start commands. A download registers a **custom** model and leaves it stopped. Wait for `state: running` and `health: ready` before running `nautical-model check --json` or opening chat. Stop inference with `nautical-model stop`. The files remain available for next time.
 
-## Security & Offline Guarantees
+For an offline installation, use `nautical-model import /path/to/model.gguf --name workshop` followed by `nautical-model start custom --name workshop`. Choose an unused alias. Imports usually reference the original file. GGUF files in `/tmp` or `/var/tmp` are copied into managed storage because the user service has a private temporary directory.
 
-- **No `--trust-remote-code`**: Never passed to any provider. HF directories declaring `auto_map` in `config.json` or containing `.py` modules are rejected.
-- **Safe Weight Formats Only**: Only `.safetensors` (for HF) and validated GGUF v2/v3 files are accepted; pickle-only `.bin`/`.pt` weights are rejected.
-- **No Shell Execution**: All provider and `systemctl` invocations use direct `exec`/argv arrays without `sh -c`.
-- **Strict Offline Environment**: Injects `HF_HUB_OFFLINE=1`, `TRANSFORMERS_OFFLINE=1`, `HF_DATASETS_OFFLINE=1`, `HF_HUB_DISABLE_TELEMETRY=1`, `VLLM_DO_NOT_TRACK=1`, `VLLM_NO_USAGE_STATS=1`, `DO_NOT_TRACK=1`, `NO_PROXY=127.0.0.1,localhost`, and unsets `HTTP_PROXY`/`HTTPS_PROXY`/`ALL_PROXY`.
-- **Checksums**: Verifies `SHA256SUMS` / `.gguf.sha256` manifests for system models and records/verifies SHA-256 digests on `import`.
+## Storage and trusted sources
 
-## Repository Layout
+- The packaged catalog is `/usr/share/nautical/model-catalog.toml`. The optional `~/.config/nautical/model-catalog.toml` can override entries by ID. Check the selected source and revision before downloading.
+- Managed downloads live in `~/.local/share/nautical/models/`. A partial download can use several GiB. Retry the same catalog pull to resume a pinned file. The manager checks the GGUF header and pinned SHA-256 before replacement. Aliases pointing to imported, unrelated or shared payloads are protected against replacement by a pull.
+- `~/.config/nautical/model.toml` records preferences, aliases, source locations and available checksums. A digest computed at import identifies those bytes. Obtain models from trusted sources and independently check their provenance.
+- The provider runs under `nautical-model.service` with offline and telemetry settings. The default loopback endpoint is `http://127.0.0.1:8787/v1/chat/completions` and its served alias is `nautical`. Managed llama-server uses a private per-user key and restricts browser origins. Nautical clients read the key locally.
+- With the default 30-minute timeout, starting inference also starts a user timer. It checks activity about once a minute. An unavailable metrics response postpones unloading. Closing chat leaves the service running.
 
-- `Cargo.toml`, `Cargo.lock`, `src/`: Standalone Rust controller (`nautical-model`).
-- `overlay/`: Files installed into the Arch Linux rootfs:
-  - `overlay/usr/lib/systemd/user/nautical-model.service`
-  - `overlay/usr/lib/systemd/user/nautical-model-idle.service`
-  - `overlay/usr/lib/systemd/user/nautical-model-idle.timer`
-  - `overlay/usr/lib/tmpfiles.d/nautical-model.conf`
-  - `overlay/etc/nautical/model-defaults.toml`
-  - `overlay/usr/lib/nautical/nautical-model-wait-ready`
-  - `overlay/usr/share/man/man1/nautical-model.1`
-- `packaging/PKGBUILD`: Arch Linux x86-64 package definition.
-- `tests/`: Self-contained Rust test suite and fixtures.
-- `docs/CLI.md`: Full CLI, configuration, and exit-code reference.
-- `docs/OFFLINE_ENV_SETUP.md`: Reproducible commands to build isolated offline GPU/CPU vLLM environments and stage model weights.
+## Earlier installations and optional providers
 
-## Quick Build & Test
+The legacy `start light` and `start full` targets look for system files under `/var/lib/nautical/models/`. Each may have a Hugging Face directory named `light` or `full` and a sibling `light.gguf` or `full.gguf`. The controller can verify a directory manifest or GGUF checksum when present.
 
-```bash
-cargo test --locked
+An independently installed vLLM runtime can serve compatible Hugging Face folders. The GPU provider uses NVIDIA CUDA. The CPU provider requires CPU-compatible weights. The vLLM planner can fall back to a paired GGUF when available. Catalog GGUF downloads use llama-server directly.
+
+## Build and test
+
+From this directory on Linux, run the tests in an isolated development session. Disable systemd control for the fixture run.
+
+```sh
+NAUTICAL_NO_SYSTEMD=1 cargo test --locked
 cargo build --release --locked
 ```
 
-## Quick Usage
-
-Run these examples individually. After each start, check `nautical-model status` and allow the model to load. Wait for `health: ready` before testing chat. An early `offline` result can mean the server is still loading. See the [CLI guide](docs/CLI.md) for retry guidance.
-
-```bash
-nautical-model list
-nautical-model status
-nautical-model start light
-nautical-model start light --cpu
-nautical-model start full
-nautical-model import /path/to/local-model --name my-model --set-default
-nautical-model start custom
-nautical-model status
-nautical-model check --json
-nautical-model stop
-nautical-model forget my-model
-```
+See the [CLI reference](docs/CLI.md) for launch options, checks, configuration and exit codes. [Optional vLLM setup](docs/OFFLINE_ENV_SETUP.md) covers separately prepared environments. The Arch packaging recipe is in `packaging/PKGBUILD`. Service units, defaults and the catalog are staged from `overlay/`.

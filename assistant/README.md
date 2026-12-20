@@ -1,6 +1,6 @@
 # Nautical Assistant
 
-`nautical` is the Rust command-line program used by the desktop assistant. You can check system health, query installed packages, search manuals and edit local notes without a model. Inference uses the machine's OpenAI-compatible endpoint. The default is `http://127.0.0.1:8787/v1` with the alias `nautical`.
+`nautical` is the Rust command-line program used by the desktop assistant. You can check system health, query installed packages, search manuals and edit local notes without a model. Preview 17 includes llama.cpp with Vulkan. It starts without LLM weights, a vLLM environment, Docker or Podman. Inference uses a local OpenAI-compatible endpoint, by default `http://127.0.0.1:8787/v1` with the served alias `nautical`.
 
 ## Try it
 
@@ -10,12 +10,26 @@ nautical diagnose --quick
 nautical ask -- "How much RAM is available right now?"
 nautical ask -- "Which package owns /usr/bin/pacman?"
 nautical ask -- "What version of git is installed?"
+nautical ask -- "Why keep Cargo.lock in version control?"
 nautical inspect storage.usage '{"mount_id":"root"}'
 nautical docs search --tool pacman -- integrity
 nautical chat --project workshop
 ```
 
 Short requests for current RAM, swap, CPU usage, GPU readings or free space can return measured values directly. Longer investigations can use the model. When both are available, measured values appear first and generated commentary has its own heading. A missing model produces an offline response with available evidence. The assistant never downloads weights or silently falls back to a remote service.
+
+### Start an optional local model
+
+In **Models**, download a catalog GGUF or import a trusted local file. Select the alias, choose **Check launch**, then **Start model**. The terminal equivalent for the standard Light download is below. Review its research and evaluation terms first. Only the pull step needs Hugging Face access.
+
+```sh
+nautical-model pull nautical-light-3b
+nautical-model start custom --name nautical-light-3b --dry-run
+nautical-model start custom --name nautical-light-3b
+nautical-model status
+```
+
+For Full, use `nautical-full-7b` throughout. Add `--cpu` to both start commands for CPU inference. The older `start light` and `start full` modes refer to system profiles. A launch preview checks settings and files. Wait for running state and ready health before testing. Closing chat leaves inference running. The default idle timer checks local metrics about once a minute and can unload after 30 idle minutes. Unavailable metrics can delay it. Use `nautical-model stop` to release the managed server explicitly.
 
 ## Four sources of information
 
@@ -40,7 +54,9 @@ nautical prompt show
 
 The [preference template](packaging/preferences.toml) contains all supported options. Set `chat_only = true` to use a plain conversational model. Chat-only mode permits plain answers and optional context, with no model-selected operations. Set `memory = false` or `retrieval = false` to omit that source. `max_tools` ranges from 1 to 8. `timeout_seconds` applies to one inference call. `NAUTICAL_ENDPOINT` and `NAUTICAL_MODEL` override the corresponding user preferences. Only loopback HTTP is accepted, including numeric IPv6 loopback. Automatic redirects and proxy routing are disabled.
 
-The caller controls local model routing. Use a trusted model server. A separate server may implement its own logging or forwarding. The CLI does not configure those policies.
+The desktop's **Models → Inference engine** settings change the assistant's endpoint and served ID. A separate engine controls its own logging and forwarding. Choose a trusted server. The assistant attaches the managed key only to `/v1` on `127.0.0.1` or `localhost` at the managed port, normally 8787. Keep `~/.local/state/nautical/model-api-key` private and reserve that port for the intended service.
+
+In default assistant mode, try `nautical ask -- "Suggest two short names for a Rust workspace for weather data."` with a running model. Recognized self-contained drafting requests use the brief and writing preferences without operations, prior messages, notes or manuals. Include the facts needed in that turn. Saved history can still retain the exchange. In **Chat only**, ordinary prompts can use enabled notes, references and prior turns. Explicit `diagnose`, `guide` and `docs` commands work independently.
 
 ### Fit the selected model
 
@@ -74,8 +90,6 @@ nautical diagnose --quick
 nautical diagnose --full
 nautical diagnose --gpu
 nautical diagnose --storage
-nautical diagnose --docker
-nautical diagnose --docker --project harbor --service web
 nautical diagnose --desktop
 nautical diagnose --boot
 nautical diagnose --security
@@ -84,7 +98,7 @@ nautical diagnose --quick --compare
 nautical diagnose --last --explain
 ```
 
-Quick checks cover memory, CPU, failed units, root space and inode availability. A full report adds package integrity and consistency, boot timing, selected firewall services, a graphics device, Hyprland and local rootless containers. Missing permissions or absent devices yield unavailable checks. A service's state alone cannot establish whether firewall rules are correct. Temperature and pressure data depend on kernel interfaces. The GPU reader reports the first NVIDIA device where possible and otherwise uses PCI metadata.
+Quick checks cover memory, CPU, failed system and user units, root space and inode availability. A full report adds package integrity and consistency, boot timing, additional storage paths, selected firewall services, graphics, Hyprland and user services. Use `--last` to review a saved report without collecting new readings. Missing permissions or absent devices yield unavailable checks. A service's state alone cannot establish whether firewall rules are correct. Temperature and pressure data depend on kernel interfaces. The GPU reader reports the first NVIDIA device where possible and otherwise uses PCI metadata.
 
 Use `nautical diagnose --security` for a local review without inference. It checks package integrity for `pacman`, `systemd`, `sudo` and `archlinux-keyring`, local package database consistency and the system unit states of nftables, firewalld and UFW. An inactive alternative manager can be intentional. No network or socket probes, ruleset inspection, package refresh, elevated commands or repairs are involved. Review package differences against known local edits. Absence of a warning cannot establish that the system is secure.
 
@@ -94,19 +108,19 @@ On Linux this profile also checks ownership, type, link count for regular files,
 
 The existing `packages.integrity`, `services.status` and `system.information` permissions govern these three groups. Reports contain fixed labels, statuses and counts. Explicit `--explain` uses the same isolated model request as other modes. Saved security reports are validated and rendered again before display, comparison or explanation. Saving refuses unsafe ownership, links or broad permissions on the data directory or existing report. A change in the number of visible privacy items skips the affected comparison, including when the first save itself created the report.
 
-Docker and full reports accept a Compose `--project` and optional `--service`. These select exact Compose labels on the current user's local rootless socket. The result shows whether Docker lists a published host port. Network addresses, credentials, environment variables and mount details are omitted. A healthy service can intentionally have no published port. The assistant never publishes one.
+If you separately installed rootless Docker, run `nautical diagnose --docker` or `nautical diagnose --docker --project harbor --service web` with your Compose labels. Full reports skip Docker unless you supply `--project`. The optional `--service` requires a project. These labels are independent of the chat project. The collector uses the current user’s local rootless Docker socket. The result shows whether Docker lists a published host port. Network addresses, credentials, environment variables and mount details are omitted. A healthy service can intentionally have no published port. The assistant never publishes one.
 
 Storage results show the actual mount point when available. Explicit storage and full reports check an existing `smartd.service` and its visible error priorities. Boot and full reports also count current-boot journal errors. Each count covers up to 20 accessible entries. These checks request priority metadata only. Journal access varies by account. An empty result cannot establish disk health or rule out boot failures.
 
-Only `--explain` sends diagnostic evidence to the local model. The explanation request has no tools. `--save` atomically replaces one private report without the generated commentary. A disabled systemd **user** timer can save a daily quick report. It consumes CPU, memory and disk in the background and may run after login if a check was missed. It replaces the last saved report. Enable it explicitly using `systemctl --user enable --now nautical-diagnostics.timer`. Disable it using `systemctl --user disable --now nautical-diagnostics.timer`. No background model or automatic repair is involved.
+Only `--explain` sends diagnostic evidence to the configured local engine. The explanation request has no tools or conversation context. Readings can contain local details such as unit names. `--save` atomically replaces one private report without the generated commentary. An optional systemd **user** timer can save a daily quick report. It starts disabled and is independent of the model idle timer. It consumes CPU, memory and disk in the background and may run after login if a check was missed. It replaces the last saved report. Enable it explicitly using `systemctl --user enable --now nautical-diagnostics.timer`. Disable it using `systemctl --user disable --now nautical-diagnostics.timer`. No background model or automatic repair is involved.
 
 ### Compare two observations
 
 Run a check with `--save` when you want a baseline. Later, use the same mode and filters with `--compare`. The comparison reads the last saved report, runs the selected checks once under current permissions and leaves the file unchanged. It never invokes the model, a privileged command or a background job. Keep `--save`, `--last` and `--explain` separate from `--compare`.
 
 ```sh
-nautical diagnose --docker --project harbor --service web --save
-nautical --json diagnose --docker --project harbor --service web --compare
+nautical diagnose --storage --save
+nautical --json diagnose --storage --compare
 ```
 
 All eight modes are supported. The default is `--quick`. The saved mode and any Compose project and service must match exactly. There is one shared report file, so an explicitly enabled daily quick timer can replace a previous baseline. Missing, damaged, future-dated, incompatible or ambiguously scoped baselines stop the comparison before live collection. Older Compose reports work when their successful Docker result includes both filters. Compare reports from the same computer and account. The file has no machine fingerprint or authenticity signature.
@@ -176,7 +190,7 @@ Data lives in `~/.local/share/nautical/assistant/`. The private directory has mo
 
 ### Continue a desktop conversation in the terminal
 
-Desktop retention defaults to off. Normal CLI conversations stay in process memory. To share, enable **Keep history** on the desktop or use `history enable`. That setting covers all desktop projects. The CLI additionally requires `--shared-history` for each shared session or turn.
+Desktop retention defaults to off. Normal CLI conversations stay in process memory. To share, enable **Settings → Privacy → Save chat history** on the desktop or use `history enable`. That setting covers all desktop projects. The CLI additionally requires `--shared-history` for each shared session or turn.
 
 ```sh
 nautical history status
@@ -199,7 +213,7 @@ Open **Documentation → Quick reference** or use a terminal. Search the 87 topi
 ```sh
 nautical guide
 nautical guide pacman-files
-nautical guide docker-running
+nautical guide pacman-files
 nautical --json guide
 ```
 
@@ -285,12 +299,12 @@ make install-live DESTDIR="$PWD/stage-live"
 
 Use a Linux x86-64 build host with Rust 1.89 or newer and a C toolchain. SQLite is bundled. Optional collectors use Arch's pacman, systemd, coreutils, pciutils, NVIDIA utilities, Hyprland, rootless Docker and curl. Package staging installs a man page, static shell completions and opt-in user timer units. Override `BINARY` to package a trusted prebuilt artifact. A staging install does not enable timers or create per-user configuration.
 
-The Rust suite uses private temporary storage, a local HTTP stub and in-memory fixtures. It never runs an actual restart or package transaction. To separately assess an already-running local model, use the standard-library benchmark.
+The Rust suite uses private temporary storage, a local HTTP stub and in-memory fixtures. It never runs an actual restart or package transaction. For an already running Nautical-managed server, use `nautical-model check --json`. It supplies the managed key when available. The independent Python benchmark has no authentication support. Its first two commands below run offline. The final command requires a separately prepared, trusted loopback test server that accepts unauthenticated requests at that address. Keep managed authentication enabled.
 
 ```sh
 python3 tests/benchmark.py --self-test
-python3 tests/benchmark.py --endpoint http://127.0.0.1:8787/v1 --model nautical --limit 8
-python3 tests/benchmark.py --json
+python3 tests/benchmark.py --list
+python3 tests/benchmark.py --endpoint http://127.0.0.1:18787/v1 --model nautical --limit 8 --json
 ```
 
 The 18 independent prompts have synthetic observations only. The driver talks directly to the model, bypassing CLI routing and permission enforcement, and never executes a proposed operation. It reports decision, argument, abstention and evidence checks per case. Its deterministic scoring cannot establish production readiness on real hardware.

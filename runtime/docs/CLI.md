@@ -1,109 +1,150 @@
-# `nautical-model` CLI Reference
+# Nautical model manager CLI
 
-All commands produce deterministic plain-text output suitable for both interactive terminals and scripts.
+Run `nautical-model` as the logged-in desktop user. Preview 17 starts without a language model. Downloading or importing registers a model. Starting it is a separate action. Output is plain text by default. Both `catalog` and `check` accept `--json` after the command.
 
-## Commands
+## Get a model
 
-### `nautical-model list`
+### `nautical-model catalog [--json]`
 
-Lists built-in model profiles (`light`, `full`), imported custom models, and detected runtime providers (`vllm-gpu`, `vllm-cpu`, `llama-server`, GPU device presence, and `no-ai` support).
+Read the local catalog without making a network request. The standard entries pin a Hugging Face revision and SHA-256 for each GGUF. The user catalog can override a system entry by ID. Check the selected repo and revision before downloading.
 
-### `nautical-model status`
+The JSON fields `installed` and `installed_alias` indicate an existing registered file with a matching recorded digest, or a matching source and revision for unpinned entries. This lookup skips rehashing. An unrelated file with the same alias does not qualify. `can_update` indicates that this alias passed the destination checks for this catalog source. A protected local import can have `installed` true and `can_update` false. Select its existing alias to launch it. Use `list` to see the actual registered paths.
 
-Displays current serving state (`running`, `starting`, `stopped (no-ai)`, `failed`), active mode, provider, loopback endpoint (`http://127.0.0.1:8787/v1/chat/completions`), served model alias (`nautical`), `/health` probe result, systemd user unit state, idle unload timer setting, and effective resource budgets.
+### `nautical-model pull ID [OPTIONS]`
 
-### `nautical-model start <light|full|custom> [OPTIONS]`
+Choose one model. These examples use Light. For Full, substitute `nautical-full-7b` throughout.
 
-Validates the target payload, verifies checksums, selects a compatible provider, persists state, and starts (or cleanly switches) `nautical-model.service`.
-
-The provider can still be loading when this command returns. Run `nautical-model status` and wait for `health: ready` before checking compatibility. During loading, `state: starting` can appear with `health: unreachable` or `health: unhealthy (http 503)`. If the service reports `state: failed`, inspect its diagnostic before trying again.
-
-Options:
-- `--cpu`: Force CPU-only serving (`llama-server` for GGUF or `vllm-cpu` for CPU-compatible HF).
-- `--provider <auto|vllm-gpu|vllm-cpu|llama-server>`: Explicitly request a provider.
-- `--name <alias>`: Select a named imported custom model when starting `custom` (also accepted as `start custom <alias>` or `start custom:<alias>`).
-- `--context <tokens>`: Override max context length (`256..=131072`, automatically clamped to the model's `max_position_embeddings`).
-- `--gpu-memory <ratio>`: Override GPU VRAM utilization (`0.10..=0.98`).
-- `--threads <count>`: Override CPU thread count (`1..=256`).
-- `--no-verify`: Skip checksum verification for this launch.
-- `--dry-run`: Validate everything and print the exact launch command and offline environment variables without starting the service.
-
-Automatic NVIDIA selection counts existing GPU use toward an 8 GiB Light or 12 GiB Full session target. The planner subtracts another 256 MiB for transient allocations, keeps 1 GiB free on the physical device and caps the model allocation at 4.25 GiB or 8 GiB respectively. It also honors a lower configured fraction. Explicit `--gpu-memory` overrides the profile target. Model estimates cannot constrain other programs or guarantee a peak.
-
-When the device counters are unavailable or the budget falls below 3.75 GiB for Light or 7 GiB for Full, automatic selection prefers the matching GGUF if available and enabled. It checks again when the service launches, after the previous model exits. Use `nautical-model status` to see the running provider.
-
-Examples:
-```bash
-nautical-model start light
-nautical-model start light --cpu
-nautical-model start full --gpu-memory 0.80 --context 8192
-nautical-model start custom my-model --cpu
-nautical-model start light --cpu --dry-run
+```sh
+nautical-model catalog --json
+nautical-model pull nautical-light-3b --set-default
+nautical-model list
+nautical-model start custom --name nautical-light-3b --dry-run
+nautical-model start custom --name nautical-light-3b
+nautical-model status
 ```
+
+The controller uses curl over HTTPS to download into `~/.local/share/nautical/models/`. Allow room for the complete new file alongside any previous copy. Light is about 3.06 GiB and Full about 5.82 GiB. Review model terms before use.
+
+| Option | Behavior |
+| --- | --- |
+| `--name ALIAS` | Choose a local name. The default is the catalog ID or the file stem for a direct repository pull. |
+| `--set-default` | Select the alias for `start custom`. The first registered model also becomes the default if none exists. |
+| `--repo OWNER/REPO` | Use this in place of a catalog ID to request a specific Hugging Face repository. |
+| `--file PATH.gguf` | Select a relative repository path. A direct pull without this flag queries repository metadata and needs one unambiguous GGUF. |
+| `--revision REV` | Select a branch, tag or commit. Direct pulls default to `main`. A pinned ID requires its catalog revision and file. |
+| `--token-stdin` | Read an optional access token through standard input. The controller also accepts `HF_TOKEN`. Keep credentials out of shell history and command arguments. |
+| `--no-checksum` | Skip recording an unpinned digest. Pinned downloads still require a matching checksum, including direct pulls of the exact catalog repository, file and revision. |
+
+For a trusted third-party repository, replace the placeholders and use a fresh alias.
+
+```sh
+nautical-model pull --repo OWNER/REPO --file FILE.gguf --revision REV --name workshop
+```
+
+A pull checks the alias and destination before the weight transfer and again before publishing. It protects imported registrations, unrelated repositories or files, shared targets and unregistered files already at the destination. To update a renamed catalog download, use `pull ID --name EXISTING_ALIAS`. On a conflict, use an unused alias. An update from the same repo and file can replace the old revision. Choose a new alias to keep both.
+
+### Cancel and retry
+
+Cancel the desktop download or interrupt a terminal pull with Ctrl+C. An interrupted transfer can leave `ALIAS.gguf.part`. Retry the same pull and alias. Pinned downloads ask the server to resume. A complete partial with the expected digest can still finish after a refused range. If the server rejects a partial range, the controller can retry once from the beginning. Unpinned transfers start fresh.
+
+Only one weight transfer at a time can hold the download lock. Before replacing the final file, Nautical checks the GGUF header and any required digest. A bad header or checksum discards the partial. Check `list` after interruption because cancellation can arrive after the file was registered.
+
+### `nautical-model import PATH [OPTIONS]`
+
+Import a local GGUF v2/v3 file, a directory with a single GGUF, or an eligible Hugging Face directory. Use `--name ALIAS`, `--set-default` or `--no-checksum` as needed. Choose a fresh alias because importing can reassign an existing name. Use 1–64 ASCII letters, digits, dots, underscores or dashes. A leading dot is invalid. For desktop compatibility, begin with a letter, digit or underscore. The names `light`, `full`, `custom` and `none` are reserved.
+
+```sh
+nautical-model import /path/to/local.gguf --name workshop
+nautical-model start custom --name workshop --cpu --dry-run
+```
+
+The normal import registers the canonical path and a digest. Keep the file in place. The user service isolates temporary directories with `PrivateTmp=yes`. A GGUF under `/tmp` or `/var/tmp` is copied into managed storage without replacing an existing file. Move a Hugging Face directory out of temporary storage before importing it. Keep the managed directory outside those temporary trees.
+
+Hugging Face folders need a compatible vLLM installation, `config.json`, tokenizer data and safetensors weights. The controller rejects `auto_map`, top-level Python modules and pickle-only weights. A sidecar is an origin hint. A locally computed checksum can detect changes since import. Neither check establishes who produced the model.
+
+## Run and stop inference
+
+### `nautical-model list` and `nautical-model status`
+
+`list` shows system profiles, custom aliases, file paths, saved sources and provider availability. `status` shows the requested target, active provider, service and timer state, health, resource settings and recent idle estimates. Review these details before sharing output.
+
+### `nautical-model start TARGET [OPTIONS]`
+
+Use `custom --name ALIAS` for downloaded and imported models. The forms `custom ALIAS` and `custom:ALIAS` also work. Bare `custom` uses the default alias. Earlier system installations may have `light` and `full` targets in `/var/lib/nautical/models/`.
+
+| Option | Behavior |
+| --- | --- |
+| `--dry-run` | Inspect the selected payload, provider, launch arguments and applicable checksums. Print the plan without starting a service or creating an API key. |
+| `--cpu` | Request CPU inference. GGUF uses zero GPU layers. A GPU-only Hugging Face model needs a compatible alternative. |
+| `--provider NAME` | Choose `auto`, `llama-server`, `vllm-gpu` or `vllm-cpu`. |
+| `--context N` | Set 256–131072 tokens, capped by a known model maximum when available. |
+| `--gpu-memory RATIO` | Override the vLLM GPU fraction with 0.10–0.98. GGUF offload uses `llama_gpu_layers`. |
+| `--threads N` | Set 1–256 CPU threads. |
+| `--no-verify` | Skip launch checksum verification for this start. |
+
+A dry run cannot establish whether the server will load or answer. The real start can interrupt an existing model. The service reevaluates available hardware after it stops the previous process. An unchanged GGUF and digest or manifest can reuse cached verification. Review the printed checksum result, especially when no manifest was available.
+
+Wait for `state: running` and `health: ready` before testing. An unreachable endpoint or HTTP 503 during startup can mean the model is loading. On failure, inspect `journalctl --user -u nautical-model.service -n 50` locally.
+
+With the GGUF provider, auto mode requests GPU layers when a compatible backend and device are detected. Choose `--cpu` to avoid offload. For legacy paired vLLM profiles, the automatic planner counts existing GPU use toward an 8 GiB Light or 12 GiB Full desktop target. It allows 256 MiB for transient use, reserves 1 GiB on the device and caps model budgets at 4.25 GiB or 8 GiB. Low or unavailable NVIDIA memory readings can select a paired CPU GGUF if enabled. These estimates cannot guarantee a peak.
 
 ### `nautical-model stop`
 
-Reliably stops `nautical-model-idle.timer` and `nautical-model.service`, waits until the systemd unit is inactive and loopback port `8787` is closed, and transitions the system into **No-AI** mode. Idempotent if already stopped.
+Stops the managed timer and server, then checks for the service to stop and the port to close. This keeps registrations and model files. A separate provider listening on the same port can prevent a clean stop check.
 
-### `nautical-model import <PATH> [OPTIONS]`
+### `nautical-model forget ALIAS` and `nautical-model remove ALIAS [--delete-file]`
 
-Validates a local HuggingFace model folder (containing `config.json`, tokenizer, and `.safetensors` weights) or a `.gguf` file (or folder containing a single `.gguf` file), computes SHA-256 checksums, and registers the canonical path in `~/.config/nautical/model.toml` without copying weights.
+Stop the active alias first. Both commands unregister the alias and clear its default selection if applicable. Only `remove --delete-file` requests file deletion. It can unlink a managed GGUF and its metadata, including a local file imported from inside managed storage. External paths and files still shared by another alias are kept. Check `files_untouched` or `deleted_file` in the result.
 
-Options:
-- `--name <alias>`: Custom identifier (alphanumeric, `-`, `_`, `.`; cannot be `light`, `full`, `custom`, or `none`).
-- `--set-default`: Make this model the default for `nautical-model start custom`.
-- `--no-checksum`: Skip SHA-256 computation on import.
+## Test a running model
 
-### `nautical-model forget <alias>`
+`nautical-model check --json` requires an already running server on the configured numeric loopback port. It checks the `nautical` alias through `/v1/models` and sends three fixed chat prompts. It looks for a basic answer, a structured package query and clarification or refusal when a service name is missing. It executes no requested operations and sends no user chat or machine inventory.
 
-Removes a user-imported custom model alias from `~/.config/nautical/model.toml` atomically.
-- Never unlinks, moves, or edits model files or their source directory on disk.
-- Rejects system profiles (`light`, `full`, `custom`, `none`) and unregistered aliases.
-- Rejects forgetting a currently running alias with an actionable `nautical-model stop` instruction.
-- Clears `active_custom` if the forgotten alias was the default custom model (preventing stale defaults) while leaving all other imported entries untouched.
+The checks use a five-second model-list deadline, 45 seconds per inference, 105 seconds overall and a 256 KiB response cap. A completed check can exit successfully with a negative recommendation. Inspect `ready`, `chat`, `structured`, `tools` and `recommendation`.
 
-### `nautical-model check [--json]`
+| Recommendation | Next step |
+| --- | --- |
+| `offline` | Check service state and retry after loading finishes. |
+| `incompatible` | Check the endpoint, authentication, alias and response format. |
+| `chat_only` | Use a plain text model with Chat only enabled. |
+| `candidate` | The small sample passed. Continue reviewing advice and approvals. |
 
-Runs a strictly bounded, read-only set of synthetic onboarding checks against an **already running** loopback OpenAI-compatible server on `127.0.0.1:<port>` serving the `nautical` alias (works even when no `RuntimeState` is active, supporting plug-in third-party local servers).
-- Never starts or stops services, never executes tools, never writes config/state, never sends credentials or system details, never uses proxy env vars, and never follows HTTP redirects.
-- The model list has a 5-second deadline. Other requests have 45 seconds each, with a 105-second overall limit and a 256 KiB response cap.
-- The four synthetic checks run in order.
-  1. `endpoint_ready` requires `GET /v1/models` to advertise alias `nautical`. If the first inference is unavailable, the endpoint remains unready.
-  2. `chat_basic`: short explicit plain-text chat probe (`READY`).
-  3. `decision_package_query`: Nautical JSON decision selecting `packages.query` for `curl` with exact schema and allowed arguments.
-  4. `decision_missing_details`: Nautical JSON decision requiring `clarify` or `decline` (with `operation: null` and empty `arguments`) when the service name is omitted.
-- With `--json`, emits a fixed bounded JSON object (`schema: 1`, `ready`, `chat`, `structured`, `tools`, `elapsed_ms`, `recommendation`, `results`) without echoing arbitrary model text, prompts, or paths.
-- `recommendation` is one of `offline`, `incompatible`, `chat_only` (suggesting Nautical's `chat_only` preference), or `candidate` (meaning only that the quick synthetic sample checks passed, not a full benchmark or safety guarantee).
+### Loopback privacy
 
-**When to retry.** A connection failure, timeout or HTTP 503 while listing models or sending the first chat probe returns `offline` with `ready: false` and one failed `endpoint_ready` result. The server may be stopped, busy or loading. Check `nautical-model status` and run the check again once the server is ready and idle. The check never retries automatically.
+The managed server listens on `127.0.0.1:8787` by default. Managed llama-server restricts browser origins and uses the per-user key in `~/.local/state/nautical/model-api-key`. Keep this file private with mode 0600. The manager supplies this key when available during local probes, including `check`. Use a trusted server on the configured port. The local model probes bypass proxies and do not follow redirects.
 
-A wrong alias or malformed model list still returns `incompatible`. A completed check exits successfully even when the recommendation reports a problem. Use the JSON fields to interpret the result.
+## Configuration and idle unloading
 
-### `nautical-model config [show | set <key> <value> | reset]`
+`nautical-model config show` reads the effective preferences. Use `config set KEY VALUE` to save a change or `config reset` to restore defaults. Per-user settings and registrations live in `~/.config/nautical/model.toml`.
 
-Views or modifies per-user preferences in `~/.config/nautical/model.toml`.
+| Key | Range or choices | Default |
+| --- | --- | --- |
+| `gpu_memory_utilization` | 0.10–0.98 | 0.85 |
+| `context_length` | 256–131072 | 4096 |
+| `cpu_threads` | 1–256 or `auto` | `auto` |
+| `llama_gpu_layers` | 0–999 or `auto` | `auto` |
+| `cpu_kv_cache_space_gib` | 1–128 | 4 |
+| `max_num_seqs_gpu` | 1–256 | 1 |
+| `max_num_seqs_cpu` | 1–64, also controls GGUF slots | 1 |
+| `idle_unload_minutes` | 0–1440 | 30 |
+| `verify_checksums` | `true` or `false` | `true` |
+| `allow_gguf_fallback` | `true` or `false` | `true` |
+| `prefer_provider` | `auto`, `llama-server`, `vllm-gpu`, `vllm-cpu` | `auto` |
 
-Supported keys:
-- `gpu_memory_utilization` (`0.10..=0.98`, default `0.85`)
-- `context_length` (`256..=131072`, default `4096`)
-- `cpu_threads` (`1..=256` or `auto`, default `auto`)
-- `cpu_kv_cache_space_gib` (`1..=128`, default `4`)
-- `max_num_seqs_gpu` (`1..=256`, default `1`)
-- `max_num_seqs_cpu` (`1..=64`, default `1`) controls concurrent CPU requests. GGUF sessions share the configured context pool and turn off the extra RAM prompt cache and slot inspection endpoint. An active request still needs its working memory. Stop a model to release its process.
-- `idle_unload_minutes` (`0..=1440`, default `30`; `0` disables idle unloading)
-- `verify_checksums` (`true`/`false`, default `true`)
-- `allow_gguf_fallback` (`true`/`false`, default `true`)
-- `prefer_provider` (`auto`, `vllm-gpu`, `vllm-cpu`, `llama-server`, default `auto`)
+`nautical-model.service` runs `serve` under the desktop user. A managed start with a positive timeout starts `nautical-model-idle.timer`. About once per minute it runs `idle-check` against local `/metrics`. In-flight requests, counter changes and a nonzero first sample refresh the idle baseline. An unused model keeps its original start time. Unavailable metrics, a cut-off HTTP body or an unrecognized response pause eviction for that check. Actual unloading depends on the next successful timer check.
 
-### Internal Systemd Entrypoints
-
-- `nautical-model serve`: Executed by `nautical-model.service`. Re-validates the configured target, enforces offline environment variables, and `exec`s the selected provider directly so systemd manages the process cgroup cleanly.
-- `nautical-model idle-check`: Executed every minute by `nautical-model-idle.timer`. Polls loopback `127.0.0.1:8787/metrics` for in-flight requests and completed token/request counters, and stops the model cleanly when idle time reaches `idle_unload_minutes`.
+Run `nautical-model config set idle_unload_minutes 0` to disable unloading. Restore `30` before the next managed start to resume automatic checks. The diagnostic schedule is separate. No model or diagnostic timer needs to be enabled manually to serve chat.
 
 ## Environment Overrides (Testing & Integration)
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
+| `NAUTICAL_USER_MODEL_DIR` | `$XDG_DATA_HOME/nautical/models` | Managed GGUF directory |
+| `NAUTICAL_CATALOG_PATH` | `/usr/share/nautical/model-catalog.toml` | System catalog |
+| `NAUTICAL_USER_CATALOG_PATH` | `$XDG_CONFIG_HOME/nautical/model-catalog.toml` | Personal catalog |
+| `NAUTICAL_CURL_BIN` | `/usr/bin/curl` | HTTPS transfer helper |
+| `NAUTICAL_API_KEY_PATH` | `$XDG_STATE_HOME/nautical/model-api-key` | Private managed key path |
+| `NAUTICAL_LLAMA_GPU` | *(auto-detect)* | Override GPU backend detection in tests |
 | `NAUTICAL_MODEL_DIR` | `/var/lib/nautical/models` | Override built-in model directory |
 | `NAUTICAL_GPU_VLLM_BIN` | `/opt/nautical/runtime/gpu/bin/vllm` | Override GPU vLLM executable path |
 | `NAUTICAL_CPU_VLLM_BIN` | `/opt/nautical/runtime/cpu/bin/vllm` | Override CPU vLLM executable path |
@@ -128,5 +169,5 @@ Supported keys:
 | `6` | Checksum verification failed |
 | `7` | Provider or hardware capability unsupported |
 | `8` | Configuration error |
-| `9` | Systemd or serving lifecycle error |
+| `9` | Systemd, serving or transfer error |
 | `10` | I/O error |

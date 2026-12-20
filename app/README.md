@@ -1,6 +1,6 @@
 # Nautical desktop assistant
 
-The GTK4 app combines a local chat window, desktop settings, onboarding, diagnostics, manuals, project memory and model management. Start with `nautical-ui --welcome`. You can skip model setup and still use the desktop.
+Start with `nautical-ui --welcome`. Preview 17 includes the GTK4 app, llama.cpp with Vulkan and local English speech recognition. It ships without language model weights, a vLLM environment, Docker or Podman. Choose **Continue without a model** to use the desktop, quick reference, installed manuals, diagnostics and project notes offline.
 
 ## Launchers
 
@@ -12,7 +12,7 @@ The GTK4 app combines a local chat window, desktop settings, onboarding, diagnos
 | `nautical-ui --voice` | Floating panel and an eight-second local recording |
 | `nautical-ui --diagnostics` | On-demand checks and optional user timer |
 | `nautical-ui --tools` | Offline updates, hardware readiness, companion apps and Workbench examples |
-| `nautical-ui --models` | Local model server, sample checks, importer and Complete media guide |
+| `nautical-ui --models` | Model downloads, imports, launch checks and local engine settings |
 | `nautical-ui --docs` | Quick reference, manuals, local imports and optional online references |
 | `nautical-ui --docs=cargo-lockfile` | Quick reference filtered by a built-in topic ID |
 | `nautical-ui --memory` | Project notes, folder inventories, shared notes and project overview |
@@ -31,7 +31,9 @@ The main application ID is `org.nautical.Assistant`. Hyprland places the sidebar
 - Use **Documentation** to index installed tools, import a local document, inspect sources or search the index. Only the explicit online fetch contacts a documentation host.
 - **Diagnostics** runs without inference. You can optionally save the latest report, request a local explanation, or enable the user timer `nautical-diagnostics.timer`.
 - **Tools** opens Host overview, Desktop settings, the offline Nautical handbook and Recovery in their own windows. Missing launchers show as unavailable. Developer Workbench offers copy-only terminal examples for installed tools and the development and hosting catalogs. Opening Tools runs no commands.
-- Under **Models**, start Light, Full or a previously imported custom model. Stop inference to free resources. For a plain chat model, enable **Chat only** under **Settings → Assistant**. Import a model folder or GGUF file, name it and optionally make it the default custom model. Launch options include the inference provider, context length and GPU memory fraction. **Check launch** validates without starting a service.
+- In the default assistant mode, try “How much RAM is available right now?” or “Is cups.service active?” for direct local checks. With local documentation enabled, try “Why keep Cargo.lock in version control?” for a built-in explanation. For a short writing task with a running model, try “Please write a short README introduction for a Rust CLI called Tide.” Include the needed facts in the request. Recognized drafting requests use no operations, earlier turns, notes or manuals.
+- **Settings → Assistant** controls style and the master prompt. **Chat only** is for ordinary conversational models. It disables model-selected operations. Explicit checks and manual browsing remain available on their own pages. The prompt cannot grant permissions.
+- In **Settings → Privacy**, use **Use saved memory**, **Use indexed documentation** and **Save chat history** independently. Save your settings. Disabling history keeps old conversations. Choose **Clear this project’s chat history** to remove the selected transcript. Saved replies may include details from notes or documents.
 - Approvals require a structured executable proposal, a valid unexpired identifier and a separate on-screen confirmation. The assistant validates the approval again. An answer, transcript or stored conversation cannot act as an approval.
 
 ## Quick reference
@@ -60,23 +62,26 @@ Fenced blocks start with at least three backticks or tildes and end with a match
 
 ## Local model setup
 
-Starting a model is always an explicit action. The setup guide reads the installer choice from /etc/nautical/model-profile. The Models page separately checks registered files and the health of the local service.
+1. The setup guide reads the installer's suggestion from `/etc/nautical/model-suggestion`. Review the repository and model terms. **Download** contacts Hugging Face. The standard Light 3B and Full 7B GGUF files need about 3.06 GiB and 5.82 GiB respectively. Allow extra room for an existing copy during an update.
+2. Choose **Open Models & start** or open **Models** directly. Select the downloaded alias. In **Launch options**, use **GGUF · Auto (GPU/CPU)** or **GGUF · CPU only**. The GPU memory fraction applies to vLLM. **Check launch** previews the files, provider and settings without starting a service. Changing the selection or options clears the preview.
+3. Choose **Start model**. This can interrupt an existing model. A successful preview cannot guarantee that the model will load. **Model ready** means the selected model is running and its health check passed. Open **Assistant** to chat.
 
-| Installation | First steps |
-| --- | --- |
-| Light | Review the smaller model, choose **Check launch** and then **Start model** when needed. |
-| Full | Check the larger model's origin. If the manifest identifies stock Qwen, use **Settings → Assistant → Chat only** for general conversation. |
-| No bundled model | Use the offline tools or import a trusted GGUF with **GGUF file → Import**. Select the imported entry and choose **Start model** for CPU inference. |
+During startup the page checks local status about every five seconds for up to five minutes. Leaving **Models** stops that follow-up. Use **Refresh** to check again. For a failure, open **Server details and model inventory** and review the launch options. Closing the window leaves inference running. **Stop** releases the managed service and keeps the files.
 
-Hugging Face model folders need the optional vLLM runtime from the Nautical USB. A GGUF file can use llama-server on the CPU. The installer leaves unselected profiles off the disk. Missing or invalid payloads cannot be selected from the launch list.
+The default idle timeout is 30 minutes. A user timer checks model activity about once per minute. Missing metrics can delay unloading. To keep a managed model loaded, run `nautical-model config set idle_unload_minutes 0`. Restore `30` before the next start to resume automatic checks. The diagnostic schedule is separate.
 
-On a VM without a detected NVIDIA GPU, choose **GGUF · CPU** under **Launch options** if the model includes a GGUF file and llama-server is installed. If only the GPU version is available, import a trusted GGUF file or continue with installed documentation and diagnostics. Changing a model or launch option clears the previous launch check. After you choose **Start model**, stay on **Models** to see elapsed time. Once the manager accepts the request, Nautical checks local status about every five seconds. **Model ready** means the selected model is running and the health check passed. Open **Assistant** to ask a question.
+### Download, update or import
 
-Automatic checks end when the model is ready, on a failed or unexpected status, after five minutes, or when you leave **Models** or choose **Stop**. Leaving the page or reaching the limit leaves the model alone. Use **Refresh** for a fresh status. During startup it checks only the server. At other times it also checks the model inventory. If a launch fails, expand **Server details and model inventory**, review **Launch options**, then use **Check launch** before retrying.
+- **Models → Download or update from Hugging Face** reads the local catalog. Use **Cancel download** in setup or **Cancel** in Models to interrupt a transfer. Check the inventory afterward. Retry with the same entry and alias to resume a checksum-pinned download when possible. Unpinned transfers start over. Only one download runs at a time.
+- For a matching import or other protected copy, **Select installed** chooses its local alias. It makes no network request and leaves launch to you. Catalog matches use recorded metadata.
+- **Update** can replace the registered download. Check the alias, repository, file and revision first. The manager rejects conflicting imports, unrelated sources, shared files and unregistered destination files. If a name is occupied, use a fresh one, for example `nautical-model pull nautical-light-3b --name light-test`, then **Refresh**.
+- Under **Import an existing model**, choose **GGUF file** or **HF folder** and give it an unused name. **Import** can reassign an existing name. Keep the source in place. GGUF files under `/tmp` or `/var/tmp` are copied to managed storage. A Hugging Face folder needs a separately installed compatible vLLM runtime and a persistent location.
+- Stop the active model before removing it. **Remove** can delete an unshared GGUF under `~/.local/share/nautical/models/`. To keep the file and unregister its alias, run `nautical-model forget ALIAS` with the chosen name.
+- **Legacy Complete ISO only** shows terminal examples for earlier signed Complete media. The system Light and Full profiles from those installations are separate from named downloads.
 
-After a Desktop or no-model installation, expand **Models → Complete media guide** to see optional terminal commands for the original, already mounted read-only Complete ISO. The example path is `/mnt/complete`. Replace it with the actual mount root. `nautical-media list` checks signed manifests and reports sizes. An administrator can run `nautical-media add` for one component at a time and review the destination, size and confirmation prompt in an interactive terminal. Select Light, Full or GPU runtime in the guide to change the example. The app never runs these commands. After adding components, use **Refresh**, select a model and choose **Check launch**.
+### Choose a local engine
 
-Use **Settings → Assistant** to edit the master prompt, **Settings → Privacy** to control memory and history, and **Permissions** to inspect allowed operations and project activity. Open **Memory** in the main navigation to inspect or remove saved facts.
+**Models → Inference engine (Bring Your Own Engine)** sets the assistant's loopback HTTP endpoint and served model ID. For an existing trusted local server, review both values and choose **Apply to harness**. This leaves server startup, logging and forwarding under that provider's control. It may receive prompts, selected local evidence and prior turns. Use **Reset to Nautical Managed** to return to the default `nautical` alias on port 8787. The managed llama-server uses a private per-user key.
 
 ## Project inventory
 
@@ -88,7 +93,7 @@ The picker avoids desktop recent-file history. The app sends the selected path t
 
 ## On-demand checks
 
-**Models → Test running model** sends a few fixed sample requests to the local model server through `nautical-model check --json`. It never starts a model, uses chat history, executes a model-requested operation or changes a preference. Choose **Check launch** separately to validate files and launch options.
+**Models → Test running model** uses `nautical-model check --json` to check the `nautical` alias and send three fixed prompts to the managed port. Changing the assistant’s separate engine preference leaves this test target unchanged. It never starts a model, uses chat history, executes a model-requested operation or changes a preference. Choose **Check launch** separately to validate files and launch options.
 
 | Sample result | What to do |
 | --- | --- |
@@ -103,15 +108,19 @@ Both checks have a 105-second limit. Choose **Cancel check** to discard the resu
 
 ## Reading a diagnostic report
 
-Choose a mode in **Diagnostics** and select **Run check**. Each report opens on **All**. Checks needing attention come first, followed by unavailable checks and other observations. Select **Attention** or **Unavailable** to narrow the list. Use Tab to reach the filters, arrow keys to move between them and Space to select. Expand a check to see the recorded values or the reason a reading was unavailable.
+Choose **Quick overview**, **Full report**, **Graphics**, **Storage**, **Desktop**, **Boot** or **Local security** in **Diagnostics** and select **Run check**. **Last saved report** displays the existing report without collecting new readings. The schedule starts disabled. In **Scheduled checks**, choose **Enable** to save a daily Quick report or **Disable** to stop future checks.
 
-Filtering keeps expanded rows open and never repeats a check. **Copy report** copies the assistant’s original plain text for all checks, including hidden rows. Review it before sharing. The optional local model explanation is separate from the observations.
+The desktop shows **Docker** and Compose filters only when `/usr/bin/docker` is installed. Full skips containers unless you specify a Compose project. The optional check uses the current user’s local rootless Docker socket.
+
+Each report opens on **All**. Checks needing attention come first, followed by unavailable checks and other observations. Select **Attention** or **Unavailable** to narrow the list. Use Tab to reach the filters, arrow keys to move between them and Space to select. Expand a check to see the recorded values or the reason a reading was unavailable.
+
+Filtering keeps expanded rows open and never repeats a check. **Copy report** copies the assistant’s original plain text for all checks, including hidden rows. **Explain with the local model** sends bounded report data to the configured engine with tools disabled. Review the report for local details such as unit names before sharing it. Saving keeps the observations without the generated explanation.
 
 **Local security** checks selected packages, the local package database, firewall services and permissions on Nautical files. A local configuration edit can trigger a backup file warning even with zero altered files. If a checksum could not be calculated, the file contents remain unverified. A checksum mismatch means the current contents differ from the package record. Review intended changes before replacing files. Permission flags alone cannot establish a compromise. A service reading cannot show which firewall rules apply, and an unavailable reading leaves the service state unknown.
 
 ## Comparing diagnostic reports
 
-1. In **Diagnostics**, select a check. For Docker or Full, optionally enter a Compose project and service. These labels are independent of the current chat project. A service requires a project.
+1. In **Diagnostics**, select a check. If available, enter any desired Compose filters for Docker or Full. These labels are independent of the current chat project. A service requires a project.
 2. To create a reference, select **Save report locally** and choose **Run check**. Saving replaces the single report for your account. An enabled daily Quick check can also replace it.
 3. Later, choose the same mode and filters and select **Compare with saved report**. This separate action runs a fresh comparison once. It ignores the save and explanation checkboxes, leaves the file unchanged and never invokes the model. **Copy comparison** copies the displayed summary only.
 
@@ -119,7 +128,7 @@ A cleared attention flag alone cannot prove a repair. Choose **Last saved report
 
 ## Offline package updates
 
-Choose **Tools → Check for offline updates** on the installed system. The app runs `nautical-update status --json` to list installed versions and already mounted read-only ISO9660 roots. Discovery reads the mount table without opening the listed media. Choose **Preview** beside a matching Desktop or Complete release to run `nautical-update preview --media /mnt/release --json` with the selected mount root. The updater checks the signing key, package files, dependencies and installation profile. Status alone cannot verify a release.
+Choose **Tools → Check for offline updates** on the installed system. The app runs `nautical-update status --json` to list installed versions and already mounted read-only ISO9660 roots. Discovery reads the mount table without opening the listed media. Choose **Preview** beside a matching Desktop release or a supported legacy Complete release to run `nautical-update preview --media /mnt/release --json` with the selected mount root. The updater checks the signing key, package files, dependencies and installation profile. Status alone cannot verify a release.
 
 A verified preview shows the signer fingerprint, version changes or cache-only refresh, compressed package size and plan code when applicable. Compare against the selected ISO only. Status has a 30-second limit and preview has three minutes. Cancel the check or leave Tools to discard the result. No update runs automatically.
 
@@ -133,7 +142,7 @@ Press **Super+Shift+A** anywhere in Hyprland to trigger voice, or press and hold
 
 Optional wake listening is off initially. In **Settings → Privacy**, enable **Show local wake listening** and choose **Save settings**. Click the wake control in the chat composer. While the listening indicator is visible, say “Hey Nautical” followed by a short request or wait for the spoken cue. Listening stops after one request, cancellation, leaving chat, or 29 minutes. The helper checks successive four-second windows on the CPU, so pauses and background noise can affect recognition.
 
-The voice helper uses `arecord` with the default ALSA input, `whisper-cli` from whisper.cpp and a local English model. Install the model at `/usr/share/nautical/voice/ggml-base.en.bin` or set `NAUTICAL_WHISPER_MODEL` to a trusted local file. Use a whisper.cpp version that supports stdin with explicit text output to stdout. The app passes raw audio through memory and pipes. It does not create audio files or download models.
+The voice helper uses `arecord` with the default ALSA input, `whisper-cli` from whisper.cpp and a local English model. Preview 17 supplies `/usr/share/nautical/voice/ggml-base.en.bin`. For an alternative, set `NAUTICAL_WHISPER_MODEL` to a trusted local file. Use a whisper.cpp version that supports stdin with explicit text output to stdout. The app passes raw audio through memory and pipes. It does not create audio files or download models.
 
 ## Configuration and integration
 
