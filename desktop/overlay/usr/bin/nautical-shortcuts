@@ -77,6 +77,7 @@ def main(argv: list[str] | None = None) -> int:
                 "fuzzel",
                 "--dmenu",
                 "--prompt=✦ Shortcuts: ",
+                "--placeholder=Filter shortcuts",
                 "--width=72",
                 "--lines=16",
             ],

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -49,7 +50,16 @@ elif name == "cliphist":
         sys.exit(7)
 elif name == "wl-copy":
     Path("output").write_text(sys.stdin.read().strip())
-elif name != "nautical-settings":
+elif name == "hyprctl":
+    if args == ["-j", "activewindow"]:
+        print(os.environ["WINDOW"])
+elif name == "slurp":
+    print(os.environ.get("REGION", ""))
+elif name == "grim":
+    Path(args[-1]).write_text("sample")
+    if os.environ.get("GRIM_FAIL"):
+        sys.exit(1)
+elif name not in ("nautical-settings", "notify-send"):
     sys.exit(9)
 '''
 
@@ -64,7 +74,8 @@ class SessionLauncherTest(unittest.TestCase):
             "HOME": tmp.name, "PATH": tmp.name, "PYTHONDONTWRITEBYTECODE": "1",
             "XDG_SESSION_TYPE": "wayland", "DISPLAY": ":fixture", "WAYLAND_DISPLAY": "test",
         }
-        for name in ("nautical-settings", "nautical-clipboard-service", "fuzzel", "rofi", "cliphist", "wl-copy"):
+        for name in ("nautical-settings", "nautical-clipboard-service", "fuzzel", "rofi", "cliphist",
+                     "wl-copy", "hyprctl", "grim", "slurp", "notify-send"):
             stub = self.home / name
             stub.write_text(f"#!{sys.executable}\n" + STUB, encoding="utf-8")
             stub.chmod(0o700)
@@ -73,13 +84,44 @@ class SessionLauncherTest(unittest.TestCase):
 
     def launch(self, program, *args, **env):
         (self.home / "calls").write_text("")
-        runner = "/bin/sh" if program == "nautical-clipboard" else sys.executable
+        runner = sys.executable if program == "nautical-shortcuts" else "/bin/sh"
         result = subprocess.run(
             [runner, BIN / program, *args], cwd=self.home, env={**self.env, **env},
             check=True, timeout=10, capture_output=True, text=True,
         )
         self.assertEqual(result.stderr, "")
         return (self.home / "calls").read_text().splitlines(), result.stdout
+
+    def test_screenshot_respects_capture_scope_and_preserves_previous_files(self):
+        for binary in ("mkdir", "mktemp", "date", "rm"):
+            (self.home / binary).symlink_to(shutil.which(binary))
+        dest = self.home / "Pictures/Screenshots"
+        for raw in ("{}", "not json", '{"at":[0,0],"size":[0,20]}'):
+            with self.assertRaises(subprocess.CalledProcessError):
+                self.launch("nautical-screenshot", "window", WINDOW=raw)
+            self.assertNotIn("grim ", (self.home / "calls").read_text())
+        self.assertFalse(dest.exists())
+        calls, _ = self.launch("nautical-screenshot", "window",
+                               WINDOW='{"at":[-30,20],"size":[320,240]}')
+        self.assertTrue(any(c.startswith("grim -g -30,20 320x240 ") for c in calls))
+        self.assertIn("wl-copy --type image/png", calls)
+        calls, _ = self.launch("nautical-screenshot", "region", REGION="4,7 640x480")
+        self.assertTrue(any(c.startswith("grim -g 4,7 640x480 ") for c in calls))
+        calls, _ = self.launch("nautical-screenshot", "region")
+        self.assertEqual(calls, ["slurp"])
+        calls, _ = self.launch("nautical-screenshot", "screen")
+        self.assertTrue(calls[0].startswith(f"grim {dest}/"))
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.launch("nautical-screenshot", "screen", GRIM_FAIL="1")
+        self.assertNotIn("wl-copy", (self.home / "calls").read_text())
+        files = list(dest.glob("*.png"))
+        self.assertEqual(len(files), 3)
+        self.assertTrue(all(p.stat().st_mode & 0o077 == 0 for p in files))
+
+    def test_logout_uses_hyprland_dispatcher(self):
+        (self.home / "cat").symlink_to(shutil.which("cat"))
+        calls, _ = self.launch("nautical-power-menu", PICK="3", HYPRLAND_INSTANCE_SIGNATURE="test")
+        self.assertEqual(calls[-1], "hyprctl dispatch hl.dsp.exit()")
 
     def test_x11_routes_to_settings_without_reading_the_clipboard(self):
         for wayland_display in ("", "stale-socket"):

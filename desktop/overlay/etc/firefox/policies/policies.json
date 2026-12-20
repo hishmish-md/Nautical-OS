@@ -1,5 +1,8 @@
 {
   "policies": {
+    "OverrideFirstRunPage": "",
+    "DisableTelemetry": true,
+    "DisableFirefoxStudies": true,
     "Preferences": {
       "media.ffmpeg.vaapi.enabled": {
         "Value": true,

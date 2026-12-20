@@ -348,6 +348,16 @@ hl.window_rule({
     -- The GTK window uses the current monitor's available work area.
 })
 
+-- Keep the complete display editor above the floating Control Center.
+-- A tiled half-screen at 1280x800 clips its Apply button.
+hl.window_rule({
+    name = "nautical-displays",
+    match = { class = "^nwg-displays$" },
+    float = true,
+    center = true,
+    size = "94% 88%",
+})
+
 -- Standard utility dialogs
 hl.window_rule({
     name = "pavucontrol-float",
@@ -492,7 +502,9 @@ hl.on("hyprland.start", function()
         "dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE XDG_SESSION_DESKTOP HYPRLAND_INSTANCE_SIGNATURE QT_QPA_PLATFORM MOZ_ENABLE_WAYLAND LIBVA_DRIVER_NAME NVD_BACKEND MOZ_DISABLE_RDD_SANDBOX",
         "systemctl --user import-environment WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE XDG_SESSION_DESKTOP HYPRLAND_INSTANCE_SIGNATURE QT_QPA_PLATFORM MOZ_ENABLE_WAYLAND LIBVA_DRIVER_NAME NVD_BACKEND MOZ_DISABLE_RDD_SANDBOX",
         "nautical-session-init",
-        "(if systemctl --user cat hyprpolkitagent.service >/dev/null 2>&1; then systemctl --user start --no-block hyprpolkitagent.service; else /usr/lib/hyprpolkitagent >/dev/null 2>&1 & fi)",
+        -- A software-rendered guest can start hyprpolkitagent but fail to draw
+        -- its authentication prompt. Select a single agent before any request.
+        "if systemd-detect-virt --vm --quiet; then systemctl --user start --no-block nautical-vm-polkit.service; else systemctl --user start --no-block hyprpolkitagent.service; fi",
         "systemctl --user start --no-block swaync.service",
         "( (if grep -qwF 'nautical.snapshot=1' /proc/cmdline; then notify-send -u critical 'Temporary recovery session' 'System changes disappear on reboot. Home files persist. Restart to return to your installed system.'; fi) & )",
         "(waybar >/dev/null 2>&1 &)",

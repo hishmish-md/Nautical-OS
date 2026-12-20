@@ -177,6 +177,28 @@ class TestNauticalDesktop(unittest.TestCase):
         self.assertIn("blur = theme.blur_enabled", lua_text)
         self.assertTrue(check_balanced_braces(lua_text, lua=True))
 
+    def test_lock_layout_and_power_actions_use_hyprland_lua(self) -> None:
+        hypr = SKEL_CFG / "hypr"
+        lock = (hypr / "hyprlock.conf").read_text(encoding="utf-8")
+        self.assertIn("$LAYOUT", lock)
+        self.assertIn("text = $TIME", lock)
+        actions = (hypr / "hypridle.conf").read_text(encoding="utf-8")
+        on = """hyprctl dispatch 'hl.dsp.dpms({action = "on"})'"""
+        off = """hyprctl dispatch 'hl.dsp.dpms({action = "off"})'"""
+        for name, dispatcher in [("on-resume", on), ("after_sleep_cmd", on), ("on-timeout", off)]:
+            self.assertIn(f"{name} = {dispatcher}", actions)
+        power = (BIN_DIR / "nautical-power-menu").read_text(encoding="utf-8")
+        self.assertIn("exec hyprctl dispatch 'hl.dsp.exit()'", power)
+        for name in ("nautical-clipboard", "nautical-power-menu", "nautical-shortcuts"):
+            self.assertIn("--placeholder=", (BIN_DIR / name).read_text(encoding="utf-8"))
+
+    def test_terminal_idle_and_remote_control_defaults(self) -> None:
+        config = (SKEL_CFG / "kitty" / "kitty.conf").read_text(encoding="utf-8")
+        options = dict(line.strip().split(maxsplit=1) for line in config.splitlines()
+                       if line.strip() and not line.lstrip().startswith("#"))
+        self.assertEqual(options["cursor_blink_interval"], "0")
+        self.assertEqual(options["allow_remote_control"], "no")
+
     def test_privacy_first_clipboard_service_and_picker(self) -> None:
         clip_mod = load_python_module_from_path("nautical_clip_svc", BIN_DIR / "nautical-clipboard-service")
         backend = load_python_module_from_path("nautical_settings_backend_clip", LIB_DIR / "settings_backend.py")
@@ -271,6 +293,20 @@ class TestNauticalDesktop(unittest.TestCase):
         self.assertEqual(wb["custom/voice"].get("signal"), 9)
         self.assertNotIn("interval", wb["custom/voice"])
 
+    def test_hyprland_selects_a_single_vm_compatible_authentication_agent(self) -> None:
+        config = (SKEL_CFG / "hypr" / "hyprland.lua").read_text(encoding="utf-8")
+        self.assertIn(
+            "if systemd-detect-virt --vm --quiet; then systemctl --user start --no-block "
+            "nautical-vm-polkit.service; else systemctl --user start --no-block hyprpolkitagent.service; fi",
+            config,
+        )
+        unit = OVERLAY / "usr/lib/systemd/user/nautical-vm-polkit.service"
+        service = unit.read_text(encoding="utf-8")
+        self.assertIn("ExecStart=/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1", service)
+        self.assertIn("PartOf=graphical-session.target", service)
+        self.assertNotIn("WantedBy=", service)
+        self.assertIn("polkit-gnome", (ROOT / "packages.txt").read_text(encoding="utf-8").splitlines())
+
     def test_single_notification_daemon_and_nvidia_vaapi_firefox_defaults(self) -> None:
         pkgs = (ROOT / "packages.txt").read_text(encoding="utf-8").splitlines()
         self.assertNotIn("dunst", pkgs)
@@ -287,11 +323,15 @@ class TestNauticalDesktop(unittest.TestCase):
         )
         self.assertIn('parts[2] == "disable"', lua_text)
         self.assertIn('key == "transform"', lua_text)
+        self.assertIn('match = { class = "^nwg-displays$" }', lua_text)
         self.assertIn('LIBVA_DRIVER_NAME', lua_text)
         self.assertIn('NVD_BACKEND', lua_text)
         self.assertIn('MOZ_DISABLE_RDD_SANDBOX', lua_text)
 
         policies = json.loads((OVERLAY / "etc" / "firefox" / "policies" / "policies.json").read_text(encoding="utf-8"))
+        self.assertEqual(policies["policies"]["OverrideFirstRunPage"], "")
+        self.assertTrue(policies["policies"]["DisableTelemetry"])
+        self.assertTrue(policies["policies"]["DisableFirefoxStudies"])
         prefs = policies["policies"]["Preferences"]
         self.assertTrue(prefs["media.ffmpeg.vaapi.enabled"]["Value"])
         self.assertTrue(prefs["media.rdd-ffmpeg.enabled"]["Value"])

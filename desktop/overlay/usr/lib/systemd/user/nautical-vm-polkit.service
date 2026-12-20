@@ -1,0 +1,13 @@
+[Unit]
+Description=Nautical virtual desktop authentication agent
+PartOf=graphical-session.target
+After=graphical-session.target
+ConditionEnvironment=WAYLAND_DISPLAY
+ConditionEnvironment=HYPRLAND_INSTANCE_SIGNATURE
+
+[Service]
+ExecStart=/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1
+Slice=session.slice
+TimeoutStopSec=5
+Restart=on-failure
+RestartSec=2

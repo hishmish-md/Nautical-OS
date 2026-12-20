@@ -1,32 +1,35 @@
 #!/usr/bin/env sh
-# Nautical OS — Wayland screenshot utility (region | screen | window)
+# Nautical OS — Wayland screenshots (region | screen | window)
 
 set -eu
+umask 077
 
-MODE="${1:-region}"
-OUT_DIR="${XDG_PICTURES_DIR:-$HOME/Pictures}/Screenshots"
-mkdir -p "$OUT_DIR"
-FILE="$OUT_DIR/nautical-$(date +%Y%m%d-%H%M%S).png"
+report_failure() {
+    notify-send -a "Nautical OS" "Screenshot unavailable" "$1" 2>/dev/null || true
+    exit 1
+}
 
-case "$MODE" in
+case "${1:-region}" in
     region)
-        GEOM="$(slurp)" || exit 0
-        grim -g "$GEOM" "$FILE"
+        geometry="$(slurp)" || exit 0
+        [ -n "$geometry" ] || exit 0
+        set -- -g "$geometry"
         ;;
     screen)
-        grim "$FILE"
+        set --
         ;;
     window)
-        if command -v hyprctl >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then
-            GEOM="$(hyprctl activewindow -j | python3 -c 'import json,sys; d=json.load(sys.stdin); print(f"{d[\"at\"][0]},{d[\"at\"][1]} {d[\"size\"][0]}x{d[\"size\"][1]}")' 2>/dev/null || true)"
-            if [ -n "$GEOM" ]; then
-                grim -g "$GEOM" "$FILE"
-            else
-                grim "$FILE"
-            fi
-        else
-            grim "$FILE"
-        fi
+        # Never substitute a full desktop if the requested window cannot be found.
+        geometry="$(hyprctl -j activewindow | python3 -c '
+import json, sys
+window = json.load(sys.stdin)
+x, y = window["at"]
+width, height = window["size"]
+if not all(type(n) is int for n in (x, y, width, height)) or min(width, height) <= 0:
+    sys.exit(1)
+print(f"{x},{y} {width}x{height}")
+' 2>/dev/null)" || report_failure "Focus a window, then try again."
+        set -- -g "$geometry"
         ;;
     *)
         printf 'Usage: nautical-screenshot [region|screen|window]\n' >&2
@@ -34,11 +37,17 @@ case "$MODE" in
         ;;
 esac
 
-if [ -f "$FILE" ]; then
-    if command -v wl-copy >/dev/null 2>&1; then
-        wl-copy < "$FILE"
-    fi
-    if command -v notify-send >/dev/null 2>&1; then
-        notify-send -a "Nautical OS" -i "$FILE" "Screenshot saved" "Copied to clipboard and saved to $FILE"
-    fi
+out="${XDG_PICTURES_DIR:-$HOME/Pictures}/Screenshots"
+mkdir -p -- "$out" || report_failure "The screenshot folder is unavailable."
+file="$(mktemp -- "$out/nautical-$(date +%Y%m%d-%H%M%S)-XXXXXX.png")" ||
+    report_failure "Could not create the screenshot file."
+if ! grim "$@" "$file" || [ ! -s "$file" ]; then
+    rm -f -- "$file"
+    report_failure "Capture failed. Check that the selected area is visible."
 fi
+if wl-copy --type image/png < "$file"; then
+    message="Copied to clipboard and saved to $file"
+else
+    message="Saved to $file. Clipboard copy failed."
+fi
+notify-send -a "Nautical OS" -i "$file" "Screenshot saved" "$message" 2>/dev/null || true

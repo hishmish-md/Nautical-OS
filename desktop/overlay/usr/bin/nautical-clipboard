@@ -21,7 +21,7 @@ sys.exit(0 if json.load(sys.stdin).get("enabled") is True else 1)
 ' 2>/dev/null; then
     open='Open Nautical Settings to enable history'
     choice="$(printf '%s\n%s\n' "$open" 'Keep clipboard history off' |
-        fuzzel --dmenu --prompt='Clipboard (off): ' --width=52 --lines=2)" || exit 0
+        fuzzel --dmenu --placeholder='Filter items' --prompt='Clipboard (off): ' --width=52 --lines=2)" || exit 0
     if [ "$choice" = "$open" ]; then
         exec nautical-settings --page privacy
     fi
@@ -34,10 +34,10 @@ if [ -f "$db" ]; then
     choice="$({
         printf '%s\n' "$manage"
         cliphist -db-path "$db" list 2>/dev/null
-    } | fuzzel --dmenu --prompt='Clipboard: ' --width=60 --lines=12)" || exit 0
+    } | fuzzel --dmenu --placeholder='Filter items' --prompt='Clipboard: ' --width=60 --lines=12)" || exit 0
 else
     choice="$(printf '%s\n%s\n' "$manage" 'No saved items yet' |
-        fuzzel --dmenu --prompt='Clipboard: ' --width=52 --lines=2)" || exit 0
+        fuzzel --dmenu --placeholder='Filter items' --prompt='Clipboard: ' --width=52 --lines=2)" || exit 0
 fi
 
 # Menu commands must match the full line. A copied text snippet can contain

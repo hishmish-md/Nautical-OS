@@ -33,6 +33,7 @@ pipewire-alsa
 pipewire-jack
 pipewire-pulse
 playerctl
+polkit-gnome
 python
 python-gobject
 qt5-wayland
