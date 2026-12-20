@@ -41,7 +41,7 @@ class Header:
         require(size <= cap, "Oversized GGUF string")
         return self.take(size)
 
-    def field(self, kind):
+    def field(self, kind, key=None):
         if kind in SCALARS:
             return self.number(SCALARS[kind])
         if kind == 8:
@@ -50,14 +50,20 @@ class Header:
         element, n = self.number("I"), self.number("Q")
         require(n <= 2_000_000, "Unreasonable GGUF array length")
         if element == 8:
-            for _ in range(n):
-                self.string(1024 * 1024)
+            for index in range(n):
+                word = self.string(1024 * 1024)
+                if key == "tokenizer.ggml.tokens" and word == b"</s>":
+                    require(self.end_marker is None, "Duplicate GGUF control marker")
+                    self.end_marker = index
         else:
             require(element in SCALARS, "Unsupported GGUF array type")
+            if key == "tokenizer.ggml.token_type":
+                self.token_types = (element, n, self.stream.tell())
             self.take(n * struct.calcsize("<" + SCALARS[element]))
         return element, n
 
     def metadata(self, count):
+        self.end_marker = self.token_types = None
         require(0 < count <= 4096, "Invalid GGUF metadata count")
         seen = set()
         result = {}
@@ -67,7 +73,7 @@ class Header:
             key = self.string(512).decode("utf-8")
             require(key and key not in seen, "Missing or duplicate GGUF key")
             seen.add(key)
-            val = self.field(self.number("I"))
+            val = self.field(self.number("I"), key)
             if key in needed:
                 result[key] = val
         return result
@@ -91,6 +97,32 @@ class Header:
             spans.append((offset, math.prod(dims) // block * size))
         require(TYPES[precision][1] in formats, "Main GGUF quantization type is absent")
         return names, spans
+
+
+def normalize_new_export(path):
+    """Apply llama.cpp's </s> treatment to new Qwen output before recording its hash."""
+    require(path.name == "partial.gguf" and regular(path) and path.stat().st_nlink == 1,
+            "Expected a private staging file named partial.gguf with no other hard links")
+    with path.open("r+b") as stream:
+        header = Header(stream, path.stat().st_size)
+        require(header.take(4) == b"GGUF" and header.number("I") == 3, "Expected little-endian GGUF v3")
+        header.number("Q")  # tensor count is checked by inspect()
+        meta = header.metadata(header.number("Q"))
+        require(meta.get("general.architecture") == b"qwen2", "Unexpected GGUF architecture")
+        if header.end_marker is None:
+            return
+        require(header.token_types is not None, "Missing GGUF token types")
+        kind, count, offset = header.token_types
+        require(kind == 5 and meta.get("tokenizer.ggml.tokens") == (8, count),
+                "Expected one int32 type per token")
+        offset += 4 * header.end_marker
+        stream.seek(offset)
+        old = header.number("i")
+        require(old in (1, 3), "Unexpected type for </s> in GGUF")
+        if old == 1:
+            # NORMAL -> CONTROL. Preserve token IDs, Qwen EOS, chat template and tensors.
+            stream.seek(offset)
+            stream.write(struct.pack("<i", 3))
 
 
 def inspect(path, precision, config, chat_sha256):

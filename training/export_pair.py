@@ -197,6 +197,7 @@ def convert(args, kit):
     execute(command, dest, args.threads)
     if args.action == "f16":
         require(inventory_digest(inventory(src)) == merged["inventory_sha256"], "Merge changed during conversion")
+    gguf_check.normalize_new_export(partial)
     record = gguf_check.inspect(partial, precision, merged["shape"], merged["chat_sha256"])
     receipt["stage"] = args.action
     receipt["f16" if args.action == "f16" else "gguf"] = record

@@ -33,13 +33,16 @@ def raw_string(s):
     return struct.pack("<Q", len(data)) + data
 
 
-def gguf(precision, *, template=CHAT, architecture="qwen2", overlap=False):
+def gguf(precision, *, template=CHAT, architecture="qwen2", overlap=False, marker_type=None):
     """A small but structurally complete GGUF v3 header and aligned matrices."""
     ftype, dtype = gguf_check.TYPES[precision]
     fields = [("general.architecture", 8, raw_string(architecture)),
               ("general.file_type", 4, struct.pack("<I", ftype)),
               ("tokenizer.chat_template", 8, raw_string(template)),
               ("tokenizer.ggml.tokens", 9, struct.pack("<IQ", 8, 2) + raw_string("a") + raw_string("b"))]
+    if marker_type is not None:
+        fields[-1] = ("tokenizer.ggml.tokens", 9, struct.pack("<IQ", 8, 2) + raw_string("a") + raw_string("</s>"))
+        fields.append(("tokenizer.ggml.token_type", 9, struct.pack("<IQii", 5, 2, 1, marker_type)))
     fields.extend((name, 4, struct.pack("<I", SHAPE[attr])) for name, attr in gguf_check.SHAPE.items())
     data = b"GGUF" + struct.pack("<IQQ", 3, 3, len(fields))
     for key, kind, value in fields:
@@ -83,6 +86,22 @@ def model(root, tier, kind, lock):
     (folder / "model.safetensors").write_bytes(tensor("model.layers.0.fake.weight"))
     sums(folder)
     return folder
+
+
+class MetadataTests(unittest.TestCase):
+    def test_only_normalize_new_control_token_type(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            partial = Path(tmp) / "partial.gguf"
+            partial.write_bytes(gguf("F16", marker_type=1))
+            for _ in range(2):
+                gguf_check.normalize_new_export(partial)
+                self.assertEqual(partial.read_bytes(), gguf("F16", marker_type=3))
+            partial.write_bytes(gguf("F16", marker_type=2))
+            with self.assertRaisesRegex(ValueError, "Unexpected type"):
+                gguf_check.normalize_new_export(partial)
+            release = partial.rename(Path(tmp) / "full.gguf")
+            with self.assertRaisesRegex(ValueError, "staging"):
+                gguf_check.normalize_new_export(release)
 
 
 class ExportPair(unittest.TestCase):

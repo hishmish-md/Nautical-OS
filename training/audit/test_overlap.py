@@ -6,6 +6,7 @@ import copy
 import importlib.util
 import io
 import json
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 import unittest
@@ -15,7 +16,8 @@ OVERLAP_PATH = Path(__file__).resolve().parent / "overlap.py"
 _SPEC = importlib.util.spec_from_file_location("nautical_audit_overlap", OVERLAP_PATH)
 assert _SPEC is not None and _SPEC.loader is not None
 overlap = importlib.util.module_from_spec(_SPEC)
-_SPEC.loader.exec_module(overlap)
+with patch.dict(sys.modules, {_SPEC.name: overlap}):
+    _SPEC.loader.exec_module(overlap)
 
 
 def _assistant_json(decision: str, operation: str | None = None) -> str:

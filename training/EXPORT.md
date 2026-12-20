@@ -275,6 +275,8 @@ Keep the private receipt with the [model review card](cards/LIGHT.md) or [Full r
 - If a license, version, geometry, provenance or digest check fails, recover the trusted source or rebuild the affected branch. The locks and receipts establish consistency relative to trusted digests. They cannot establish authorship, data rights or identical numerical outputs across hardware.
 - Run `python3 -B -m unittest discover -s training/tests -p test_export_pair.py -v` to exercise the complete handoff with synthetic files. The fixture converter creates tiny binary layouts in a temporary directory. It never starts a model.
 
-## Next `HishMish/nautical-full-7b` GGUF Re-Export Reminder (`POLISH-07`)
+## GGUF control markers in new exports
 
-- Inspect and fix the `llama-server` control-token metadata warning on token `128247` (`</s>`) when re-exporting `HishMish/nautical-full-7b` from FP16 to GGUF (confirm EOS/control token flags in tokenizer metadata match the Qwen2.5 template).
+Both existing Qwen2.5 GGUF downloads contain a literal `</s>` with type NORMAL at token 128247. The runtime overrides this type when loading. The signed catalog continues to identify the original files.
+
+At conversion and quantization, `export_pair.py` locates the literal by value and sets its type to CONTROL on the private staging file before validation and hashing. The Qwen EOS ID, chat template and tensors stay unchanged. Check for the absence of the warning and retest chat and stop behavior when qualifying a new export. Keep the original releases and receipts intact.
