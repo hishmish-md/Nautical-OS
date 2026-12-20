@@ -86,10 +86,36 @@ fn curl_executable(paths: &RuntimePaths) -> Result<PathBuf> {
     Ok(curl)
 }
 
+// The UI cancels the model manager. Stop its download child too, so it
+// cannot keep writing a partial file after the manager releases its lock.
+fn curl_command(curl: &Path) -> Command {
+    let mut command = Command::new(curl);
+    command.env_remove("HF_TOKEN");
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::process::CommandExt;
+        let parent = std::process::id();
+        // SAFETY: only perform Linux system calls between fork and exec.
+        unsafe {
+            command.pre_exec(move || {
+                if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL, 0, 0, 0) != 0 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                if libc::getppid() as u32 != parent {
+                    return Err(std::io::Error::from_raw_os_error(libc::ECANCELED));
+                }
+                Ok(())
+            });
+        }
+    }
+    command
+}
+
 fn run_curl_to_stdout(curl: &Path, url: &str, token: Option<&str>) -> Result<Vec<u8>> {
     let cfg = format_curl_config(url, token)?;
-    let mut child = Command::new(curl)
+    let mut child = curl_command(curl)
         .args([
+            "--disable",
             "--fail",
             "--silent",
             "--show-error",
@@ -130,24 +156,37 @@ fn run_curl_to_stdout(curl: &Path, url: &str, token: Option<&str>) -> Result<Vec
     Ok(out.stdout)
 }
 
-fn run_curl_to_file(curl: &Path, url: &str, token: Option<&str>, dest: &Path) -> Result<()> {
+fn run_curl_to_file(
+    curl: &Path,
+    url: &str,
+    token: Option<&str>,
+    dest: &Path,
+    resume: bool,
+) -> Result<()> {
     let cfg = format_curl_config(url, token)?;
-    let mut child = Command::new(curl)
-        .args([
-            "--fail",
-            "--silent",
-            "--show-error",
-            "--location",
-            "--proto",
-            "=https",
-            "--proto-redir",
-            "=https",
-            "--continue-at",
-            "-",
-            "--connect-timeout",
-            "20",
-            "--output",
-        ])
+    let mut command = curl_command(curl);
+    command.args([
+        "--disable",
+        "--fail",
+        "--silent",
+        "--show-error",
+        "--location",
+        "--proto",
+        "=https",
+        "--proto-redir",
+        "=https",
+        "--speed-time",
+        "120",
+        "--speed-limit",
+        "1024",
+        "--connect-timeout",
+        "20",
+    ]);
+    if resume {
+        command.args(["--continue-at", "-"]);
+    }
+    let mut child = command
+        .arg("--output")
         .arg(dest)
         .args(["-K", "-"])
         .stdin(Stdio::piped())
@@ -207,9 +246,8 @@ pub fn select_gguf_from_siblings(repo: &str, files: &[String]) -> Result<String>
 }
 
 fn parse_siblings_json(bytes: &[u8]) -> Result<Vec<String>> {
-    let value: Value = serde_json::from_slice(bytes).map_err(|e| {
-        NauticalError::Service(format!("invalid Hugging Face metadata JSON: {e}"))
-    })?;
+    let value: Value = serde_json::from_slice(bytes)
+        .map_err(|e| NauticalError::Service(format!("invalid Hugging Face metadata JSON: {e}")))?;
     let arr = value["siblings"].as_array().ok_or_else(|| {
         NauticalError::Service("Hugging Face metadata response is missing 'siblings'".into())
     })?;
@@ -264,7 +302,12 @@ fn resolved_source(
             Some(n) => validate_custom_name(n)?,
             None => entry.id.clone(),
         };
-        let pinned_sha = if opts.file.is_none() && revision == entry.revision {
+        if entry.sha256.is_some() && (file != entry.file || revision != entry.revision) {
+            return Err(NauticalError::InvalidArgs(
+                "Use --repo with a different alias to download a different file or revision of a pinned model".into(),
+            ));
+        }
+        let pinned_sha = if file == entry.file && revision == entry.revision {
             entry.sha256.clone()
         } else {
             None
@@ -306,24 +349,16 @@ fn resolved_source(
     Ok((alias, repo, file, revision, None, None))
 }
 
-fn ensure_private_dir(dir: &Path) -> Result<()> {
-    fs::create_dir_all(dir).map_err(|e| {
-        NauticalError::io(
-            format!("failed to create directory '{}'", dir.display()),
-            e,
-        )
-    })?;
+pub(crate) fn ensure_private_dir(dir: &Path) -> Result<()> {
+    let mut builder = fs::DirBuilder::new();
     #[cfg(unix)]
     {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).map_err(|e| {
-            NauticalError::io(
-                format!("failed to set permissions on '{}'", dir.display()),
-                e,
-            )
-        })?;
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o700);
     }
-    Ok(())
+    builder.recursive(true).create(dir).map_err(|e| {
+        NauticalError::io(format!("failed to create directory '{}'", dir.display()), e)
+    })
 }
 
 fn write_sidecar(dest: &Path, entry: &CatalogEntry, revision: &str) -> Result<()> {
@@ -335,12 +370,10 @@ fn write_sidecar(dest: &Path, entry: &CatalogEntry, revision: &str) -> Result<()
         "source": format!("hf:{}/{}:{}", entry.repo, entry.file, revision),
         "version": revision,
     });
-    fs::write(&sidecar, serde_json::to_vec_pretty(&payload).unwrap_or_default()).map_err(|e| {
-        NauticalError::io(
-            format!("failed to write sidecar metadata '{}'", sidecar.display()),
-            e,
-        )
-    })
+    crate::config::atomic_write(
+        &sidecar,
+        &serde_json::to_vec_pretty(&payload).unwrap_or_default(),
+    )
 }
 
 pub fn pull_from_huggingface(
@@ -350,6 +383,14 @@ pub fn pull_from_huggingface(
 ) -> Result<PulledModel> {
     let curl = curl_executable(paths)?;
     let user_dir = paths.user_model_dir();
+    ensure_private_dir(&user_dir)?;
+    let user_dir = fs::canonicalize(&user_dir)
+        .map_err(|e| NauticalError::io("cannot resolve managed model directory", e))?;
+    if crate::validate::is_private_tmp_path(&user_dir) {
+        return Err(NauticalError::SecurityViolation(
+            "Move the managed model directory outside /tmp and /var/tmp (PrivateTmp=yes).".into(),
+        ));
+    }
     pull_with_curl(opts, paths, token, &curl, &user_dir)
 }
 
@@ -361,7 +402,9 @@ fn pull_with_curl(
     user_dir: &Path,
 ) -> Result<PulledModel> {
     let catalog = load_catalog(paths)?;
-    let env_token = std::env::var("HF_TOKEN").ok().filter(|s| !s.trim().is_empty());
+    let env_token = std::env::var("HF_TOKEN")
+        .ok()
+        .filter(|s| !s.trim().is_empty());
     let effective_token = token.or(env_token.as_deref());
 
     let (alias, repo, file, revision, pinned_sha, catalog_meta) =
@@ -373,7 +416,39 @@ fn pull_with_curl(
     let part = user_dir.join(format!("{alias}.gguf.part"));
     let url = build_hf_download_url(&repo, &revision, &file);
 
-    run_curl_to_file(curl, &url, effective_token, &part)?;
+    // Keep concurrent downloads from interleaving data or replacing a sibling
+    // profile's configuration. The OS releases the lock after cancellation.
+    let transfer = fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(user_dir.join(".download.lock"))
+        .map_err(|e| NauticalError::io("cannot open the download lock", e))?;
+    transfer.try_lock().map_err(|_| NauticalError::Service(
+        "A model download is already in progress. Wait for it to finish before starting another.".into()
+    ))?;
+    if let Ok(meta) = part.symlink_metadata() {
+        #[cfg(unix)]
+        let linked = std::os::unix::fs::MetadataExt::nlink(&meta) != 1;
+        #[cfg(not(unix))]
+        let linked = false;
+        if !meta.is_file() || linked {
+            return Err(NauticalError::SecurityViolation(
+                "invalid partial download path".into(),
+            ));
+        }
+    }
+    // A custom mutable URL without a pinned hash can change between
+    // attempts. Never splice a previous partial download onto such a file.
+    let resume = pinned_sha.is_some() && part.is_file();
+    if let Err(err) = run_curl_to_file(curl, &url, effective_token, &part, resume) {
+        // A cancelled download may already have reached EOF, in which case
+        // the server can reject the range. Only a matching pinned file may
+        // proceed to validation when the transport failed.
+        if !resume || crate::checksum::sha256_file(&part).ok().as_ref() != pinned_sha.as_ref() {
+            return Err(err);
+        }
+    }
 
     let inspection = match inspect_gguf_payload(&part) {
         Ok(info) => info,
@@ -417,10 +492,7 @@ fn pull_with_curl(
     }
 
     let canonical = fs::canonicalize(&dest).map_err(|e| {
-        NauticalError::io(
-            format!("failed to canonicalize '{}'", dest.display()),
-            e,
-        )
+        NauticalError::io(format!("failed to canonicalize '{}'", dest.display()), e)
     })?;
     let final_checksums = if checksums.is_empty() {
         BTreeMap::new()
@@ -453,8 +525,10 @@ fn pull_with_curl(
             source_repo: Some(repo.clone()),
             source_file: Some(file.clone()),
             source_revision: Some(revision.clone()),
-            verified_size: None,
-            verified_mtime_secs: None,
+            verification_stamp: crate::checksum::verification_stamp(
+                &canonical,
+                Some(&final_checksums),
+            ),
         },
     );
     if set_as_default {
@@ -527,9 +601,10 @@ mod tests {
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let tmp = std::env::temp_dir().join(format!("nautical-pull-test-{}-{nanos}", std::process::id()));
+        let tmp =
+            std::env::temp_dir().join(format!("nautical-pull-test-{}-{nanos}", std::process::id()));
         let user_dir = tmp.join("models");
-        let sys_catalog = tmp.join("catalog.toml");
+        let sys_catalog = tmp.join("model-catalog.toml");
         fs::create_dir_all(&tmp).unwrap();
 
         let mut payload = Vec::new();
@@ -555,7 +630,7 @@ mod tests {
         fs::write(
             &sys_catalog,
             r#"
-[[model]]
+[[models]]
 id = "nautical-light-3b"
 name = "Nautical Light 3B"
 repo = "HishMish/nautical-light-3b"
@@ -600,6 +675,55 @@ revision = "main"
         let cfg = UserConfig::load(&paths).unwrap();
         assert_eq!(cfg.active_custom.as_deref(), Some("nautical-light-3b"));
         assert!(cfg.custom_models.contains_key("nautical-light-3b"));
+
+        let entry = &cfg.custom_models["nautical-light-3b"];
+        assert!(entry.verification_stamp.is_some());
+        let catalog = fs::read_to_string(&sys_catalog).unwrap();
+        let pinned = PullOptions {
+            catalog_id: Some(entry.name.clone()),
+            repo: None,
+            file: None,
+            revision: None,
+            no_checksum: true,
+            ..opts.clone()
+        };
+        fs::write(
+            &sys_catalog,
+            format!("{catalog}sha256 = \"{}\"\n", "0".repeat(64)),
+        )
+        .unwrap();
+        let result = pull_with_curl(&pinned, &paths, None, &mock_curl, &user_dir);
+        assert!(matches!(
+            result,
+            Err(NauticalError::ChecksumMismatch { .. })
+        ));
+        assert_eq!(fs::read(&final_path).unwrap(), payload);
+        assert!(!part_path.exists());
+        fs::write(
+            &sys_catalog,
+            format!(
+                "{catalog}sha256 = \"{}\"\n",
+                crate::checksum::sha256_bytes(&payload)
+            ),
+        )
+        .unwrap();
+        let sidecar = user_dir.join("nautical-light-3b.gguf.nautical-model.json");
+        let preserved = tmp.join("untouched.txt");
+        fs::write(&preserved, "unchanged").unwrap();
+        std::os::unix::fs::symlink(&preserved, &sidecar).unwrap();
+        let verified = pull_with_curl(&pinned, &paths, None, &mock_curl, &user_dir).unwrap();
+        assert_eq!(fs::read_to_string(&preserved).unwrap(), "unchanged");
+        assert!(!sidecar.is_symlink());
+        assert_eq!(verified.checksums.len(), 1);
+        let lock = fs::File::open(user_dir.join(".download.lock")).unwrap();
+        lock.try_lock().unwrap();
+        let err = pull_with_curl(&pinned, &paths, None, &mock_curl, &user_dir).unwrap_err();
+        assert!(err.to_string().contains("already in progress"));
+        drop(lock);
+        std::os::unix::fs::symlink(&final_path, &part_path).unwrap();
+        assert!(pull_with_curl(&pinned, &paths, None, &mock_curl, &user_dir).is_err());
+        assert_eq!(fs::read(&final_path).unwrap(), payload);
+        fs::remove_file(&part_path).unwrap();
 
         // Negative case: invalid GGUF magic must still reject and remove .gguf.part.
         fs::write(&payload_src, b"NOT-A-GGUF-PAYLOAD-0123456789").unwrap();

@@ -127,7 +127,9 @@ impl RuntimePaths {
 fn default_api_key_path() -> PathBuf {
     if let Some(xdg_state) = env::var_os("XDG_STATE_HOME") {
         if !xdg_state.is_empty() {
-            return PathBuf::from(xdg_state).join("nautical").join("model-api-key");
+            return PathBuf::from(xdg_state)
+                .join("nautical")
+                .join("model-api-key");
         }
     }
     home_dir()
@@ -143,11 +145,16 @@ pub fn read_local_api_key(path: &Path) -> Option<String> {
     if !meta.is_file() || meta.len() == 0 || meta.len() > 256 {
         return None;
     }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if meta.mode() & 0o077 != 0 || meta.nlink() != 1 {
+            return None;
+        }
+    }
     let raw = fs::read_to_string(path).ok()?;
     let trimmed = raw.trim();
-    if trimmed.len() >= 32
-        && trimmed.len() <= 128
-        && trimmed.bytes().all(|b| b.is_ascii_hexdigit())
+    if trimmed.len() >= 32 && trimmed.len() <= 128 && trimmed.bytes().all(|b| b.is_ascii_hexdigit())
     {
         Some(trimmed.to_owned())
     } else {
@@ -163,34 +170,46 @@ pub fn ensure_local_api_key(path: &Path) -> Result<String> {
     let parent = path.parent().ok_or_else(|| {
         NauticalError::Config(format!("invalid API key path '{}'", path.display()))
     })?;
-    fs::create_dir_all(parent).map_err(|e| {
-        NauticalError::io(
-            format!("failed to create directory '{}'", parent.display()),
-            e,
-        )
-    })?;
+    if path.symlink_metadata().is_ok() {
+        return Err(NauticalError::SecurityViolation(format!(
+            "invalid or non-private local API key at '{}'. Use a private regular file (mode 0600) or move it aside before restarting.",
+            path.display()
+        )));
+    }
+    let mut builder = fs::DirBuilder::new();
     #[cfg(unix)]
     {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = fs::set_permissions(parent, fs::Permissions::from_mode(0o700));
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o700);
     }
+    builder
+        .recursive(true)
+        .create(parent)
+        .map_err(|e| NauticalError::io("failed to create the API key directory", e))?;
     let mut entropy = [0u8; 32];
     let mut rng = fs::File::open("/dev/urandom")
         .map_err(|e| NauticalError::io("failed to open /dev/urandom for API key", e))?;
     rng.read_exact(&mut entropy)
         .map_err(|e| NauticalError::io("failed to read randomness for API key", e))?;
     let hex: String = entropy.iter().map(|b| format!("{b:02x}")).collect();
-    let tmp = path.with_extension("tmp");
-    fs::write(&tmp, format!("{hex}\n"))
-        .map_err(|e| NauticalError::io("failed to write temporary API key", e))?;
+    // Create with restricted permissions from the first byte. A second start
+    // cannot replace the first process's credential or follow an existing link.
+    let mut create = fs::OpenOptions::new();
     #[cfg(unix)]
     {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(&tmp, fs::Permissions::from_mode(0o600))
-            .map_err(|e| NauticalError::io("failed to set 0600 on API key", e))?;
+        use std::os::unix::fs::OpenOptionsExt;
+        create.mode(0o600);
     }
-    fs::rename(&tmp, path)
-        .map_err(|e| NauticalError::io("failed to finalize API key file", e))?;
+    let mut file = create
+        .create_new(true)
+        .write(true)
+        .open(path)
+        .map_err(|e| NauticalError::io("failed to create the local API key", e))?;
+    use std::io::Write;
+    if let Err(e) = writeln!(file, "{hex}") {
+        let _ = fs::remove_file(path);
+        return Err(NauticalError::io("failed to write the local API key", e));
+    }
     Ok(hex)
 }
 
@@ -207,7 +226,10 @@ fn default_user_config_path() -> PathBuf {
             return PathBuf::from(xdg).join("nautical").join("model.toml");
         }
     }
-    home_dir().join(".config").join("nautical").join("model.toml")
+    home_dir()
+        .join(".config")
+        .join("nautical")
+        .join("model.toml")
 }
 
 fn default_user_model_dir() -> PathBuf {

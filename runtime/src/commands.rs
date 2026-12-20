@@ -10,9 +10,7 @@ use crate::check::{run_check, write_human_report, CheckLimits};
 use crate::checksum::{
     compute_model_checksums, verify_checksum_map, verify_directory_manifest, verify_gguf_sidecar,
 };
-use crate::cli::{
-    Command, ConfigAction, ImportOptions, PullOptions, StartOptions, StartTarget,
-};
+use crate::cli::{Command, ConfigAction, ImportOptions, PullOptions, StartOptions, StartTarget};
 use crate::config::{
     now_epoch_secs, CustomModelEntry, ModelFormat, Preferences, ProviderPreference, RuntimeState,
     UserConfig,
@@ -22,8 +20,8 @@ use crate::http_probe::{
     check_health, check_port_open, fetch_metrics, parse_activity_metrics, HealthStatus,
 };
 use crate::paths::{
-    ensure_local_api_key, RuntimePaths, LOOPBACK_HOST, SERVED_MODEL_ALIAS,
-    SYSTEMD_IDLE_TIMER_NAME, SYSTEMD_SERVICE_NAME,
+    ensure_local_api_key, RuntimePaths, LOOPBACK_HOST, SERVED_MODEL_ALIAS, SYSTEMD_IDLE_TIMER_NAME,
+    SYSTEMD_SERVICE_NAME,
 };
 use crate::provider::{
     build_launch_spec, detect_llama_gpu_backend, select_provider, LaunchOverrides, LaunchSpec,
@@ -577,37 +575,36 @@ fn resolve_target_payloads(
     }
 }
 
-fn file_stamp(path: &Path) -> Option<(u64, u64)> {
-    let meta = std::fs::metadata(path).ok()?;
-    if !meta.is_file() {
-        return None;
-    }
-    let mtime = meta
-        .modified()
-        .ok()?
-        .duration_since(std::time::UNIX_EPOCH)
-        .ok()?
-        .as_secs();
-    Some((meta.len(), mtime))
-}
-
 fn verify_selected_checksums(
     selected: &SelectedLaunch,
     custom_entry: Option<&CustomModelEntry>,
     state: &RuntimeState,
-) -> Result<(String, Option<(u64, u64)>)> {
+) -> Result<(String, Option<String>)> {
+    let path = &selected.inspection.canonical_path;
     let stamp = (selected.inspection.format == ModelFormat::Gguf)
-        .then(|| file_stamp(&selected.inspection.canonical_path))
+        .then(|| {
+            crate::checksum::verification_stamp(path, custom_entry.map(|entry| &entry.checksums))
+        })
         .flatten();
 
     if let Some(entry) = custom_entry {
         if entry.checksums.is_empty() {
             return Ok(("skipped (no checksums recorded at import)".into(), None));
         }
-        if let Some((sz, mt)) = stamp {
-            if entry.verified_size == Some(sz) && entry.verified_mtime_secs == Some(mt) {
-                return Ok(("verified (cached size+mtime unchanged)".into(), Some((sz, mt))));
-            }
+        if stamp.is_some() && entry.verification_stamp == stamp {
+            return Ok(("verified (cached file and digest unchanged)".into(), stamp));
+        }
+        if entry.format == ModelFormat::Gguf
+            && (entry.checksums.len() != 1
+                || !entry.checksums.contains_key(
+                    path.file_name()
+                        .and_then(|s| s.to_str())
+                        .unwrap_or_default(),
+                ))
+        {
+            return Err(NauticalError::ChecksumError(
+                "GGUF checksum must identify the selected file".into(),
+            ));
         }
         let base_dir = match entry.format {
             ModelFormat::HuggingFace => entry.path.as_path(),
@@ -617,13 +614,14 @@ fn verify_selected_checksums(
         return Ok((format!("verified ({} files)", entry.checksums.len()), stamp));
     }
 
-    if let Some((sz, mt)) = stamp {
-        if state.verified_model_path.as_deref() == Some(selected.inspection.canonical_path.as_path())
-            && state.verified_model_size == Some(sz)
-            && state.verified_model_mtime_secs == Some(mt)
-        {
-            return Ok(("verified (cached size+mtime unchanged)".into(), Some((sz, mt))));
-        }
+    if stamp.is_some()
+        && state.verified_model_path.as_deref() == Some(path.as_path())
+        && state.verified_model_stamp == stamp
+    {
+        return Ok((
+            "verified (cached file and manifest unchanged)".into(),
+            stamp,
+        ));
     }
 
     match selected.inspection.format {
@@ -727,19 +725,17 @@ fn cmd_start<W: Write>(opts: StartOptions, paths: &RuntimePaths, out: &mut W) ->
     state.last_activity_epoch = None;
     state.last_request_counter = None;
     state.consecutive_metrics_failures = 0;
-    if let Some((sz, mt)) = verified_stamp {
+    if let Some(stamp) = verified_stamp {
         if let Some(alias) = custom_name.as_deref() {
             if let Some(entry) = cfg.custom_models.get_mut(alias) {
-                if entry.verified_size != Some(sz) || entry.verified_mtime_secs != Some(mt) {
-                    entry.verified_size = Some(sz);
-                    entry.verified_mtime_secs = Some(mt);
-                    let _ = cfg.save(paths);
+                if entry.verification_stamp.as_ref() != Some(&stamp) {
+                    entry.verification_stamp = Some(stamp);
+                    cfg.save(paths)?;
                 }
             }
         } else {
             state.verified_model_path = Some(selected.inspection.canonical_path.clone());
-            state.verified_model_size = Some(sz);
-            state.verified_model_mtime_secs = Some(mt);
+            state.verified_model_stamp = Some(stamp);
         }
     }
     if switching {
@@ -757,7 +753,10 @@ fn cmd_start<W: Write>(opts: StartOptions, paths: &RuntimePaths, out: &mut W) ->
     start_model_service(enable_idle)?;
     std::thread::sleep(std::time::Duration::from_millis(350));
     let after_start = query_unit_state(SYSTEMD_SERVICE_NAME);
-    if matches!(after_start, SystemdUnitState::Failed | SystemdUnitState::Inactive) {
+    if matches!(
+        after_start,
+        SystemdUnitState::Failed | SystemdUnitState::Inactive
+    ) {
         return Err(NauticalError::Service(format!(
             "{SYSTEMD_SERVICE_NAME} exited immediately ({}). Inspect logs with 'journalctl --user -u {SYSTEMD_SERVICE_NAME} -n 50'",
             after_start.as_str()
@@ -1030,34 +1029,39 @@ fn cmd_import<W: Write>(opts: ImportOptions, paths: &RuntimePaths, out: &mut W) 
         match inspection.format {
             ModelFormat::Gguf => {
                 let user_dir = paths.user_model_dir();
-                std::fs::create_dir_all(&user_dir).map_err(|e| {
-                    NauticalError::io(
-                        format!("failed to create directory '{}'", user_dir.display()),
-                        e,
-                    )
-                })?;
+                crate::pull::ensure_private_dir(&user_dir)?;
+                let canonical = std::fs::canonicalize(&user_dir)
+                    .map_err(|e| NauticalError::io("cannot resolve managed model directory", e))?;
+                if is_private_tmp_path(&canonical) {
+                    return Err(NauticalError::SecurityViolation(
+                        "Move the managed model directory outside /tmp and /var/tmp (PrivateTmp=yes).".into(),
+                    ));
+                }
+                let dest = canonical.join(format!("{name}.gguf"));
+                let mut src = std::fs::File::open(&model_path)
+                    .map_err(|e| NauticalError::io("could not open source GGUF", e))?;
+                let mut create = std::fs::OpenOptions::new();
                 #[cfg(unix)]
                 {
-                    use std::os::unix::fs::PermissionsExt;
-                    let _ = std::fs::set_permissions(&user_dir, std::fs::Permissions::from_mode(0o700));
+                    use std::os::unix::fs::OpenOptionsExt;
+                    create.mode(0o600);
                 }
-                let dest = user_dir.join(format!("{name}.gguf"));
-                std::fs::copy(&model_path, &dest).map_err(|e| {
-                    NauticalError::io(
-                        format!(
-                            "failed to copy GGUF out of PrivateTmp-isolated '{}' into '{}'",
-                            model_path.display(),
-                            dest.display()
-                        ),
-                        e,
-                    )
-                })?;
-                #[cfg(unix)]
-                {
-                    use std::os::unix::fs::PermissionsExt;
-                    let _ = std::fs::set_permissions(&dest, std::fs::Permissions::from_mode(0o600));
+                let mut output = create.create_new(true).write(true).open(&dest)
+                    .map_err(|e| NauticalError::io(
+                        "cannot create managed GGUF. If this name already exists, choose a different --name", e))?;
+                match std::io::copy(&mut src, &mut output) {
+                    Ok(bytes) if bytes == inspection.total_bytes => (),
+                    outcome => {
+                        let _ = std::fs::remove_file(&dest);
+                        return Err(NauticalError::io(
+                            "failed to finish copying GGUF from temporary storage",
+                            outcome
+                                .err()
+                                .unwrap_or_else(|| std::io::Error::other("source size changed")),
+                        ));
+                    }
                 }
-                model_path = std::fs::canonicalize(&dest).unwrap_or(dest);
+                model_path = dest;
                 copied_from_tmp = true;
             }
             ModelFormat::HuggingFace => {
@@ -1085,13 +1089,12 @@ fn cmd_import<W: Write>(opts: ImportOptions, paths: &RuntimePaths, out: &mut W) 
         max_position_embeddings: inspection.max_position_embeddings,
         imported_at_epoch: now_epoch_secs(),
         total_bytes,
+        verification_stamp: crate::checksum::verification_stamp(&model_path, Some(&checksums)),
         checksums: checksums.clone(),
-            source_repo: None,
-            source_file: None,
-            source_revision: None,
-            verified_size: None,
-            verified_mtime_secs: None,
-        };
+        source_repo: None,
+        source_file: None,
+        source_revision: None,
+    };
 
     let mut cfg = UserConfig::load(paths)?;
     let set_as_default = opts.set_default || cfg.active_custom.is_none();

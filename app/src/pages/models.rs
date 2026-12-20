@@ -323,7 +323,7 @@ impl Panel {
             }
             if installed.choices.is_empty() {
                 notices.push(
-                    "No usable model yet. Import a local file below or follow the Complete media guide."
+                    "No usable model yet. Download a model from the catalog or import a local GGUF file."
                         .into(),
                 );
             }

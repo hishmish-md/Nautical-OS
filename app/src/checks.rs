@@ -427,7 +427,7 @@ impl Hardware {
                     "Some portals start only when used. Try the file picker, then check again."
                 }
                 "models.install" if item.status == Fail => {
-                    "Check the profile files and provider in Models. Use the Complete media guide if needed."
+                    "Check the selected files and provider in Models. You can download or import a GGUF there."
                 }
                 "system" if item.status == Fail => "Run the checker on Nautical or its live image.",
                 _ => &item.message,

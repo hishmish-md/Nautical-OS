@@ -18,17 +18,23 @@ fn local_api_key() -> Option<String> {
                 .map(|d| PathBuf::from(d).join("nautical/model-api-key"))
         })
         .or_else(|| {
-            env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/state/nautical/model-api-key"))
+            env::var_os("HOME")
+                .map(|h| PathBuf::from(h).join(".local/state/nautical/model-api-key"))
         })?;
     let meta = fs::symlink_metadata(&path).ok()?;
     if !meta.is_file() || meta.len() == 0 || meta.len() > 256 {
         return None;
     }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if meta.mode() & 0o077 != 0 || meta.nlink() != 1 {
+            return None;
+        }
+    }
     let key = fs::read_to_string(&path).ok()?;
     let trimmed = key.trim();
-    if trimmed.len() >= 32
-        && trimmed.len() <= 128
-        && trimmed.bytes().all(|b| b.is_ascii_hexdigit())
+    if trimmed.len() >= 32 && trimmed.len() <= 128 && trimmed.bytes().all(|b| b.is_ascii_hexdigit())
     {
         Some(trimmed.to_owned())
     } else {
@@ -57,18 +63,16 @@ impl<'a> LocalModel<'a> {
         Ok(Self { prefs, agent })
     }
     fn is_managed_endpoint(&self) -> bool {
-        if env::var_os("NAUTICAL_API_KEY_PATH").is_some() {
-            return true;
-        }
         let managed_port = env::var("NAUTICAL_PORT")
             .ok()
             .and_then(|v| v.parse::<u16>().ok())
             .filter(|p| *p > 0)
             .unwrap_or(8787);
-        url::Url::parse(&self.prefs.endpoint)
-            .ok()
-            .and_then(|u| u.port_or_known_default())
-            == Some(managed_port)
+        url::Url::parse(&self.prefs.endpoint).is_ok_and(|url| {
+            matches!(url.host_str(), Some("127.0.0.1" | "localhost"))
+                && url.port() == Some(managed_port)
+                && url.path().trim_end_matches('/') == "/v1"
+        })
     }
     fn auth(&self, req: ureq::Request) -> ureq::Request {
         if self.is_managed_endpoint()
@@ -156,5 +160,9 @@ mod tests {
         prefs.endpoint = "http://127.0.0.1:11434/v1".into();
         let byoe = LocalModel::new(&prefs).expect("byoe endpoint");
         assert!(!byoe.is_managed_endpoint());
+        for endpoint in ["http://[::1]:8787/v1", "http://127.0.0.1:8787/other"] {
+            prefs.endpoint = endpoint.into();
+            assert!(!LocalModel::new(&prefs).unwrap().is_managed_endpoint());
+        }
     }
 }

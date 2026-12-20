@@ -294,9 +294,7 @@ pub struct CustomModelEntry {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source_revision: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub verified_size: Option<u64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub verified_mtime_secs: Option<u64>,
+    pub verification_stamp: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -381,8 +379,7 @@ pub struct RuntimeState {
     pub consecutive_metrics_failures: u32,
     pub last_stop_reason: Option<String>,
     pub verified_model_path: Option<PathBuf>,
-    pub verified_model_size: Option<u64>,
-    pub verified_model_mtime_secs: Option<u64>,
+    pub verified_model_stamp: Option<String>,
 }
 
 impl RuntimeState {
@@ -435,27 +432,25 @@ pub fn atomic_write(path: &Path, data: &[u8]) -> Result<()> {
         std::process::id()
     );
     let tmp_path = path.with_file_name(tmp_name);
-    fs::write(&tmp_path, data).map_err(|e| {
-        NauticalError::io(
-            format!("failed to write temporary file '{}'", tmp_path.display()),
+    use std::io::Write;
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options
+        .open(&tmp_path)
+        .map_err(|e| NauticalError::io(format!("failed to create '{}'", tmp_path.display()), e))?;
+    let result = file.write_all(data);
+    drop(file);
+    if let Err(e) = result.and_then(|_| fs::rename(&tmp_path, path)) {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(NauticalError::io(
+            format!("failed to persist '{}'", path.display()),
             e,
-        )
-    })?;
-    if let Err(e) = fs::rename(&tmp_path, path) {
-        // On Windows, rename fails if target exists; remove then rename.
-        if path.exists() {
-            let _ = fs::remove_file(path);
-            fs::rename(&tmp_path, path).map_err(|e2| {
-                let _ = fs::remove_file(&tmp_path);
-                NauticalError::io(format!("failed to persist '{}'", path.display()), e2)
-            })?;
-        } else {
-            let _ = fs::remove_file(&tmp_path);
-            return Err(NauticalError::io(
-                format!("failed to persist '{}'", path.display()),
-                e,
-            ));
-        }
+        ));
     }
     Ok(())
 }

@@ -42,7 +42,7 @@ pub(super) fn guide() -> gtk::Expander {
     expander.add_css_class("media-guide");
     let caption = row(9);
     caption.append(&icon("media-optical-symbolic"));
-    caption.append(&label("Complete media guide", ""));
+    caption.append(&label("Legacy Complete ISO only", ""));
     expander.set_label_widget(Some(&caption));
 
     let content = column(10);

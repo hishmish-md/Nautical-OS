@@ -1209,12 +1209,33 @@ fn llama_gpu_layers_follow_backend_and_cpu_flag() {
     let _ = fs::remove_dir_all(&tmp);
 }
 
+#[test]
+fn verification_cache_detects_replacements_and_changed_digests() {
+    use nautical_model::checksum::verification_stamp;
+    let dir = home_temp_dir("cache");
+    let path = dir.join("cache.gguf");
+    write_valid_gguf(&path);
+    let (mut map, _) = compute_model_checksums(&path).unwrap();
+    let stamp = verification_stamp(&path, Some(&map)).unwrap();
+    let original_time = fs::metadata(&path).unwrap().modified().unwrap();
+    let other = dir.join("replacement.gguf");
+    write_valid_gguf(&other);
+    fs::File::options().write(true).open(&other).unwrap().set_modified(original_time).unwrap();
+    fs::rename(&other, &path).unwrap();
+    let new = verification_stamp(&path, Some(&map)).unwrap();
+    assert_ne!(stamp, new);
+    map.insert("cache.gguf".into(), "0".repeat(64));
+    assert_ne!(Some(new), verification_stamp(&path, Some(&map)));
+    assert!(verification_stamp(&path, None).is_none());
+    fs::remove_dir_all(dir).unwrap();
+}
+
 static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 #[test]
 fn remove_delete_file_only_unlinks_managed_user_models() {
     let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let tmp = unique_temp_dir("remove-guard");
+    let tmp = home_temp_dir("remove-guard");
     let paths = make_test_paths(&tmp);
     let managed = tmp.join("managed-models");
     let external = tmp.join("external");
@@ -1313,6 +1334,13 @@ fn bug10_tmp_paths_isolated_from_private_tmp() {
     let stored = &cfg.custom_models["copied-gguf"].path;
     assert!(!is_private_tmp_path(stored));
     assert!(stored.is_file());
+
+    // A repeated temporary import must not truncate a file already in use.
+    let before = fs::read(stored).unwrap();
+    let err = dispatch(parse_args(["import", gguf_in_tmp.to_str().unwrap(), "--name", "copied-gguf"]).unwrap(),
+                       &paths, &mut Vec::new()).unwrap_err();
+    assert!(err.to_string().contains("different --name"));
+    assert_eq!(fs::read(stored).unwrap(), before);
     unsafe { std::env::remove_var("NAUTICAL_USER_MODEL_DIR") };
 
     // start --dry-run must also refuse a direct /tmp path registered manually.
@@ -1333,8 +1361,7 @@ fn bug10_tmp_paths_isolated_from_private_tmp() {
             source_repo: None,
             source_file: None,
             source_revision: None,
-            verified_size: None,
-            verified_mtime_secs: None,
+            verification_stamp: None,
         },
     );
     cfg.save(&paths).unwrap();
@@ -1369,6 +1396,11 @@ fn bug11_llama_server_api_key_and_cors_restriction() {
     {
         use std::os::unix::fs::PermissionsExt;
         assert_eq!(fs::metadata(&key_path).unwrap().permissions().mode() & 0o777, 0o600);
+        fs::set_permissions(&key_path, fs::Permissions::from_mode(0o644)).unwrap();
+        assert!(read_local_api_key(&key_path).is_none());
+        assert!(ensure_local_api_key(&key_path).is_err());
+        fs::set_permissions(&key_path, fs::Permissions::from_mode(0o600)).unwrap();
+        assert_eq!(ensure_local_api_key(&key_path).unwrap(), key);
     }
 
     let payloads = ModelPayloads {
