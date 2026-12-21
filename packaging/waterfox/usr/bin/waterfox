@@ -1,0 +1,4 @@
+#!/bin/sh
+# The Firefox NVIDIA compatibility setting must not disable Waterfox's decoder sandbox.
+unset MOZ_DISABLE_RDD_SANDBOX
+exec /opt/waterfox/waterfox "$@"

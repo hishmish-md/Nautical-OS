@@ -1,0 +1,12 @@
+Waterfox 6.7.10 for Linux x86_64 is distributed unmodified by Nautical.
+Waterfox is published by BrowserWorks Ltd under the Mozilla Public License 2.0.
+See about:license for the included software licenses and third-party notices.
+https://www.mozilla.org/MPL/2.0/
+https://www.waterfox.com/docs/policies/terms/
+
+Matching source code (the SourceStamp recorded in application.ini)
+https://github.com/BrowserWorks/Waterfox/tree/0edc5ab60f1df9cae0f039a4c4de6e725714b1e9
+
+Waterfox names and marks belong to their respective owners. The launcher
+and desktop entry are supplied by Nautical. The browser is installed
+system-wide and requires package updates from the distributor.

@@ -61,6 +61,13 @@ for image in "$live" "$root"; do
             ' || { echo "Missing executable $tool in $image" >&2; exit 1; }
     done
 done
+if catalog modules | grep -x waterfox >/dev/null; then
+    unsquashfs -cat "$root" usr/share/applications/waterfox.desktop |
+        cmp - "$SRC/packaging/waterfox/usr/share/applications/waterfox.desktop"
+    unsquashfs -cat "$root" usr/bin/waterfox | cmp - "$SRC/packaging/waterfox/usr/bin/waterfox"
+    unsquashfs -ll "$root" opt/waterfox/waterfox |
+        awk '$NF == "squashfs-root/opt/waterfox/waterfox" && $1 ~ /^-..x/ && $3 > 0 { ok=1 } END { exit !ok }'
+fi
 unsquashfs -cat "$live" usr/lib/calamares/nautical-disk-guard | grep -Fx 'dedicated-disk-v3'
 unsquashfs -cat "$live" usr/share/pacman/keyrings/nautical.gpg | cmp - "$key"
 unsquashfs -cat "$live" usr/share/nautical/release.json | cmp - "$media/release.json"

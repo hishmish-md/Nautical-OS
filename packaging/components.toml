@@ -21,6 +21,12 @@ description = "Hyprland sessions, Openbox fallback, control center and themes"
 depends = ["nautical-art", "hyprland", "waybar", "sddm", "python-gobject", "gtk4", "python", "openbox", "librsvg", "tint2", "kitty", "fuzzel", "feh", "swaync", "hyprpaper", "network-manager-applet", "hyprlock", "hypridle", "jq", "udiskie", "hyprpolkitagent", "polkit-gnome", "xdg-desktop-portal-hyprland", "thunar", "xorg-server", "ttf-jetbrains-mono-nerd", "inter-font"]
 optdepends = ["ttf-ibm-plex: IBM Plex Sans and IBM Plex Sans Arabic UI fonts", "ttf-cascadia-code-nerd: CaskaydiaCove Nerd Font monospace and status bar glyphs"]
 
+[waterfox]
+programs = ["waterfox"]
+name = "nautical-waterfox"
+description = "Waterfox 6.7.10 web browser (upstream Linux x86_64 binary)"
+depends = ["glibc", "gcc-libs", "gtk3", "dbus", "hicolor-icon-theme", "ffmpeg"]
+
 [assistant]
 compile = true
 programs = ["nautical"]

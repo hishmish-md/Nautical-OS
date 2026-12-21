@@ -125,6 +125,10 @@ def stage(module, dest, compiled, keys, assets, version):
     elif module == 'voice':
         put(assets / 'ggml-base.en.bin', dest / 'usr/share/nautical/voice/ggml-base.en.bin')
         put(assets / 'WHISPER-LICENSE', dest / 'usr/share/licenses/nautical-voice-en/WHISPER-LICENSE')
+    elif module == 'waterfox':
+        from waterfox import unpack
+        unpack(assets, dest)
+        add_tree(HERE / 'waterfox', dest)
     elif module in ('app', 'assistant', 'workbench', 'host'):
         stage_target = {'app':'stage', 'host':'stage', 'assistant':'install-files', 'workbench':'install'}[module]
         subprocess.run(['make', '-C', compiled / module, stage_target, f'DESTDIR={dest}',
@@ -181,6 +185,9 @@ package() {{
 """
     if name == 'nautical-voice-en':
         pkgbuild = pkgbuild.replace("'LicenseRef-Private'", "'MIT'")
+    elif name == 'nautical-waterfox':
+        pkgbuild = pkgbuild.replace("'LicenseRef-Private'", "'MPL-2.0'")
+        pkgbuild += "url='https://www.waterfox.com/'\nconflicts=('waterfox' 'waterfox-bin')\n"
     elif name == 'nautical-desktop':
         pkgbuild = pkgbuild.replace("'LicenseRef-Private'", "'LicenseRef-Private' 'GPL-3.0-or-later' 'MIT'")
     (directory / 'PKGBUILD').write_text(pkgbuild)
