@@ -1,5 +1,9 @@
 # Preview 17 Desktop qualification · 20 December 2026 UTC
 
+**21 December update.** The owner reported a pass with minor notes on a physical plain Btrfs install. See the [hardware results, skipped checks and snipping shortcut](preview17-hardware.md). The original VM record below describes the signed image at the time of the freeze. The later shortcut change is separate.
+
+## Original private handoff
+
 **Private installation candidate.** The frozen ISO passed an encrypted UEFI installation and recovery tests in a VM. Physical qualification and public distribution clearance remain open. This is a whole-drive installer. Installing on an existing disk, including a Preview 16 disk, erases it. Every installation target was a virtual disk. The physical OS partitions and firmware were left intact.
 
 | Build identity | Value |
