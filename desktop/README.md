@@ -37,6 +37,16 @@ Nautical stores visual, schedule and clipboard preferences in `$XDG_CONFIG_HOME/
 
 **Super + /** and **Super + F1** show the shortcut reference for your session. Hyprland uses `/usr/share/nautical/shortcuts.toml` with nine workspaces. Openbox opens the four-workspace list in Settings. In both sessions, **Super + Return** opens a terminal. Openbox also supports **Ctrl + Alt + T**. To print the Hyprland reference from a terminal, run `nautical-shortcuts --print`.
 
+### Snip a region in Hyprland
+
+Press **Super + Shift + S** or **Print**, then drag to select a rectangle. **Esc** cancels. Nautical saves a PNG in `~/Pictures/Screenshots` by default and copies the image to the clipboard. **Shift + Print** captures the desktop. **Super + Print** captures the focused window. **Super + S** still opens the assistant sidebar.
+
+The signed Preview 17 image predates the new shortcut. To add it to an existing account, check for conflicting bindings first, then add this line once to `~/.config/hypr/user.lua` and run `hyprctl reload` in Hyprland.
+
+```lua
+hl.bind("SUPER + SHIFT + S", hl.dsp.exec_cmd("nautical-screenshot region"))
+```
+
 ## Clipboard history
 
 Recording is **off by default**. On Hyprland, press **Super + V** and open Settings to enable it. Review the confirmation carefully. History can include passwords or private text. Saving images and switching to persistent storage each require confirmation.

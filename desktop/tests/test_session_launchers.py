@@ -253,6 +253,7 @@ class SessionLauncherTest(unittest.TestCase):
                                     XDG_SESSION_TYPE="x11", WAYLAND_DISPLAY="")
         self.assertEqual(calls, [])
         self.assertIn("SUPER + 1..9", output)
+        self.assertIn("SUPER + Shift + S or Print", output)
         self.assertNotIn("Ctrl+Alt+T", output)
         calls, _ = self.launch("nautical-shortcuts", "--file", path)
         self.assertEqual(len(calls), 1)

@@ -397,6 +397,19 @@ class TestNauticalDesktop(unittest.TestCase):
         self.assertIn('scroll_method = theme.middle_button_scroll and "on_button_down" or nil', lua_text)
         self.assertIn("scroll_button = theme.middle_button_scroll and 274 or nil", lua_text)
 
+    def test_snipping_shortcut_keeps_print_modes_and_sidebar(self) -> None:
+        config = (SKEL_CFG / "hypr" / "hyprland.lua").read_text(encoding="utf-8")
+        bindings = config.replace('mod .. " + ', '"SUPER + ').splitlines()
+        for keys, command in (
+            ("SUPER + SHIFT + S", "nautical-screenshot region"),
+            ("Print", "nautical-screenshot region"),
+            ("SHIFT + Print", "nautical-screenshot screen"),
+            ("SUPER + Print", "nautical-screenshot window"),
+            ("SUPER + S", "nautical-launch-ui --sidebar"),
+        ):
+            matches = [line for line in bindings if line.startswith(f'hl.bind("{keys}",')]
+            self.assertEqual(matches, [f'hl.bind("{keys}", hl.dsp.exec_cmd("{command}"))'])
+
     @unittest.skipUnless(sys.platform == "linux", "Linux Waybar socket")
     def test_metrics_share_and_takeover(self) -> None:
         import select

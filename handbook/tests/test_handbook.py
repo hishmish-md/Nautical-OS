@@ -234,6 +234,7 @@ class TestSearchIndex(unittest.TestCase):
         corpus = " ".join(all_text).lower()
         for required_term in (
             "first hour",
+            "super + shift + s or print",
             "host-demo",
             "hostctl.sh",
             "nautical-workbench docker preflight",

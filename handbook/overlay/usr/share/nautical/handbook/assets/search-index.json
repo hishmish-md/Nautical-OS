@@ -588,8 +588,8 @@
     "anchor": "hk-screenshots",
     "pageTitle": "One-Page Hotkey Reference",
     "title": "Screenshots & Inside Nautical UI",
-    "keywords": "Print Shift Print SUPER Print Ctrl L Ctrl N Ctrl Alt V Esc SUPER Shift A",
-    "text": "Print Screenshot selected region Shift + Print Screenshot full screen SUPER + Print Screenshot active window Ctrl + L / Ctrl + N Focus prompt / New chat (in Nautical UI) Ctrl + Alt + V (hold) In-app push-to-talk local voice (up to 30s; Esc cancels; Openbox also accepts SUPER + Shift + A )"
+    "keywords": "SUPER Shift S Print Shift Print SUPER Print Ctrl L Ctrl N Ctrl Alt V Esc SUPER Shift A",
+    "text": "SUPER + Shift + S or Print Snip a region. Drag to select or press Esc to cancel. Shift + Print Screenshot full screen SUPER + Print Screenshot active window Ctrl + L / Ctrl + N Focus prompt / New chat (in Nautical UI) Ctrl + Alt + V (hold) In-app push-to-talk local voice (up to 30s; Esc cancels; Openbox also accepts SUPER + Shift + A )"
   },
   {
     "url": "hotkeys.html",
