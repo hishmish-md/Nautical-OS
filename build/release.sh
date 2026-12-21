@@ -14,6 +14,7 @@ if [[ -z ${NAUTICAL_REVISION:-} && -e .git ]] && git diff --quiet HEAD && [[ -z 
     export NAUTICAL_REVISION=$(git rev-parse HEAD)
 fi
 [[ $NAUTICAL_PKGREL =~ ^[1-9][0-9]*$ && $(id -u "$BUILD_USER") != 0 ]]
+nautical_image_name "$mode" >/dev/null
 mkdir -p "$WORK"
 exec 9>"$WORK/release.lock"
 flock -n 9 || { echo "A release build already owns this work directory" >&2; exit 1; }
@@ -52,7 +53,7 @@ bash build/target-image.sh
 for kind in desktop complete; do
     [[ $mode == both || $mode == "$kind" ]] || continue
     bash build/image.sh "$kind"
-    bash qa/verify-image.sh "$OUT/nautical-$V-$kind-x86_64.iso"
+    bash qa/verify-image.sh "$OUT/$(nautical_image_name "$kind")"
 done
 if [[ $mode == both && $NAUTICAL_PROFILE == standard && -n ${NAUTICAL_REVISION:-} ]]; then
     # Generate the companion only from this pair, under the same release lock.

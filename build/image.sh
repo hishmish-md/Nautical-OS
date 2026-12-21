@@ -4,6 +4,7 @@ set -euo pipefail
 source "$(dirname "$0")/vars.sh"
 source "$SRC/build/signing.sh"
 flavour=${1:-complete}
+name=$(nautical_image_name "$flavour")
 case $flavour in
     preview) echo 'Developer preview only. No install payload.' ;;
     desktop) test -s "$PAYLOAD/x86_64/target.sfs.sha256" ;;
@@ -38,7 +39,7 @@ cat config/packages/{base,live,live-extra}.txt live/packages.txt | \
 rsync -a --chmod=D755,F644 --exclude=__pycache__ --exclude='*.pyc' live/overlay/ "$live/"
 bash installer/apply-overlay.sh "$live"
 if [[ ${NAUTICAL_ALONGSIDE_ONLY:-0} == 1 ]]; then
-    [[ $flavour == desktop ]]
+    printf '%s\n' 'airootfs_image_tool_options+=("-e" "usr/lib/calamares/modules/partition")' >> "$profile/profiledef.sh"
     install -Dm644 /dev/null "$live/usr/share/nautical-installer/alongside-only"
 fi
 install -Dm755 installer/diagnostics/nautical-recovery-check "$live/usr/bin/nautical-recovery-check"
@@ -102,9 +103,17 @@ jq -n --arg revision "$revision" --arg version "$V" --arg edition "$flavour" \
     --arg built "$(date -u '+%FT%TZ')" \
     '{schema:1, version:$version, edition:$edition, profile:$profile, source:$revision,
       archiso:$archiso, built_utc:$built, signing_key:$signer}' > "$staging/release.json"
+if [[ ${NAUTICAL_ALONGSIDE_ONLY:-0} == 1 ]]; then
+    jq --argjson build "${NAUTICAL_INSTALLER_BUILD:-${NAUTICAL_PKGREL:-1}}" \
+        '. + {installer:"alongside-only", installer_build:$build, installer_source:.source,
+              installer_built_utc:.built_utc}' "$staging/release.json" >"$job/alongside.json"
+    mv "$job/alongside.json" "$staging/release.json"
+fi
 install -Dm644 "$staging/release.json" "$live/usr/share/nautical/release.json"
 mkarchiso -v -w "$job/work" -o "$job" "$profile"
-name=nautical-$V-$flavour-x86_64.iso
+if [[ $name != "nautical-$V-$flavour-x86_64.iso" ]]; then
+    mv "$job/nautical-$V-$flavour-x86_64.iso" "$job/$name"
+fi
 test -s "$job/$name"
 cd "$job"
 sha256sum "$name" > "$name.sha256"

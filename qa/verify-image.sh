@@ -6,8 +6,16 @@ if [[ ${1:-} != --private ]]; then
     exec unshare --mount --propagation private bash "$0" --private "$@"
 fi
 iso=$(realpath -e "${2:?Pass a signed Nautical ISO}")
-[[ -f $iso && ${iso##*/} =~ ^nautical-[0-9]+\.[0-9]+\.[0-9]+-(desktop|complete)-x86_64\.iso$ ]]
-flavour=${BASH_REMATCH[1]}
+[[ -f $iso ]]
+alongside_build=
+if [[ ${iso##*/} =~ ^nautical-([0-9]+\.[0-9]+\.[0-9]+)-([1-9][0-9]*)-alongside-x86_64\.iso$ ]]; then
+    alongside_version=${BASH_REMATCH[1]}
+    alongside_build=${BASH_REMATCH[2]}
+    flavour=desktop
+else
+    [[ ${iso##*/} =~ ^nautical-[0-9]+\.[0-9]+\.[0-9]+-(desktop|complete)-x86_64\.iso$ ]]
+    flavour=${BASH_REMATCH[1]}
+fi
 key="$WORK/keyring/nautical.gpg"
 [[ -s $key && -s "$iso.sig" ]]
 gpgv --keyring "$key" "$iso.sig" "$iso"
@@ -45,6 +53,22 @@ for f in "$media/repo/"*.pkg.tar.zst; do
 done
 live="$media/x86_64/airootfs.sfs"
 root="$media/x86_64/target.sfs"
+if [[ -n $alongside_build ]]; then
+    jq -e --arg build "$alongside_build" --arg version "$alongside_version" \
+        '.installer == "alongside-only" and (.installer_build | tostring) == $build
+         and .version == $version and .profile == "standard"' "$media/release.json" >/dev/null
+    # The destructive Calamares plugin must be absent, even if a config is edited.
+    unsquashfs -ls "$live" | awk '
+        $0 == "squashfs-root/usr/share/nautical-installer/alongside-only" { flag=1 }
+        $0 == "squashfs-root/usr/lib/calamares/modules/nauticalalongside/main.py" { job=1 }
+        $0 ~ /^squashfs-root\/usr\/lib\/calamares\/modules\/partition(\/|$)/ { erase=1 }
+        END { exit !(flag && job && !erase) }
+    ' || { echo 'Unsafe alongside-only installer contents' >&2; exit 1; }
+    (cd "$media/x86_64" && sha512sum --check airootfs.sha512)
+elif jq -e '.installer == "alongside-only"' "$media/release.json" >/dev/null; then
+    echo 'Use the distinct alongside ISO filename for this installer' >&2
+    exit 1
+fi
 for archive in nautical.{db,files}.tar.gz; do
     subset="$media/x86_64/$archive"
     gpgv --keyring "$key" "$subset.sig" "$subset"
