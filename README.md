@@ -1,32 +1,70 @@
+<div align="center">
+
+<img src="docs/images/echo/echo.svg" width="88" height="88" alt="Polaris Echo">
+
 # Nautical
 
-An Arch-based Linux desktop with Hyprland, an offline installer and an optional local AI assistant. Check a failed service, look up an installed command or start a project without a network connection. Download a model when you want one.
+**An Arch Linux desktop built around Hyprland, with an optional local AI assistant.**
 
-[Download Preview 17](https://github.com/hishmish-md/Nautical/releases/tag/v0.1.0-preview.17.23) · [Try in a VM](docs/try.md#verify-the-media) · [Screenshots](#screenshots) · [Build on Arch](docs/build.md) · [Recovery](installer/rescue/README.md)
+[Download Preview 17 · build 23](https://github.com/hishmish-md/Nautical/releases/tag/v0.1.0-preview.17.23) · [Installation](#installation) · [Screenshots](#screenshots) · [Handbook](handbook/overlay/usr/share/nautical/handbook/desktop.html) · [Build from source](docs/build.md)
 
-![Nautical Welcome on the Deep Space desktop with Light, Full and no-model options](docs/images/preview17/welcome.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/echo/twilight.png">
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/echo/light.png">
+  <img src="docs/images/echo/twilight.png" width="100%" alt="Nautical on Hyprland with the Polaris Echo star in Fastfetch">
+</picture>
 
-## Preview 17 Desktop · 0.1.0-23
+[Twilight](docs/images/echo/twilight.png) · [First Light](docs/images/echo/light.png) · <kbd>Super</kbd> + <kbd>T</kbd> to switch
 
-This revision adds **Waterfox** alongside Firefox and **Super + Shift + S** for region capture. Drag to save a PNG and copy it to the clipboard. Escape cancels. Existing Preview 17 users can [add the shortcut without reinstalling](desktop/README.md#snip-a-region-in-hyprland).
+</div>
 
-Run `fastfetch` in a terminal to see the two-tone Nautical star in ASCII. [Existing accounts](docs/release-p17.md#existing-preview-17-installs) can preview the logo or install Waterfox separately.
+## Desktop preview
 
-Build 23 passed a fresh offline UEFI installation in a VM. See the [release notes and verification steps](docs/release-p17.md). The [physical hardware report](docs/preview17-hardware.md) covers build 21.
+The screenshots show **build 24** with the Polaris Echo logo. The [GitHub prerelease](docs/release-p17.md) is **build 23** and uses the previous artwork.
 
-### Try Nautical
+- **Desktop** — Tile windows in Hyprland, launch apps with <kbd>Super</kbd> + <kbd>Space</kbd> and capture a region with <kbd>Super</kbd> + <kbd>Shift</kbd> + <kbd>S</kbd>. Firefox and Waterfox are installed.
+- **System tools** — Inspect failed services, storage and memory, search offline manuals or start a project from a template. These work without a model.
+- **Local assistant** — Choose No model, Light 3B or Full 7B. The installer records your choice. You control downloads, model startup, memory and scheduled checks.
+- **Recovery** — GRUB offers Linux, Linux LTS, a text console and Btrfs snapshot entries. [Read the recovery guide](installer/rescue/README.md) before you need it.
 
-1. **Verify the media.** Follow the [part assembly and signature checks](docs/release-p17.md#download-and-verify) for the exact release. Multiple builds use the same ISO filename.
-2. **Boot the live environment.** Use an x86-64 UEFI machine with Secure Boot off. Start with a disposable VM and a fresh virtual disk of at least 35 GiB. The live session offers a hardware check, a searchable handbook and a rescue console.
-3. **Choose a dedicated disk.** The [offline installer](installer/README.md) supports Btrfs with optional LUKS2 encryption. The installed system includes Linux and Linux LTS, GRUB and Btrfs snapshots.
+## Installation
 
 > [!WARNING]
-> **Installation erases every partition on the selected disk.** The installer accepts drives that already contain Windows, Linux or personal files. Back up your data, disconnect unrelated drives and verify the target by serial number, PCI path and disk ID. Root snapshots cannot recover personal files or the EFI partition.
+> **The Desktop installer erases the entire selected disk.** Use a dedicated drive or a disposable VM. Back up your files, disconnect unrelated drives where possible and verify the target by model, serial number and capacity. Snapshots cannot restore a wiped drive.
+
+1. [Download and verify the image](docs/release-p17.md#download-and-verify). Match the signature and checksum to the exact build. Several builds share a filename.
+2. Boot an x86-64 UEFI machine with Secure Boot off. For a [first run in a VM](docs/try.md#open-a-test-machine), allocate a fresh virtual disk of at least 35 GiB.
+3. Open **Install Nautical**. Choose plain Btrfs or LUKS2 encryption, review the disk and complete the [offline installation](installer/README.md). Remove the installation media before booting the installed system.
 
 > [!IMPORTANT]
-> On NVIDIA systems the default video decoding settings disable the Gecko media decoder sandbox. Review the [opt-out instructions](docs/preview17.md#before-using-physical-hardware) before browsing. Keeping the sandbox enabled can affect hardware decoding.
+> The NVIDIA video decoding defaults disable the Gecko media decoder sandbox. Review [how to keep decoder isolation enabled](docs/preview17.md#before-using-physical-hardware) before browsing.
 
-### Choose a local model
+## Screenshots
+
+Captured in an offline UEFI VM running the build 24 desktop packages. Select any image to view it at full size.
+
+| Sign in | Choose a model |
+|:--:|:--:|
+| ![Polaris Echo on the Hyprland login screen](docs/images/echo/login.png) | ![Welcome with Light, Full and no-model choices](docs/images/echo/welcome.png) |
+| **Ask Nautical** | **Run a local check** |
+| ![The assistant and its quick actions in Twilight](docs/images/echo/assistant.png) | ![Five system checks in First Light](docs/images/echo/diagnostics.png) |
+| **Find an app** | **Browse with Waterfox** |
+| ![The launcher showing Nautical tools](docs/images/echo/launcher.png) | ![Waterfox running on the First Light desktop](docs/images/echo/waterfox.png) |
+
+## Release status
+
+| Build | Evidence |
+|---|---|
+| [24 · Desktop candidate](https://github.com/hishmish-md/Nautical/tree/3a148f644b42c458408fe708da39e88c9748587a) | Signed ISO and SHA-256 verified. 181 automated tests passed. VM testing used the build 26 installer with the build 24 desktop packages. A full dedicated-drive installation on physical hardware remains open. |
+| [23 · Downloadable prerelease](docs/release-p17.md) | Fresh offline UEFI VM installation passed. Includes Waterfox, Fastfetch and region capture. |
+| [21 · Hardware baseline](docs/preview17-hardware.md) | Plain Btrfs installation tested on a Ryzen 5 9600X and RTX 5060 Ti with two displays. |
+
+Before promoting build 24, repeat the dedicated-drive installation, dual-monitor and NVIDIA checks, suspend and resume, model startup, LTS and snapshot boots on hardware. Review source availability, notices and redistribution terms before wider distribution.
+
+## Using Nautical
+
+<details>
+<summary><strong>Model choices and downloads</strong></summary>
 
 The desktop includes development tools, offline English speech recognition and the assistant. The ISO contains no LLM weights. Install container tools separately if you need them.
 
@@ -38,21 +76,10 @@ The desktop includes development tools, offline English speech recognition and t
 
 The installer records your preference. You decide when to download and start a model. You can also [switch models or import your own GGUF](runtime/docs/CLI.md). Daily diagnostics are opt-in. Enabling the timer schedules background work and replaces the last saved report.
 
-## Screenshots
+</details>
 
-Captured in an offline UEFI virtual machine running Preview 17 Desktop `0.1.0-23`. Select an image for the full-size view.
-
-| Nautical’s ASCII star in Fastfetch | Waterfox on the installed desktop |
-|---|---|
-| [![Two-tone ASCII navigation star and system info in Kitty](docs/images/preview17/fastfetch.png)](docs/images/preview17/fastfetch.png) | [![Waterfox welcome page on Hyprland](docs/images/preview17/browser.png)](docs/images/preview17/browser.png) |
-
-| Check hardware in the live session | Choose a model during setup |
-|---|---|
-| [![Live welcome panel with system check and installer](docs/images/preview17/live.png)](docs/images/preview17/live.png) | [![Installer showing No model, Light and Full options](docs/images/preview17/installer.png)](docs/images/preview17/installer.png) |
-| **Launch an app in Hyprland** | **Check disk space offline without a model** |
-| [![Application launcher on the Deep Space desktop](docs/images/preview17/launcher.png)](docs/images/preview17/launcher.png) | [![Nautical reporting available space in /var in an offline session](docs/images/preview17/assistant.png)](docs/images/preview17/assistant.png) |
-
-## First login
+<details>
+<summary><strong>First login and keyboard shortcuts</strong></summary>
 
 Hyprland is the default, including in VMs. Press **F1** at login to use Openbox for one session. Open the [offline handbook](handbook/overlay/usr/share/nautical/handbook/desktop.html) for USB storage, display and session settings. In a VirtIO graphics VM, lock the guest and pause it from the host. Guest sleep can leave the display blank.
 
@@ -72,7 +99,10 @@ Hyprland is the default, including in VMs. Press **F1** at login to use Openbox 
 | Lock session | Super + L |
 | Shortcut reference | Super + / |
 
-## Start without inference
+</details>
+
+<details>
+<summary><strong>Offline commands and assistant examples</strong></summary>
 
 Start with the first two [assistant exercises](docs/assistant-examples.md) or run the examples below. The [owner guide](docs/assistant-use.md) explains which actions require approval.
 
@@ -98,7 +128,14 @@ The [Rust assistant](assistant/README.md) combines a model, local documentation,
 
 Use **Diagnostics → Local security** to check selected packages, the pacman database, local file permissions and firewall managers. A named service diagnosis summarizes recent journal categories locally. Look up a command in **Documentation** before acting on model advice. [AUR recipe review](workbench/docs/AUR_REVIEW_GUIDE.md) is opt-in and lets you compare later edits with a saved copy.
 
-## Customize and evaluate locally
+</details>
+
+## Development
+
+[Build on Arch](docs/build.md) · [Project configuration](config/project.toml) · [Package catalog](packaging/components.toml) · [Report an issue](https://github.com/hishmish-md/Nautical/issues)
+
+<details>
+<summary><strong>Customize and test a build</strong></summary>
 
 - For an existing matching installation, [prepare a small signed update image](tools/update-media/README.md) with only the Nautical packages.
 - Rebuild the [owner manual](docs/manual/README.md) or [offline reference](docs/reference/README.md) from the tracked documentation.
@@ -109,7 +146,10 @@ Use **Diagnostics → Local security** to check selected packages, the pacman da
 - [Check for split overlap](training/audit/README.md), [compare evaluations](docs/results/README.md) and [plan new examples](training/review/README.md) without copying held-out prompts.
 - On the project builder, [use a persistent practice desktop](qa/practice/README.md) or [run a GPU console](qa/gpu-preview/README.md). These optional launchers rely on the prepared WSL environment and are separate from installed Nautical.
 
-## Change a component
+</details>
+
+<details>
+<summary><strong>Source directory guide</strong></summary>
 
 | Area | Start with |
 |---|---|
@@ -120,5 +160,9 @@ Use **Diagnostics → Local security** to check selected packages, the pacman da
 | Project templates, AUR review and local services | [Workbench](workbench/README.md) and [Host](host/README.md) |
 | Models, permissions and memory | [Runtime](runtime/README.md), [assistant](assistant/README.md) and [interfaces](contracts/interfaces.md) |
 | Offline documentation and evaluation | [Handbook](handbook/), [training](training/) and [VM checks](qa/) |
+
+</details>
+
+---
 
 Nautical is independent of the Arch Linux project. Source management is private. This repository excludes disk images, private notes, credentials, raw training data, model weights and signing secrets. Review third-party licenses and data provenance before redistributing any build.
