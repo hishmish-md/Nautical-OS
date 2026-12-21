@@ -258,6 +258,7 @@ class Audit:
                    "Check that the local package database belongs to the root snapshot.")
         boot, boot_type, _ = table.get("/boot", missing)
         esp, esp_type, opts = table.get("/boot/efi", missing)
+        self.esp = (esp, esp_type, opts)
         ok = (boot_type == "ext4" and esp_type == "vfat" and "umask=0077" in opts
               and all((root, boot, esp)) and len({root, boot, esp}) == 3)
         self.check("storage.boot", ok, "Separate ext4 boot and restricted FAT EFI mounts are declared.",
@@ -297,6 +298,60 @@ class Audit:
                        f"Check for {base} boot files and matching modules from the same update.",
                        image_matches=matched, btrfs_listed=btrfs, nvidia_listed=nvidia)
 
+    def uefi(self, grub, defaults):
+        vendor, vhash = self.fs.image("boot/efi/EFI/Nautical/grubx64.efi")
+        fallback_path = "boot/efi/EFI/BOOT/BOOTX64.EFI"
+        fallback, fhash = self.fs.image(fallback_path)
+        script = "etc/grub.d/10_windows_nautical"
+        windows = "EFI/Microsoft/Boot/bootmgfw.efi"
+        esp, fs, opts = self.esp
+        shared = (self.fs.kind(script) != "missing" or "--id nautical-windows" in grub
+                  or ("ro" in opts and self.fs.kind("boot/efi/" + windows) != "missing"))
+        if not shared:
+            ok = efi_application(vendor) and efi_application(fallback) and vhash == fhash
+            self.check("boot.uefi", ok, "Both x86-64 EFI applications match byte for byte.",
+                       "Mount the target ESP at /boot/efi and check both EFI loader files.",
+                       vendor=efi_application(vendor), fallback=efi_application(fallback))
+            return
+
+        # A Windows ESP can have an OEM fallback or none. Never suggest copying GRUB over it.
+        manager, mhash = self.fs.image("boot/efi/" + windows)
+        try:
+            with self.fs.opened("boot/efi/EFI/Microsoft/Boot/BCD") as (_, size):
+                bcd = size > 0
+        except OSError:
+            bcd = False
+        restricted = (fs == "vfat" and opts == {"ro", "nosuid", "nodev", "noexec", "umask=0077"}
+                      and bool(re.fullmatch(r"UUID=[0-9A-F]{4}-[0-9A-F]{4}", esp))
+                      and esp != "UUID=0000-0000")
+        fallback_ok = (self.fs.kind(fallback_path) == "missing"
+                       or (efi_application(fallback) and fhash != vhash))
+        loader_ok = efi_application(manager) and mhash != vhash and bcd
+        self.check("boot.uefi", restricted and efi_application(vendor) and loader_ok and fallback_ok,
+                   "Separate Nautical and Windows loaders are present on a declared read-only ESP.",
+                   "Check the shared EFI mount, both OS loaders and Windows BCD. Preserve the OEM fallback.",
+                   shared=True, restricted=restricted, vendor=efi_application(vendor),
+                   windows=loader_ok, fallback=efi_application(fallback), fallback_ok=fallback_ok)
+
+        # Match commands in the Windows menu block only. Never execute offline GRUB scripts.
+        def chainloads(text):
+            blocks = re.findall(r"(?m)^menuentry 'Windows Boot Manager' --class windows "
+                                r"--id nautical-windows \{\n([^{}]*)^}", text)
+            if len(blocks) != 1:
+                return False
+            lines = [line.strip() for line in blocks[0].splitlines()]
+            search = "if search --no-floppy --fs-uuid --set=win " + esp.removeprefix("UUID=") + "; then"
+            if lines.count(search) != 1:
+                return False
+            pos = lines.index(search) + 1
+            return lines[pos:pos+1] == ["chainloader ($win)/" + windows]
+
+        visible = (defaults.get("GRUB_TIMEOUT_STYLE") == "menu"
+                   and bool(re.fullmatch(r"-1|[1-9][0-9]*", defaults.get("GRUB_TIMEOUT", ""))))
+        self.check("boot.windows", restricted and visible and chainloads(grub) and chainloads(self.fs.text(script)),
+                   "The visible GRUB menu and its source point to Windows Boot Manager on the shared ESP.",
+                   "Check the GRUB timeout, Windows entry, chainloader path and shared EFI volume ID.")
+
     def boot(self, root):
         grub = self.fs.text("boot/grub/grub.cfg")
         entries = menu(grub)
@@ -318,12 +373,7 @@ class Audit:
                    and defaults.get("GRUB_DISABLE_BOOTNEXT") == "true")
         self.check("boot.coexistence", guarded, "Foreign OS discovery is disabled in GRUB defaults.",
                    "Review OS probing and EFI BootNext settings before regenerating GRUB.", optional=True)
-        vendor, vhash = self.fs.image("boot/efi/EFI/Nautical/grubx64.efi")
-        fallback, fhash = self.fs.image("boot/efi/EFI/BOOT/BOOTX64.EFI")
-        ok = efi_application(vendor) and efi_application(fallback) and vhash == fhash
-        self.check("boot.uefi", ok, "Both x86-64 EFI applications match byte for byte.",
-                   "Mount the target ESP at /boot/efi and check both EFI loader files.",
-                   vendor=efi_application(vendor), fallback=efi_application(fallback))
+        self.uefi(grub, defaults)
         hooks = self.fs.text("etc/mkinitcpio.conf.d/90-nautical.conf", 32768)
         tokens = re.findall(r"(?m)^HOOKS=\(([^)]*)\)", hooks)
         hooks = set(tokens[-1].split()) if tokens else set()
