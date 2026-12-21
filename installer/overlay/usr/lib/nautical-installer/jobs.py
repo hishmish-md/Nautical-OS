@@ -23,6 +23,9 @@ def run(stage, calamares):
             verified = verify(MEDIA, profile, progress)
             with (state / "verified.json").open("x") as stream:
                 json.dump(verified, stream)
+        elif stage == "alongside":
+            import alongside
+            alongside.apply(storage, progress)
         else:
             confirmed = json.loads((state / "confirmed.json").read_text())
             root, parts = mounted_target(storage, confirmed)
@@ -30,7 +33,7 @@ def run(stage, calamares):
                 verified = json.loads((state / "verified.json").read_text())
                 install(MEDIA, root, verified, progress)
             elif stage == "configure":
-                configure(root, parts, storage, progress)
+                configure(root, parts, storage, progress, confirmed.get("alongside"))
             else:
                 raise ValueError("Unknown installation stage.")
         progress(1.0)

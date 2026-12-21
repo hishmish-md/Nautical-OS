@@ -11,6 +11,7 @@ gi.require_version("Pango", "1.0")
 
 from gi.repository import Gtk, Pango
 
+from ..handbook_data import ALONGSIDE_ONLY
 from ..preflight import PreflightReport, StatusLevel
 
 _PILL_TEXT: dict[StatusLevel, str] = {
@@ -258,6 +259,11 @@ class DetailsView(Gtk.ScrolledWindow):
                 "Verify the disk ID and serial number in the installer before erasing."
             )
 
+        if ALONGSIDE_ONLY:
+            storage_note_text = (
+                "Check your Windows drive by serial and disk ID. The installer requires a GPT disk "
+                "with at least 35 GiB of unallocated space after C:. It cannot shrink Windows."
+            )
         storage_note = Gtk.Label(label=storage_note_text)
         storage_note.add_css_class("info-card-detail")
         storage_note.set_xalign(0.0)

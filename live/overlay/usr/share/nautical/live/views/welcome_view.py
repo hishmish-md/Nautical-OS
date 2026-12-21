@@ -12,6 +12,7 @@ gi.require_version("Pango", "1.0")
 from gi.repository import Gtk, Pango
 
 from ..artwork import create_brand_mark, create_horizon_artwork
+from ..handbook_data import ALONGSIDE_ONLY
 from ..preflight import PreflightReport
 
 
@@ -190,6 +191,21 @@ class WelcomeView(Gtk.ScrolledWindow):
                 "Use verified Desktop or Complete media. After setup, boot the new disk from the one-time firmware menu.",
             ),
         )
+        if ALONGSIDE_ONLY:
+            facts = (
+                (
+                    "Keep Windows on this GPT disk",
+                    "Use 35 GiB or more of unallocated space after C:. Prepare it in Windows first. This installer has no erase option.",
+                ),
+                (
+                    "Back up before installing",
+                    "Confirm your BitLocker recovery key is available. Nautical creates unencrypted Linux partitions and adds its own EFI loader.",
+                ),
+                (
+                    "64-bit UEFI with Secure Boot off",
+                    "Choose Nautical from the firmware menu for GRUB. Windows Boot Manager stays available directly.",
+                ),
+            )
         for fact_title, fact_desc in facts:
             facts_box.append(self._build_fact_row(fact_title, fact_desc))
         right_col.append(facts_box)
@@ -198,13 +214,14 @@ class WelcomeView(Gtk.ScrolledWindow):
         cta_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
         cta_row.set_hexpand(True)
 
-        self.install_button = Gtk.Button(label="Install Nautical")
+        install_label = "Install alongside Windows" if ALONGSIDE_ONLY else "Install Nautical"
+        self.install_button = Gtk.Button(label=install_label)
         self.install_button.add_css_class("cta-primary")
         self.install_button.set_hexpand(True)
         self.install_button.set_tooltip_text("Open the installer with administrator privileges (Alt+I or Ctrl+Enter)")
         self.install_button.update_property(
             [Gtk.AccessibleProperty.LABEL],
-            ["Install Nautical"],
+            [install_label],
         )
         self.install_button.connect("clicked", lambda _btn: on_install())
         cta_row.append(self.install_button)

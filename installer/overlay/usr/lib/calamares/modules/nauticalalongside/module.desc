@@ -1,0 +1,7 @@
+---
+type: job
+name: nauticalalongside
+interface: python
+script: main.py
+noconfig: true
+weight: 6

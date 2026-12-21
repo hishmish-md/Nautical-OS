@@ -9,6 +9,7 @@ import subprocess
 from pathlib import Path
 
 SESSION_BASE = Path("/run/nautical-installer")
+ALONGSIDE_ONLY = Path("/usr/share/nautical-installer/alongside-only")
 DRIVE = re.compile(r"/dev/(?:sd[a-z]+|vd[a-z]+|xvd[a-z]+|nvme[0-9]+n[0-9]+)")
 PCI_BDF = re.compile(r"[0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-9a-fA-F]")
 BIDI_CONTROL = re.compile(r"[\u200e\u200f\u202a-\u202e\u2066-\u2069]")
@@ -390,6 +391,26 @@ def format_disk_presentation(
     }
 
 
+def windows_protected(record):
+    """Discovery is not permission to erase. Protect Microsoft and ambiguous layouts."""
+    microsoft_types = {
+        "e3c9e316-0b5c-4db8-817d-f92df00215ae", "ebd0a0a2-b9e5-4433-87c0-68b6b72699c7",
+        "de94bba4-06d1-4d40-a16a-bfd50179d6ac", "5808c8aa-7e8f-42e0-85d2-e1e90434cfb3",
+        "af9b60a0-1431-4f62-bc68-3311714a69ad", "e75caf8f-f680-4cee-afa3-b001e56efc2d",
+        "0x7", "0x07", "0x27", "0x42",
+    }
+    if record.get("pttype") and not record.get("children"):
+        return True
+    for row in _iter_descendants(record):
+        if str(row.get("fstype")).casefold() in ("ntfs", "bitlocker", "bitlocker2", "refs"):
+            return True
+        if row is not record:
+            kind = str(row.get("parttype") or "").lower()
+            if not kind or kind in microsoft_types:
+                return True
+    return False
+
+
 def validate_record(node, record, minimum, *, protected=()):
     check(DRIVE.fullmatch(node) and record["path"] == node and record["type"] == "disk",
           "Only a whole internal disk is supported.")
@@ -435,7 +456,7 @@ def identity(
     seq = int((sysdev / "diskseq").read_text().strip())
     check(not _has_active_holders(sysdev),
           "This disk has an active volume, RAID, or encrypted mapping in use.")
-    columns = "NAME,PATH,TYPE,SIZE,RO,RM,TRAN,FSTYPE,PTTYPE,PTUUID,MOUNTPOINTS,MODEL,SERIAL,WWN,LABEL,PARTLABEL,MAJ:MIN"
+    columns = "NAME,PATH,TYPE,SIZE,RO,RM,TRAN,FSTYPE,PTTYPE,PTUUID,PARTTYPE,PARTUUID,START,LOG-SEC,MOUNTPOINTS,MODEL,SERIAL,WWN,LABEL,PARTLABEL,MAJ:MIN"
     records = json.loads(output("lsblk", "--json", "--bytes", "--tree", "--output", columns,
                                 "--", node))["blockdevices"]
     check(len(records) == 1, "Could not identify the disk uniquely.")
@@ -472,6 +493,10 @@ def identity(
     return {
         "node": node,
         "fingerprint": digest,
+        "windows_protected": windows_protected(record),
+        "diskseq": seq,
+        "devnum": info.st_rdev,
+        "sector": int(record.get("log-sec") or 0),
         "size": size,
         "serial": serial,
         "wwn": wwn,
@@ -516,12 +541,15 @@ def describe(node):
 def authorize(mode, node):
     check(mode in ("scan", "confirm"), "Unexpected disk check.")
     state = session()
+    check(not ALONGSIDE_ONLY.exists() and not (state / "alongside.json").exists(),
+          "Whole-disk operations are disabled in this installer.")
     minimum = MINIMUM_GIB["none"]
     if mode == "confirm":
         check_firmware()
         selection = json.loads((state / "verified.json").read_text())
         minimum = MINIMUM_GIB[selection["profile"]]
     record = identity(node, minimum)
+    check(not record.get("windows_protected"), "A Windows disk cannot be erased by Nautical.")
     saved = _find_saved_disk(json.loads((state / "disks.json").read_text()), record["node"])
     check(saved is not None and saved.get("fingerprint") == record["fingerprint"],
           "The selected disk changed or was replaced. Restart the installer.")

@@ -52,8 +52,14 @@ def mounted_target(storage, confirmed):
     root = Path(storage.value("rootMountPoint") or "")
     check(root.name.startswith("calamares-root-") and root.is_absolute()
           and root == root.resolve(), "Invalid target mount directory.")
-    parts = volumes(confirmed["node"], storage.value("partitions"))
-    for mount, fs in (("/boot", "ext4"), ("/boot/efi", "vfat")):
+    mounts = [("/boot", "ext4")]
+    if confirmed.get("alongside"):
+        import alongside
+        parts = alongside.volumes(confirmed, storage.value("partitions"))
+    else:
+        parts = volumes(confirmed["node"], storage.value("partitions"))
+        mounts.append(("/boot/efi", "vfat"))
+    for mount, fs in mounts:
         validate_mount(root / mount[1:], parts[mount]["device"], fs)
     root_part = parts["/"]
     device = root_part["device"]
@@ -359,7 +365,7 @@ def register_efi_entry(esp_device):
         return
 
 
-def configure(root, parts, storage, progress):
+def configure(root, parts, storage, progress, dual=None):
     def inside(*args):
         command("chroot", root, *args)
 
@@ -382,15 +388,21 @@ def configure(root, parts, storage, progress):
 
     inside("mkinitcpio", "-P")
     progress(0.65)
-    inside("grub-install", "--target=x86_64-efi", "--efi-directory=/boot/efi",
-           "--bootloader-id=Nautical", "--no-nvram")
-    # The firmware disk menu can boot this disk without changing BootOrder.
-    esp = root / "boot/efi/EFI"
-    fallback = esp / "BOOT"
-    fallback.mkdir(exist_ok=True)
-    shutil.copyfile(esp / "Nautical/grubx64.efi", fallback / "BOOTX64.EFI")
-    # Use the same ESP validated against the confirmed disk and live mounts.
-    register_efi_entry(parts["/boot/efi"]["device"])
+    if dual:
+        import alongside
+        import alongside_efi as efi
+        esp_info = dual["review"]["esp"]
+        efi.configure_menu(root, esp_info)
+    else:
+        inside("grub-install", "--target=x86_64-efi", "--efi-directory=/boot/efi",
+               "--bootloader-id=Nautical", "--no-nvram")
+        # The firmware disk menu can boot this disk without changing BootOrder.
+        esp = root / "boot/efi/EFI"
+        fallback = esp / "BOOT"
+        fallback.mkdir(exist_ok=True)
+        shutil.copyfile(esp / "Nautical/grubx64.efi", fallback / "BOOTX64.EFI")
+        # Use the same ESP validated against the confirmed disk and live mounts.
+        register_efi_entry(parts["/boot/efi"]["device"])
     write_recovery(root, part)
     inside("grub-mkconfig", "-o", "/boot/grub/grub.cfg")
     label_boot_menu(root)
@@ -412,5 +424,15 @@ def configure(root, parts, storage, progress):
     label_boot_menu(root)
     inside("grub-script-check", "/boot/grub/grub.cfg")
     check_boot_files(root, part)
-    command("sync", "-f", root, root / "boot", root / "boot/efi")
+    if dual:
+        efi.verify_menu(root, esp_info)
+        alongside.verify_new(dual)
+        with efi.staging(root):
+            inside("grub-install", "--target=x86_64-efi", "--efi-directory=/boot/efi",
+                   "--bootloader-id=Nautical", "--no-nvram")
+            command("sync", "-f", root, root / "boot", root / "boot/efi")
+            alongside.verify_new(dual)
+            efi.finish(root, dual["review"]["disk"]["node"], esp_info)
+    else:
+        command("sync", "-f", root, root / "boot", root / "boot/efi")
     progress(1.0)

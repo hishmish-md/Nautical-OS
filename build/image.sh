@@ -37,6 +37,10 @@ cat config/packages/{base,live,live-extra}.txt live/packages.txt | \
     sed -e 's/#.*//' -e '/^[[:space:]]*$/d' | sort -u > "$profile/packages.x86_64"
 rsync -a --chmod=D755,F644 --exclude=__pycache__ --exclude='*.pyc' live/overlay/ "$live/"
 bash installer/apply-overlay.sh "$live"
+if [[ ${NAUTICAL_ALONGSIDE_ONLY:-0} == 1 ]]; then
+    [[ $flavour == desktop ]]
+    install -Dm644 /dev/null "$live/usr/share/nautical-installer/alongside-only"
+fi
 install -Dm755 installer/diagnostics/nautical-recovery-check "$live/usr/bin/nautical-recovery-check"
 install -Dm755 qa/hardware/nautical-hardware-check "$live/usr/bin/nautical-hardware-check"
 install -Dm644 qa/hardware/README.md "$live/usr/share/doc/nautical-hardware-check/README.md"

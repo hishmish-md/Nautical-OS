@@ -55,7 +55,7 @@ def hardware():
     return f"{memory:.1f} GiB RAM · {gpu}"
 
 
-def configure_choices(disks):
+def configure_choices(disks, config=Path("/etc/calamares"), alongside=None):
     chooser = yaml.safe_load(Path("/usr/share/nautical-installer/models.conf").read_text())
     available = []
     detected = hardware()
@@ -74,7 +74,13 @@ def configure_choices(disks):
                 "With two layouts, use US keys for passwords and disk unlock."
             ))
         minimum = MINIMUM_GIB["none" if profile in DOWNLOADS else profile]
-        if not any(disk["size"] >= minimum * GIB for disk in disks):
+        if alongside:
+            if profile != "none" and profile not in DOWNLOADS:
+                continue
+            item["description"] = item["description"].split("Requires a dedicated")[0] + (
+                f"<br/>Keep Windows. Use {alongside['gib']} GiB of unallocated space for unencrypted Nautical."
+            )
+        elif not any(disk["size"] >= minimum * GIB for disk in disks):
             continue
         try:
             describe(MEDIA, profile)
@@ -90,7 +96,7 @@ def configure_choices(disks):
     if len(available) == 1:
         available[0]["description"] += "<br/>No bundled model fits this disk and installation medium."
     chooser["items"] = available
-    path = Path("/etc/calamares/modules/packagechooser.conf")
+    path = config / "modules/packagechooser.conf"
     path.write_text(yaml.safe_dump(chooser, allow_unicode=True, sort_keys=False))
 
 
@@ -115,13 +121,20 @@ def launch():
             os.environ["XDG_RUNTIME_DIR"] = folder
             disks = list(candidates())
             check(disks, "No eligible internal disk was found.\n\n"
-                  "Use an internal, non-removable, unmounted disk of at least 35 GiB "
-                  "(80 GiB for bundled weights on Complete). Existing partitions or partition tables are "
-                  "supported and can be erased in the installer.\n\n"
-                  "Live boot media, removable drives, read-only devices, and disks with "
-                  "mounted filesystems are protected. This check left all disks unchanged.")
-            (Path(folder) / "disks.json").write_text(json.dumps(disks))
-            configure_choices(disks)
+                  "Check that the NVMe is visible, internal and unmounted. Do not switch storage modes "
+                  "or delete Windows partitions. This check left the disk unchanged.")
+            from alongside_ui import choose, options
+            dedicated, alongside = choose(disks)
+            (Path(folder) / "disks.json").write_text(json.dumps(dedicated))
+            if alongside:
+                config = options(Path(folder), alongside)
+                configure_choices([], config, alongside)
+                subprocess.run(["mount", "--bind", str(config), "/etc/calamares"], check=True)
+                try:
+                    return subprocess.call(["/usr/bin/calamares"])
+                finally:
+                    subprocess.run(["umount", "/etc/calamares"], check=True)
+            configure_choices(dedicated)
             return subprocess.call(["/usr/bin/calamares"])
 
 

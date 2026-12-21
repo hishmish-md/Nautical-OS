@@ -3,6 +3,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
+
+
+ALONGSIDE_ONLY = Path("/usr/share/nautical-installer/alongside-only").is_file()
 
 
 @dataclass(frozen=True)
@@ -161,3 +165,51 @@ HANDBOOK_TOPICS: tuple[HandbookTopic, ...] = (
         ),
     ),
 )
+
+# Match the restricted installer profile, including when opened via a shortcut.
+if ALONGSIDE_ONLY:
+    before, privacy, *rest = HANDBOOK_TOPICS
+    HANDBOOK_TOPICS = (
+        HandbookTopic(
+            slug=before.slug,
+            title="Install alongside Windows",
+            subtitle="This image only uses unallocated space on a Windows GPT disk.",
+            sections=(
+                HandbookSection(
+                    heading="Prepare in Windows",
+                    paragraphs=(
+                        "Back up your files and verify your backup. Save your BitLocker recovery key away from the laptop if encryption is enabled. Stop if you cannot verify encryption or recovery access.",
+                        "Windows Disk Management must show at least 35 GiB of contiguous unallocated space after C:. Free space inside C: cannot be used directly.",
+                    ),
+                    bullets=(
+                        "For 80 GiB, shrink C: by 81920 MB in Windows only if Windows permits it and retains enough free space. Leave the space unallocated.",
+                        "Keep the recovery, reserved and EFI partitions. Cancel if you see any option to erase a disk.",
+                        "Use 64-bit UEFI with Secure Boot off. Check BitLocker recovery access before making firmware changes.",
+                    ),
+                ),
+                HandbookSection(
+                    heading="Check the plan and choose an OS",
+                    paragraphs=(
+                        "Verify the disk ID and free space. Nautical creates a 2 GiB boot partition and an unencrypted Btrfs root. It adds EFI/Nautical/grubx64.efi to the existing EFI partition and appends a firmware entry.",
+                        "After setup, remove the USB. Select Nautical in the firmware boot menu to see GRUB, including Windows Boot Manager. You can also select Windows Boot Manager directly.",
+                    ),
+                ),
+                before.sections[-1],
+            ),
+        ),
+        HandbookTopic(
+            slug=privacy.slug,
+            title="Encryption and privacy",
+            subtitle="The new Linux partitions are unencrypted on this image.",
+            sections=(
+                HandbookSection(
+                    heading="Windows encryption",
+                    paragraphs=(
+                        "BitLocker does not protect the new Nautical volumes. A boot change may prompt for the Windows recovery key. Keep the key private.",
+                    ),
+                ),
+                privacy.sections[-1],
+            ),
+        ),
+        *rest,
+    )
