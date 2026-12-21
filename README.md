@@ -1,16 +1,32 @@
 # Nautical
 
-An Arch-based desktop for daily work, software development and running local services. A white daytime theme and a darker nautical twilight theme carry through login, the desktop and the assistant. Use Hyprland on supported graphics or choose Openbox at login.
+An Arch-based Linux desktop with Hyprland, an offline installer and an optional local AI assistant. Check a failed service, look up an installed command or start a project without a network connection. Download a model when you want one.
 
-[Preview 17 qualification](docs/preview17.md) · [Preview 14 and results](docs/release.md) · [Install in a VM](docs/try.md) · [Build the images](docs/build.md) · [Installer](installer/README.md) · [Model management](runtime/docs/CLI.md) · [Recovery](installer/rescue/README.md)
+[Releases](https://github.com/hishmish-md/Nautical/releases) · [Try in a VM](docs/try.md#verify-the-media) · [Screenshots](#screenshots) · [Build on Arch](docs/build.md) · [Recovery](installer/rescue/README.md)
 
-![The Nautical welcome page on Hyprland in an installed UEFI guest](docs/images/welcome.png)
+![Nautical Welcome on the Deep Space desktop with Light, Full and no-model options](docs/images/preview17/welcome.png)
 
-**Private development release · x86-64 UEFI.** Test in a disposable VM. The installer accepts unmounted internal disks, including ones with existing Windows, Linux or data partitions. **Erase disk destroys all partitions on the selected drive.** Verify the physical serial, PCI path and disk ID.
+## Preview 17 Desktop · 0.1.0-22
 
-## Preview 17 Desktop
+This revision adds **Waterfox** alongside Firefox and **Super + Shift + S** for region capture. Drag to save a PNG and copy it to the clipboard. Escape cancels. Existing Preview 17 users can [add the shortcut without reinstalling](desktop/README.md#snip-a-region-in-hyprland).
 
-Install offline on a dedicated disk of at least 35 GiB. The standard image includes the live installer, signed repository, rescue console, development tools, offline speech recognition, searchable handbook and assistant. Container engines are optional user installs. The ISO includes no LLM weights.
+The [VM results](docs/preview17.md) and [physical hardware report](docs/preview17-hardware.md) cover the preceding `0.1.0-21` image. The [build 22 release notes](docs/release-p17.md) list the checks for this revision.
+
+### Try Nautical
+
+1. **Verify the media.** Follow the [part assembly and signature checks](docs/release-p17.md#download-and-verify) for the exact release. Multiple builds use the same ISO filename.
+2. **Boot the live environment.** Use an x86-64 UEFI machine with Secure Boot off. Start with a disposable VM and a fresh virtual disk of at least 35 GiB. The live session offers a hardware check, a searchable handbook and a rescue console.
+3. **Choose a dedicated disk.** The [offline installer](installer/README.md) supports Btrfs with optional LUKS2 encryption. The installed system includes Linux and Linux LTS, GRUB and Btrfs snapshots.
+
+> [!WARNING]
+> **Installation erases every partition on the selected disk.** The installer accepts drives that already contain Windows, Linux or personal files. Back up your data, disconnect unrelated drives and verify the target by serial number, PCI path and disk ID. Root snapshots cannot recover personal files or the EFI partition.
+
+> [!IMPORTANT]
+> On NVIDIA systems the default video decoding settings disable the Gecko media decoder sandbox. Review the [opt-out instructions](docs/preview17.md#before-using-physical-hardware) before browsing. Keeping the sandbox enabled can affect hardware decoding.
+
+### Choose a local model
+
+The desktop includes development tools, offline English speech recognition and the assistant. The ISO contains no LLM weights. Install container tools separately if you need them.
 
 | Local AI choice | First login |
 |---|---|
@@ -18,14 +34,29 @@ Install offline on a dedicated disk of at least 35 GiB. The standard image inclu
 | Light 3B | Offers the Qwen2.5 Q8_0 GGUF download from Hugging Face (3.06 GiB). |
 | Full 7B | Offers the Qwen2.5 Q6_K GGUF download from Hugging Face (5.82 GiB). |
 
-The installer saves a preference. Downloading and starting the model each require a separate choice. You can switch later or import your own model. Earlier Complete media and bundled vLLM profiles are separate from this release.
+The installer records your preference. You decide when to download and start a model. You can also [switch models or import your own GGUF](runtime/docs/CLI.md). Daily diagnostics are opt-in. Enabling the timer schedules background work and replaces the last saved report.
 
-Hyprland is selected at each login, including on virtual displays. Press **F1** to use Openbox for one session. **Super + C** requests a normal close so applications can offer to save your work. Daily diagnostics are opt-in. Enabling the timer schedules background work and replaces the last saved report. On VirtIO graphics VMs, lock the guest and use the host’s pause controls. Guest sleep can lose the display. The [offline desktop handbook](handbook/overlay/usr/share/nautical/handbook/desktop.html) covers USB storage and session settings.
+## Screenshots
+
+The Welcome screen above and the four views below were captured in QEMU on Preview 17 Desktop `0.1.0-21`. Select an image for the full-size view.
+
+| Check hardware in the live session | Choose a model during setup |
+|---|---|
+| [![Live welcome panel with system check and installer](docs/images/preview17/live.png)](docs/images/preview17/live.png) | [![Installer showing No model, Light and Full options](docs/images/preview17/installer.png)](docs/images/preview17/installer.png) |
+| **Launch an app in Hyprland** | **Check disk space offline without a model** |
+| [![Application launcher on the Deep Space desktop](docs/images/preview17/launcher.png)](docs/images/preview17/launcher.png) | [![Nautical reporting available space in /var in an offline session](docs/images/preview17/assistant.png)](docs/images/preview17/assistant.png) |
+
+## First login
+
+Hyprland is the default, including in VMs. Press **F1** at login to use Openbox for one session. Open the [offline handbook](handbook/overlay/usr/share/nautical/handbook/desktop.html) for USB storage, display and session settings. In a VirtIO graphics VM, lock the guest and pause it from the host. Guest sleep can leave the display blank.
 
 | Start here | Keyboard shortcut in Hyprland |
 |---|---|
 | Application launcher | Super + Space |
 | Terminal | Super + Enter |
+| Close the active window | Super + C |
+| Snip a region | Super + Shift + S or Print |
+| Capture the full desktop or active window | Shift + Print or Super + Print |
 | Full assistant or sidebar | Super + A or Super + S |
 | Floating chat | Super + Shift + Space |
 | Voice input (push-to-talk) | Super + Shift + A (global) · Ctrl + Alt + V (hold in chat) |
@@ -35,17 +66,9 @@ Hyprland is selected at each login, including on virtual displays. Press **F1** 
 | Lock session | Super + L |
 | Shortcut reference | Super + / |
 
-| Local administration | Twilight |
-|---|---|
-| ![Host status and service overview](docs/images/host.png) | ![Floating chat on the Twilight desktop](docs/images/quick-chat.png) |
-
-Screenshots show working development builds in QEMU. Open **Nautical Handbook** for instructions that stay available offline.
-
-On the prepared Windows PC, open **Launch Nautical** beside the Release folder and choose **Start preview**. You can also run **Try Nautical.cmd** directly. Use **Start Here.html** for an offline tour or **Details/Owner manual.html** for 23 chapters on setup, model management, recovery and training. **Details/Quick reference.html** searches 87 Linux topics, and **Details/Desk card.pdf** fits the main shortcuts on one sheet. The [owner guide](docs/assistant-use.md) explains local checks and the exact actions that need a human decision.
-
 ## Start without inference
 
-Try the [five assistant exercises](docs/assistant-examples.md). The first two work without a model. Each proposed change needs a separate review.
+Start with the first two [assistant exercises](docs/assistant-examples.md) or run the examples below. The [owner guide](docs/assistant-use.md) explains which actions require approval.
 
 In **Documentation → Quick reference**, search “timer”, “hard link” or “Cargo.lock”. For details about a particular installed version, use the separate manual finder. The full window, sidebar and floating chat share a Rust backend.
 

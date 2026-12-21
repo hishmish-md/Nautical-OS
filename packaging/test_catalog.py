@@ -38,6 +38,33 @@ class CatalogLines(unittest.TestCase):
         self.assertNotEqual(catalog("missing-profile", "compile").returncode, 0)
         self.assertNotEqual(catalog("desktop-core", "modules", "--complete").returncode, 0)
 
+    def test_waterfox_is_separate_and_firefox_remains_installed(self):
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import waterfox
+        from catalog import manifest, selected
+        for profile in ("standard", "no-assistant", "desktop-core"):
+            enabled = manifest(profile)
+            self.assertIn("nautical-waterfox", enabled["packages"])
+            self.assertIn("waterfox", enabled["programs"])
+            self.assertIn("firefox", enabled["requested"])
+            self.assertNotIn("waterfox", enabled["requested"])
+            self.assertIn(waterfox.VERSION, selected(profile)[0]["waterfox"]["description"])
+            without = manifest(profile, omit=("waterfox",))
+            self.assertNotIn("nautical-waterfox", without["packages"])
+            self.assertIn("firefox", without["requested"])
+
+    def test_corrupt_waterfox_cache_fails_before_extraction(self):
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import waterfox
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)
+            (path / waterfox.NAME).write_bytes(b"invalid archive")
+            with self.assertRaisesRegex(ValueError, "Checksum mismatch"):
+                waterfox.fetch(path)
+            with self.assertRaisesRegex(ValueError, "Checksum mismatch"):
+                waterfox.unpack(path, path / "stage")
+            self.assertFalse((path / "stage").exists())
+
     def test_bibata_cursor_staging_dereferences_symlinks(self):
         sys.path.insert(0, str(Path(__file__).resolve().parent))
         import stage

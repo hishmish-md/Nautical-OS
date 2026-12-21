@@ -1,0 +1,57 @@
+# Nautical Desktop · Preview 17 · 0.1.0-22
+
+**Private prerelease for x86-64 UEFI.** This revision adds [Waterfox 6.7.10](https://github.com/BrowserWorks/Waterfox/tree/6.7.10) alongside Firefox on the installed system. After installation, open the launcher and search for **Waterfox**. The live session uses Firefox. The desktop also gains a second shortcut for region screenshots.
+
+| Hyprland shortcut | Action |
+| --- | --- |
+| **Super+Shift+S** or **Print** | Drag to select a region. Press **Esc** to cancel. |
+| **Shift+Print** | Capture the desktop. |
+| **Super+Print** | Capture the focused window. |
+
+The capture goes to the clipboard and, by default, to `~/Pictures/Screenshots`. Existing users can [enable the shortcut without reinstalling](https://github.com/hishmish-md/Nautical/blob/v0.1.0-preview.17.22/desktop/README.md#snip-a-region-in-hyprland).
+
+## Download and verify
+
+Download **all uploaded release assets** into one empty folder on a filesystem that supports files larger than 4 GiB. Allow space for both the parts and assembled ISO. GitHub's automatic source archives contain no bootable image. Each numbered part belongs to this build only.
+
+Open Bash on Linux or Git Bash on Windows in that folder. Run `gpg --show-keys --fingerprint nautical.gpg`. Verify that the keyring contains only the expected builder key. Compare its full fingerprint with an independently trusted copy before continuing.
+
+```text
+6B8C60CC7160056619ED750CE2E11BBAD7624097
+```
+
+```bash
+(
+  set -eC
+  export LC_ALL=C
+  iso=nautical-0.1.0-desktop-x86_64.iso
+  gpgv --keyring "$PWD/nautical.gpg" SHA256SUMS.sig SHA256SUMS
+  cat "$iso".part-[0-9][0-9] > "$iso"
+  sha256sum --check --strict SHA256SUMS
+  gpgv --keyring "$PWD/nautical.gpg" "$iso.sig" "$iso"
+  echo "Verified $iso"
+)
+```
+
+Proceed only if both signatures and all hashes pass and the final line confirms verification. If any step fails, stop and retry from a fresh folder. Use only the assembled `.iso` as boot media. Never flash individual parts.
+
+## Existing Preview 17 installs
+
+To add only Waterfox, download `nautical-waterfox-0.1.0-22-x86_64.pkg.tar.zst`, its adjacent `.sig` and `nautical.gpg`. Check the builder fingerprint as above. Run these commands from the download folder on Nautical. Review the transaction before confirming it.
+
+```bash
+pkg=nautical-waterfox-0.1.0-22-x86_64.pkg.tar.zst
+gpgv --keyring "$PWD/nautical.gpg" "$pkg.sig" "$pkg" && sudo pacman -U "./$pkg"
+```
+
+Waterfox is managed by the signed Nautical package. Install newer packages for browser fixes. This package alone leaves desktop shortcuts unchanged.
+
+## First boot
+
+- **The installer erases the entire selected drive.** Start in a disposable UEFI VM with Secure Boot off and a blank virtual disk of at least 35 GiB. Before a physical install, verify independent backups, isolate the intended drive and confirm its identity on the last screen.
+- Offline setup offers Btrfs with optional LUKS2. EFI and `/boot` remain unencrypted. Choose **No model** to skip the suggestion, or **Light** or **Full** to download later. The ISO carries no GGUF weights.
+- **Before browsing on NVIDIA**, review the [decoder compatibility setting](https://github.com/hishmish-md/Nautical/blob/v0.1.0-preview.17.22/desktop/overlay/etc/skel/.config/hypr/hyprland.lua). Hyprland can set `MOZ_DISABLE_RDD_SANDBOX=1` for Firefox. The Waterfox launcher clears this variable. To preserve decoder isolation across the installed session, run `mkdir -p ~/.config/nautical && touch ~/.config/nautical/disable-nvidia-vaapi` and reboot before opening Firefox. Hardware video decoding may be unavailable.
+
+## Scope
+
+The [physical test report](https://github.com/hishmish-md/Nautical/blob/v0.1.0-preview.17.22/docs/preview17-hardware.md) covers **0.1.0-21**. Repeat the install, browser launch, snipping, LTS boot, snapshot boot and suspend checks on **0.1.0-22** before relying on this revision on hardware. Keep this preview private pending the source, notices and redistribution review. See [Waterfox's terms](https://www.waterfox.com/docs/policies/terms/).
