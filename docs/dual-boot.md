@@ -1,5 +1,9 @@
 # Install Nautical alongside Windows on one NVMe drive
 
+> **Installation blocked. Do not flash build 24 or 25 on the Lenovo.** The final VM regression stopped with \`EFI partition identity changed\` after creating two Linux partitions. The entire original EFI volume and Windows firmware entry matched byte for byte. The Windows, MSR and recovery partitions received zero writes. The GRUB and Windows boot tests remain open. Do not shrink C: or change firmware for this candidate.
+
+## For a future qualified image
+
 Use the **alongside-only** ISO. Its welcome button must say **Install alongside Windows**. If you see **Erase disk**, cancel and check your image. Earlier desktop installers can erase the selected drive.
 
 **139 GB free inside C: still belongs to Windows.** The installer requires a single unallocated area immediately after the Windows partition. Windows must create that space first. Any partition or firmware change carries risk. This guide does not certify a particular laptop or partition layout.
