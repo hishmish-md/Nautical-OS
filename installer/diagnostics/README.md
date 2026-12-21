@@ -16,7 +16,8 @@ Use an absolute path without symlinks. The running root and pseudo-filesystem ro
 | Current Linux and Linux LTS | Both kernel and initramfs headers are recognizable and each kernel matches a packaged module tree by SHA-256 |
 | Modules | The tree lists Btrfs support, with NVIDIA module presence reported separately in JSON |
 | GRUB | The current kernel, paired initramfs, LTS fallback, text recovery and expected root flags appear in the menu |
-| UEFI | The vendor and fallback loaders have x86-64 EFI application headers and identical bytes |
+| Dedicated EFI | The vendor and fallback loaders have x86-64 EFI application headers and identical bytes |
+| Shared Windows EFI | The read-only mount, distinct Windows and Nautical loaders, BCD, optional OEM fallback and visible Windows menu are checked. Preserve the original fallback. |
 | Encryption | Root mapping, unlock arguments and initramfs hooks agree on the declared boot path |
 | Snapper | A root configuration and a snapshot directory are visible |
 | Live environment | Known installer, autologin and temporary sudo policy files are absent |

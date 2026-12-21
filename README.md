@@ -2,6 +2,9 @@
 
 An Arch-based Linux desktop with Hyprland, an offline installer and an optional local AI assistant. Check a failed service, look up an installed command or start a project without a network connection. Download a model when you want one.
 
+> [!WARNING]
+> **Installing alongside Windows on a single drive?** Use the separate [build 26 alongside installer](docs/dual-boot.md) only. The older Desktop download below can erase Windows. Build 26 passed [VM qualification](docs/qualification-windows-26.md). Physical Windows and BitLocker remain untested.
+
 [Download Preview 17](https://github.com/hishmish-md/Nautical/releases/tag/v0.1.0-preview.17.23) · [Try in a VM](docs/try.md#verify-the-media) · [Screenshots](#screenshots) · [Build on Arch](docs/build.md) · [Recovery](installer/rescue/README.md)
 
 ![Nautical Welcome on the Deep Space desktop with Light, Full and no-model options](docs/images/preview17/welcome.png)
@@ -14,7 +17,7 @@ Run `fastfetch` in a terminal to see the two-tone Nautical star in ASCII. [Exist
 
 Build 23 passed a fresh offline UEFI installation in a VM. See the [release notes and verification steps](docs/release-p17.md). The [physical hardware report](docs/preview17-hardware.md) covers build 21.
 
-### Try Nautical
+### Try the older dedicated-disk Desktop image
 
 1. **Verify the media.** Follow the [part assembly and signature checks](docs/release-p17.md#download-and-verify) for the exact release. Multiple builds use the same ISO filename.
 2. **Boot the live environment.** Use an x86-64 UEFI machine with Secure Boot off. Start with a disposable VM and a fresh virtual disk of at least 35 GiB. The live session offers a hardware check, a searchable handbook and a rescue console.

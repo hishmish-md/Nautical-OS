@@ -1,5 +1,7 @@
 # Nautical installer
 
+**Single-drive Windows setup** uses the [build 26 alongside guide](../docs/dual-boot.md). The instructions below describe dedicated-disk media and erase the selected drive. Never follow those steps on a Windows drive you want to keep.
+
 Start with a [disposable x86-64 UEFI guest](../docs/try.md) and a dedicated virtual disk. Keep physical disks out of the guest. For a [hardware install](../docs/hardware.md), verify the target disk's serial number, `/dev/disk/by-id/...` identifier, and PCI/bus address before erasing it.
 
 ## Install from the live desktop

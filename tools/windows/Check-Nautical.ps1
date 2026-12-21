@@ -7,6 +7,14 @@
     $disk = Get-Disk -Number $part.DiskNumber
     $vol = Get-Volume -DriveLetter $letter
     $parts = @(Get-Partition -DiskNumber $part.DiskNumber | Sort-Object Offset)
+    # Only count a gap bounded by the next partition. Disk Management is the
+    # authority when C is last, since the backup GPT also uses space at the end.
+    $endOfSystem = [uint64]$part.Offset + [uint64]$part.Size
+    $following = $parts | Where-Object { $_.Offset -ge $endOfSystem } | Select-Object -First 1
+    $gapAfterSystem = 'Check Disk Management'
+    if ($null -ne $following) {
+        $gapAfterSystem = [math]::Floor(([decimal]$following.Offset - $endOfSystem) / 1MB)
+    }
     $secureBoot = 'Unknown'
     $encryption = 'Unknown'
     $shrink = 'Unknown'
@@ -43,6 +51,7 @@
         VolumeHealth = [string]$vol.HealthStatus
         FreeInsideWindowsGiB = [math]::Round($vol.SizeRemaining / 1GB, 1)
         LargestUnallocatedMiB = [math]::Floor($disk.LargestFreeExtent / 1MB)
+        GapAfterSystemMiB = $gapAfterSystem
         MaxWindowsShrinkMiB = $shrink
         SecureBoot = $secureBoot
         SystemDriveEncryption = $encryption
