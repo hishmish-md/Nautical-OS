@@ -111,6 +111,32 @@ def verify_new(state):
         return table.parts[-2:]
 
 
+def refresh_esp(state):
+    """Allow only the kernel partition number mapping to change during GPT rescan.
+
+    An NVMe rescan can assign a new minor to the *same* partition. Bind to
+    that number once, before formatting, while the reviewed disk is pinned.
+    Retain the original review in alongside.json for comparison.
+    """
+    review = state["review"]
+    disk, previous = review["disk"], review["esp"]
+    with disk_handle(disk) as (_, table):
+        check(table.digest() == state["expected"], "Unexpected partition table after the disk rescan.")
+        candidates = [p for p in table.parts if p.kind == gpt.ESP]
+        check(len(candidates) == 1, "Expected exactly one original EFI partition.")
+        part = candidates[0]
+        check((part.number, part.guid, part.start, part.size) ==
+              (previous["number"], previous["guid"], previous["start"], previous["size"]),
+              "The EFI partition no longer matches the reviewed GPT.")
+        node = verify_partition(disk, part)
+        check(node == previous["device"], "The selected EFI device path changed.")
+        fresh = efi.probe(node, part)
+        check(fresh == dict(previous, devnum=fresh["devnum"]),
+              "The Windows EFI files, volume, or firmware entry changed during partitioning.")
+        check_disk(disk)
+        return fresh
+
+
 def settle():
     subprocess.run(["udevadm", "settle", "--timeout=30"], check=True, timeout=35)
 
@@ -173,6 +199,8 @@ def apply(storage, progress):
         check(identity(disk["node"], gpt.MIN_GIB) == disk, "Target disk is no longer idle.")
         edited = gpt.append(fd, table, additions)
         check(edited.digest() == state["expected"], "Unexpected GPT after append. No formatting attempted.")
+    settle()
+    review["esp"] = refresh_esp(state)
     progress(0.4)
     entries = create_filesystems(state)
     with (folder / "confirmed.json").open("x") as stream:

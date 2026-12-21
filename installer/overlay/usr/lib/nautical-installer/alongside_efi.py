@@ -133,10 +133,13 @@ def register(disk, esp):
 
 def check_device(esp):
     path = esp["device"]
-    check(stat.S_ISBLK(os.lstat(path).st_mode) and os.stat(path).st_rdev == esp["devnum"]
-          and output("blkid", "-s", "PARTUUID", "-o", "value", path).lower() == esp["guid"]
-          and output("blkid", "-p", "-s", "UUID", "-o", "value", path).upper() == esp["uuid"],
-          "EFI partition identity changed.")
+    info = os.lstat(path)
+    check(stat.S_ISBLK(info.st_mode) and info.st_rdev == esp["devnum"],
+          "The EFI block device changed outside the expected partition rescan.")
+    check(output("blkid", "-p", "-s", "PART_ENTRY_UUID", "-o", "value", path).lower() == esp["guid"],
+          "The GPT identifier of the EFI partition changed.")
+    check(output("blkid", "-p", "-s", "UUID", "-o", "value", path).upper() == esp["uuid"],
+          "The FAT filesystem identifier of the EFI partition changed.")
     result = subprocess.run(["fsck.fat", "-n", path], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60)
     check(result.returncode == 0, "The EFI filesystem is not clean. Restart into Windows and check it there.")
 
@@ -151,7 +154,8 @@ def mounted(esp, *, write=False):
     try:
         actual = output("findmnt", "-n", "-o", "SOURCE", "--mountpoint", str(folder))
         opts = output("findmnt", "-n", "-o", "OPTIONS", "--mountpoint", str(folder)).split(",")
-        check(os.path.samefile(esp["device"], actual) and mode in opts, "Unexpected EFI mount.")
+        check(os.path.samefile(esp["device"], actual) and folder.stat().st_dev == esp["devnum"]
+              and mode in opts, "Unexpected EFI mount.")
         yield folder
     finally:
         subprocess.run(["umount", folder], check=True)
