@@ -1,4 +1,4 @@
-# Nautical
+# <img src="art/nautical-icon.svg" width="40" height="40" alt=""> Nautical
 
 An Arch-based Linux desktop with Hyprland, an offline installer and an optional local AI assistant. Check a failed service, look up an installed command or start a project without a network connection. Download a model when you want one.
 

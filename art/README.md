@@ -4,7 +4,7 @@
 
 Polished visual identity assets for **Nautical OS**: boot theme (GRUB2), opt-in terminal identity (Fastfetch + gentle text graphics), and local repository branding (`nautical-banner.svg` and `nautical-icon.svg`).
 
-All tokens and geometry are coordinated read-only with `desktop/overlay/usr/share/nautical/{brand,wallpapers,themes}` around the **Twilight Horizon** aesthetic: deep maritime twilight over sea, crisp white horizon seam, sunlit translucent cloud veils, and the faceted Navigation Star mark.
+All tokens and geometry are coordinated read-only with `desktop/overlay/usr/share/nautical/{brand,wallpapers,themes}` around the **Twilight Horizon** aesthetic: deep maritime twilight over sea, crisp white horizon seam, sunlit translucent cloud veils, and the Polaris Echo navigation star mark.
 
 ---
 
@@ -35,7 +35,7 @@ art/
 └── overlay/
     ├── etc/skel/.config/fastfetch/
     │   ├── config.jsonc                             # Opt-in Fastfetch theme (never autostarted)
-    │   └── logo.txt                                 # Gentle twilight star/horizon text graphic
+    │   └── logo.txt                                 # Polaris Echo in three-color ASCII
     └── usr/share/
         ├── grub/themes/nautical/
         │   ├── theme.txt                            # GRUB2 theme definition
@@ -77,7 +77,7 @@ Optional environment variables:
 
 ## 2. Terminal Identity (Opt-In Only)
 
-- `/etc/skel/.config/fastfetch/config.jsonc` and `/etc/skel/.config/fastfetch/logo.txt` display a two-tone ASCII version of the [Nautical navigation star](nautical-icon.svg) when you run `fastfetch` in a new account. Existing accounts can preview it from the repository with `fastfetch --file art/overlay/etc/skel/.config/fastfetch/logo.txt`. Keep any personal configuration when updating the logo.
+- `/etc/skel/.config/fastfetch/config.jsonc` and `/etc/skel/.config/fastfetch/logo.txt` display a three-color ASCII version of the [Nautical navigation star](nautical-icon.svg) when you run `fastfetch` in a new account. Existing accounts can preview it from the repository with `fastfetch --file art/overlay/etc/skel/.config/fastfetch/logo.txt`. Keep any personal configuration when updating the logo.
 - `/usr/share/nautical/terminal/nautical-banner.txt` provides a plain UTF-8 text crest without ANSI escape codes.
 - **Never autostarted**: No `.bashrc`, `.zshrc`, `.profile`, or `/etc/profile.d` hooks are included. Users invoke `fastfetch` manually when desired.
 
@@ -86,7 +86,7 @@ Optional environment variables:
 ## 3. Repository Banner & Standalone Icon
 
 - [`nautical-banner.svg`](nautical-banner.svg) (`1280×360`): Self-contained local SVG banner for project READMEs (no external fonts or URLs).
-- [`nautical-icon.svg`](nautical-icon.svg) (`256×256`): Standalone rounded-square twilight medallion icon coordinated with `desktop/overlay/usr/share/nautical/brand/nautical-star.svg`.
+- [`nautical-icon.svg`](nautical-icon.svg) (`256×256`): Polaris Echo, a four-point outline and a floating inner star, coordinated with `desktop/overlay/usr/share/nautical/brand/nautical-star.svg`.
 
 ---
 

@@ -82,6 +82,7 @@ import json
 import os
 import re
 import sys
+from pathlib import Path
 import xml.etree.ElementTree as ET
 
 root = sys.argv[1]
@@ -160,6 +161,38 @@ for match in re.findall(r'"([a-zA-Z0-9_.*-]+\.png)"', theme_text):
         if not os.path.isfile(svg_p):
             errors.append(f"Missing source SVG for {match}")
 
+# Check the independently packaged icons, including marks embedded in larger SVGs.
+# An isolated art/ source package only contains the banner and boot theme.
+repo = Path(root).parent
+paths = [
+    "art/nautical-banner.svg",
+    "art/overlay/usr/share/grub/themes/nautical/src/star.svg",
+]
+if (repo / "desktop").is_dir():
+    paths.extend([
+        "app/packaging/org.nautical.Assistant.svg",
+        "desktop/overlay/usr/share/icons/hicolor/scalable/apps/nautical-os.svg",
+        "desktop/overlay/usr/share/icons/hicolor/scalable/apps/nautical-star.svg",
+        "desktop/overlay/usr/share/nautical/brand/nautical-star.svg",
+        "desktop/overlay/usr/share/nautical/brand/nautical-star-light.svg",
+        "desktop/overlay/usr/share/nautical/brand/nautical-star-mono.svg",
+        "handbook/overlay/usr/share/nautical/handbook/assets/nautical-star.svg",
+        "installer/overlay/etc/calamares/branding/nautical/welcome.svg",
+        "live/overlay/usr/share/nautical/live/assets/star-fallback.svg",
+        "recovery/overlay/usr/share/icons/hicolor/scalable/apps/nautical-recovery.svg",
+    ])
+
+def contours(svg):
+    return {p.get("d") for p in ET.parse(svg).iter("{http://www.w3.org/2000/svg}path")
+            if p.get("fill-rule") == "evenodd"}
+
+echo = contours(Path(root) / "nautical-icon.svg")
+if len(echo) != 2 or None in echo:
+    errors.append("Echo requires both the outer rim and inner star")
+for rel in paths:
+    if not echo.issubset(contours(repo / rel)):
+        errors.append(f"Echo shape differs from nautical-icon.svg in {rel}")
+
 # D. Fastfetch config.jsonc validity
 ff_path = os.path.join(root, "overlay", "etc", "skel", ".config", "fastfetch", "config.jsonc")
 with open(ff_path, "r", encoding="utf-8") as f:
@@ -175,6 +208,8 @@ try:
         star = fh.read()
     if not star.strip() or not set(re.findall(r"\$([0-9])", star)) <= set(logo["color"]):
         errors.append("Missing Fastfetch logo or unknown color slot")
+    if len(star.splitlines()) != 19:
+        errors.append("Expected 19 Fastfetch logo rows")
     if any(len(re.sub(r"\$[0-9]", "", line)) > 40 for line in star.splitlines()):
         errors.append("Fastfetch logo exceeds 40 columns")
 except Exception as exc:

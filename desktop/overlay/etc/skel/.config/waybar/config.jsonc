@@ -36,7 +36,7 @@
   ],
 
   "custom/nautical": {
-    "format": "✦",
+    "format": "✧",
     "tooltip-format": "Nautical Assistant\nLeft-click: Sidebar (SUPER + S)\nRight-click: Full Assistant (SUPER + A)\nMiddle-click: Keyboard Shortcuts (SUPER + /)",
     "on-click": "nautical-launch-ui --sidebar || fuzzel",
     "on-click-right": "nautical-launch-ui",

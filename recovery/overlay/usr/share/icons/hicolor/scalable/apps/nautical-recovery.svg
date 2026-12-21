@@ -10,12 +10,20 @@
       <stop offset="0%" stop-color="#ffffff"/>
       <stop offset="100%" stop-color="#e8f1fd"/>
     </linearGradient>
+    <linearGradient id="echoCore" gradientUnits="userSpaceOnUse" x1="90" y1="14" x2="166" y2="145">
+      <stop stop-color="#6BD8FF"/>
+      <stop offset="1" stop-color="#1C77D5"/>
+    </linearGradient>
+    <linearGradient id="echoRim" gradientUnits="userSpaceOnUse" x1="95" y1="22" x2="150" y2="218">
+      <stop stop-color="#53B7FF"/>
+      <stop offset="1" stop-color="#142A82"/>
+    </linearGradient>
   </defs>
   <rect x="8" y="8" width="112" height="112" rx="26" fill="url(#twilightBg)"/>
   <path d="M64 22 L96 35 V62 C96 84 82 99 64 107 C46 99 32 84 32 62 V35 Z"
         fill="url(#shieldFace)" stroke="#bfdbfe" stroke-width="2.5"/>
-  <!-- Nautical compass rose / anchor star -->
-  <polygon points="64,34 71,56 90,62 71,68 64,90 57,68 38,62 57,56"
-           fill="#1d4ed8"/>
-  <circle cx="64" cy="62" r="6" fill="#ffffff" stroke="#13294b" stroke-width="2.5"/>
+  <g transform="translate(32 30) scale(0.25)">
+    <path d="M128 14L155 101L242 128L155 155L128 242L101 155L14 128L101 101ZM128 58L143 113L198 128L143 143L128 198L113 143L58 128L113 113Z" fill="url(#echoRim)" fill-rule="evenodd"/>
+    <path d="M128 90L137 119L166 128L137 137L128 166L119 137L90 128L119 119Z" fill="url(#echoCore)" fill-rule="evenodd"/>
+  </g>
 </svg>

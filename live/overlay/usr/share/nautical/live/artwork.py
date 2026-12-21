@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import math
 import os
 from pathlib import Path
 
@@ -120,25 +119,27 @@ def _draw_fallback_star(
     width: int,
     height: int,
 ) -> None:
-    """Procedural compass star fallback when SVG decoding is unavailable."""
-    cx = width / 2.0
-    cy = height / 2.0
-    outer = min(width, height) * 0.44
-    inner = outer * 0.22
-
+    """Draw a monochrome Echo when SVG decoding is unavailable."""
+    side = min(width, height)
+    cr.save()
+    cr.translate((width - side) / 2, (height - side) / 2)
+    cr.scale(side / 256, side / 256)
+    cr.translate(128, 128)
     cr.set_source_rgba(0.95, 0.98, 1.0, 0.95)
     cr.new_path()
-    for i in range(8):
-        angle = (i * math.pi / 4.0) - (math.pi / 2.0)
-        radius = outer if i % 2 == 0 else inner
-        x = cx + math.cos(angle) * radius
-        y = cy + math.sin(angle) * radius
-        if i == 0:
-            cr.move_to(x, y)
-        else:
-            cr.line_to(x, y)
-    cr.close_path()
+    # Reverse the inner contour to leave the gap transparent.
+    for tip, waist in ((114, 27), (-70, -15), (38, 9)):
+        cr.move_to(0, -abs(tip))
+        cr.line_to(waist, -abs(waist))
+        cr.line_to(tip, 0)
+        cr.line_to(waist, abs(waist))
+        cr.line_to(0, abs(tip))
+        cr.line_to(-waist, abs(waist))
+        cr.line_to(-tip, 0)
+        cr.line_to(-waist, -abs(waist))
+        cr.close_path()
     cr.fill()
+    cr.restore()
 
 
 def create_brand_mark(size: int = 24, *, scale_factor: int = 2) -> Gtk.Widget:

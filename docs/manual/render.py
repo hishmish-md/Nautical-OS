@@ -478,8 +478,7 @@ def _read_asset(path: Path, forbidden_tag: str) -> str:
 def _icon(name: str) -> str:
     paths = {
         "compass": (
-            '<circle cx="12" cy="12" r="9.2"/>'
-            '<polygon points="12,5.2 13.9,10.1 18.8,12 13.9,13.9 12,18.8 10.1,13.9 5.2,12 10.1,10.1"/>'
+            '<path transform="scale(.09375)" fill="currentColor" stroke="none" fill-rule="evenodd" d="M128 14L155 101L242 128L155 155L128 242L101 155L14 128L101 101ZM128 58L143 113L198 128L143 143L128 198L113 143L58 128L113 113ZM128 90L137 119L166 128L137 137L128 166L119 137L90 128L119 119Z"/>'
         ),
         "menu": '<path d="M4 7h16M4 12h16M4 17h16"/>',
         "search": '<circle cx="10.5" cy="10.5" r="6.5"/><path d="M19.5 19.5l-4.2-4.2"/>',

@@ -316,8 +316,7 @@ def safe_json_for_script(payload: Any) -> str:
 def _icon(name: str, size: int = 18) -> str:
     paths = {
         "compass": (
-            '<circle cx="12" cy="12" r="9"/>'
-            '<polygon points="12,5.5 13.8,10.2 18.5,12 13.8,13.8 12,18.5 10.2,13.8 5.5,12 10.2,10.2"/>'
+            '<path transform="scale(.09375)" fill="currentColor" stroke="none" fill-rule="evenodd" d="M128 14L155 101L242 128L155 155L128 242L101 155L14 128L101 101ZM128 58L143 113L198 128L143 143L128 198L113 143L58 128L113 113ZM128 90L137 119L166 128L137 137L128 166L119 137L90 128L119 119Z"/>'
         ),
         "sun": (
             '<circle cx="12" cy="12" r="4"/>'
@@ -359,17 +358,8 @@ def _icon(name: str, size: int = 18) -> str:
 
 def _brand_mark() -> str:
     return (
-        '<svg class="brand-mark" width="38" height="38" viewBox="0 0 40 40" '
-        'fill="none" aria-hidden="true">'
-        '<rect x="2" y="2" width="36" height="36" rx="9" stroke="currentColor" '
-        'stroke-opacity="0.28" stroke-width="1.4"/>'
-        '<circle cx="20" cy="20" r="12" stroke="currentColor" stroke-width="1.5"/>'
-        '<path d="M20 6v4M20 30v4M6 20h4M30 20h4" stroke="currentColor" '
-        'stroke-width="1.4" stroke-linecap="round"/>'
-        '<polygon points="20,10.5 22.8,17.2 29.5,20 22.8,22.8 20,29.5 17.2,22.8 10.5,20 17.2,17.2" '
-        'fill="currentColor" fill-opacity="0.16" stroke="currentColor" stroke-width="1.3" '
-        'stroke-linejoin="round"/>'
-        '<circle cx="20" cy="20" r="2.1" fill="currentColor"/>'
+        '<svg class="brand-mark" width="38" height="38" viewBox="0 0 256 256" aria-hidden="true">'
+        '<path fill="currentColor" stroke="none" fill-rule="evenodd" d="M128 14L155 101L242 128L155 155L128 242L101 155L14 128L101 101ZM128 58L143 113L198 128L143 143L128 198L113 143L58 128L113 113ZM128 90L137 119L166 128L137 137L128 166L119 137L90 128L119 119Z"/>'
         "</svg>"
     )
 

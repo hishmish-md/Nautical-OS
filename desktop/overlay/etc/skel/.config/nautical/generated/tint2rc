@@ -50,7 +50,8 @@ autohide = 0
 
 # Button 1 (Left): Application Launcher & Settings
 button = new
-button_text = ✦ Apps
+button_icon = /usr/share/nautical/brand/nautical-star.svg
+button_text = Apps
 button_tooltip = Left-click: Application Launcher | Right-click: Nautical Control Center
 button_font = IBM Plex Sans Bold 10
 button_font_color = #8EC5FF 100

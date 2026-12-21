@@ -17,3 +17,11 @@
 @define-color nautical_success #34D399;
 @define-color nautical_warning #F59E0B;
 @define-color nautical_danger #EF4444;
+
+#custom-nautical {
+  background-image: url("file:///usr/share/nautical/brand/nautical-star.svg");
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 22px 22px;
+  color: transparent;
+}

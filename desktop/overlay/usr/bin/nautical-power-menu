@@ -20,7 +20,7 @@ EOF
 )
 
 if [ -n "${WAYLAND_DISPLAY:-}" ] && command -v fuzzel >/dev/null 2>&1; then
-    CHOICE="$(printf '%s\n' "$OPTIONS" | fuzzel --dmenu --placeholder='Filter actions' --prompt='✦ Power: ' --width=34 --lines=6)" || exit 0
+    CHOICE="$(printf '%s\n' "$OPTIONS" | fuzzel --dmenu --placeholder='Filter actions' --prompt='✧ Power: ' --width=34 --lines=6)" || exit 0
 elif [ -n "${DISPLAY:-}" ] && command -v rofi >/dev/null 2>&1; then
     RASI="${XDG_CONFIG_HOME:-$HOME/.config}/nautical/generated/rofi-theme.rasi"
     if [ -f "$RASI" ]; then

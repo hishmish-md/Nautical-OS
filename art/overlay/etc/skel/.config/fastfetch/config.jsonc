@@ -1,4 +1,4 @@
-// Nautical OS — Opt-in Fastfetch Configuration (Deep Space navigation star)
+// Nautical OS — Opt-in Fastfetch Configuration (Polaris Echo)
 // Installed to /etc/skel/.config/fastfetch/config.jsonc
 // Never autostarted: run `fastfetch` manually when desired.
 {
@@ -34,7 +34,7 @@
   "modules": [
     {
       "type": "title",
-      "format": "{#38;2;56;189;248}✦ {#38;2;248;251;255}{user-name}{#38;2;148;175;203}@{#38;2;125;211;252}{host-name}"
+      "format": "{#38;2;56;189;248}✧ {#38;2;248;251;255}{user-name}{#38;2;148;175;203}@{#38;2;125;211;252}{host-name}"
     },
     {
       "type": "separator",

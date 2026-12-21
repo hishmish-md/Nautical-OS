@@ -595,7 +595,7 @@ def render_html(samples):
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Nautical | Hardware trial</title><style>{CSS}</style></head>
 <body><main><section>
-<header><p>✦ &nbsp; NAUTICAL &nbsp; / &nbsp; HARDWARE TRIAL</p>
+<header><p>✧ &nbsp; NAUTICAL &nbsp; / &nbsp; HARDWARE TRIAL</p>
 <h1>{headline}</h1><p>{len(samples)} {'export' if len(samples) == 1 else 'exports'} &nbsp; · &nbsp; 8 manual checks open</p></header>
 <p class="guard">{GUARD}</p>
 <ul>{''.join('<li>' + escape(t) + '</li>' for t in highlights(samples))}</ul>

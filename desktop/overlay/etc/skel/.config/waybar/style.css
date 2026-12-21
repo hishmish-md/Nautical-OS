@@ -34,19 +34,18 @@ tooltip label {
 }
 
 #custom-nautical {
-  color: @nautical_accent;
+  min-width: 16px;
   font-size: 15px;
   font-weight: 700;
   padding: 0 11px;
   margin: 3px 2px 3px 6px;
   border-radius: 6px;
-  background: @nautical_accent_soft;
-  transition: background-color 140ms ease, color 140ms ease;
+  background-color: @nautical_accent_soft;
+  transition: background-color 140ms ease;
 }
 
 #custom-nautical:hover {
-  background: @nautical_accent;
-  color: @nautical_accent_fg;
+  background-color: @nautical_surface_hover;
 }
 
 #custom-terminal,

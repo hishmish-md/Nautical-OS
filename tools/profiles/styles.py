@@ -4,8 +4,7 @@ from __future__ import annotations
 
 SVG_PATHS = {
     "compass": (
-        '<circle cx="12" cy="12" r="9"/>'
-        '<polygon points="12,5.5 13.9,10.1 18.5,12 13.9,13.9 12,18.5 10.1,13.9 5.5,12 10.1,10.1"/>'
+        '<path transform="scale(.09375)" fill="currentColor" stroke="none" fill-rule="evenodd" d="M128 14L155 101L242 128L155 155L128 242L101 155L14 128L101 101ZM128 58L143 113L198 128L143 143L128 198L113 143L58 128L113 113ZM128 90L137 119L166 128L137 137L128 166L119 137L90 128L119 119Z"/>'
     ),
     "sun": (
         '<circle cx="12" cy="12" r="4"/>'

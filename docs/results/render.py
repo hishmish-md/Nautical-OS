@@ -489,14 +489,8 @@ def _icon(name: str, size: int = 16) -> str:
 
 def _brand_mark_svg() -> str:
     return (
-        '<svg class="brand-svg" width="28" height="28" viewBox="0 0 28 28" '
-        'fill="none" aria-hidden="true">'
-        '<rect x="1" y="1" width="26" height="26" rx="7" fill="var(--horizon-top)" '
-        'stroke="var(--border-strong)" stroke-opacity="0.35"/>'
-        '<path d="M5 17.5h18" stroke="#9ec9f8" stroke-width="1.2" stroke-linecap="round"/>'
-        '<path d="M7.5 21h13" stroke="#6aa7eb" stroke-width="1.1" stroke-linecap="round" opacity="0.75"/>'
-        '<polygon points="14,5.5 16.4,13.5 14,15.5 11.6,13.5" fill="#eaf4ff"/>'
-        '<circle cx="14" cy="17.5" r="1.4" fill="#63b3ff"/>'
+        '<svg class="brand-svg" width="28" height="28" viewBox="0 0 256 256" aria-hidden="true">'
+        '<path fill="currentColor" stroke="none" fill-rule="evenodd" d="M128 14L155 101L242 128L155 155L128 242L101 155L14 128L101 101ZM128 58L143 113L198 128L143 143L128 198L113 143L58 128L113 113ZM128 90L137 119L166 128L137 137L128 166L119 137L90 128L119 119Z"/>'
         "</svg>"
     )
 

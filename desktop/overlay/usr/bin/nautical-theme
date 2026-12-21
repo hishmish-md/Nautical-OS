@@ -500,7 +500,8 @@ autohide = 0
 
 # Button 1 (Left): Application Launcher & Settings
 button = new
-button_text = ✦ Apps
+button_icon = /usr/share/nautical/brand/nautical-star{"-light" if meta["variant"] == "light" else ""}.svg
+button_text = Apps
 button_tooltip = Left-click: Application Launcher | Right-click: Nautical Control Center
 button_font = {typo['ui_font']} Bold 10
 button_font_color = {c['accent']} 100
@@ -641,6 +642,14 @@ def build_waybar_css(t: dict[str, Any], visual: dict[str, bool]) -> str:
 @define-color nautical_success {c['success']};
 @define-color nautical_warning {c['warning']};
 @define-color nautical_danger {c['danger']};
+
+#custom-nautical {{
+  background-image: url("file:///usr/share/nautical/brand/nautical-star{"-light" if meta["variant"] == "light" else ""}.svg");
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 22px 22px;
+  color: transparent;
+}}
 {motion_block}"""
 
 

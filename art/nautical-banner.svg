@@ -14,13 +14,13 @@
       <stop offset="48%" stop-color="#3B82F6" stop-opacity="0.14"/>
       <stop offset="100%" stop-color="#080D16" stop-opacity="0"/>
     </radialGradient>
-    <linearGradient id="emblemStarLight" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#C8E3FF"/>
-      <stop offset="100%" stop-color="#8EC5FF"/>
+    <linearGradient id="echoCore" gradientUnits="userSpaceOnUse" x1="90" y1="14" x2="166" y2="145">
+      <stop stop-color="#FAFFFF"/>
+      <stop offset="1" stop-color="#65C9FF"/>
     </linearGradient>
-    <linearGradient id="emblemStarDeep" x1="100%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#3B82F6"/>
-      <stop offset="100%" stop-color="#1D63B8"/>
+    <linearGradient id="echoRim" gradientUnits="userSpaceOnUse" x1="95" y1="22" x2="150" y2="218">
+      <stop stop-color="#96EDFF"/>
+      <stop offset="1" stop-color="#2446D9"/>
     </linearGradient>
   </defs>
 
@@ -49,16 +49,10 @@
       <circle cx="1140" cy="212" r="1.4" opacity="0.66"/>
     </g>
 
-    <!-- Standalone faceted 4-point navigation star (left focal mark) -->
+    <!-- Polaris Echo -->
     <g transform="translate(84, 82) scale(0.76)">
-      <polygon points="128,14 155,101 128,128" fill="url(#emblemStarLight)"/>
-      <polygon points="128,14 101,101 128,128" fill="url(#emblemStarDeep)"/>
-      <polygon points="242,128 155,101 128,128" fill="url(#emblemStarLight)"/>
-      <polygon points="242,128 155,155 128,128" fill="url(#emblemStarDeep)"/>
-      <polygon points="128,242 101,155 128,128" fill="url(#emblemStarLight)"/>
-      <polygon points="128,242 155,155 128,128" fill="url(#emblemStarDeep)"/>
-      <polygon points="14,128 101,155 128,128" fill="url(#emblemStarLight)"/>
-      <polygon points="14,128 101,101 128,128" fill="url(#emblemStarDeep)"/>
+      <path d="M128 14L155 101L242 128L155 155L128 242L101 155L14 128L101 101ZM128 58L143 113L198 128L143 143L128 198L113 143L58 128L113 113Z" fill="url(#echoRim)" fill-rule="evenodd"/>
+      <path d="M128 90L137 119L166 128L137 137L128 166L119 137L90 128L119 119Z" fill="url(#echoCore)" fill-rule="evenodd"/>
     </g>
 
     <!-- Brand wordmark & subtitle -->

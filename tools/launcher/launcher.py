@@ -342,18 +342,14 @@ def _draw_header(canvas, width: int, height: int) -> None:
         px, py = w * fx, h * fy
         canvas.create_oval(px - sr, py - sr, px + sr, py + sr, fill=scol, outline="")
 
-    cx, cy, tip, waist = 42, h // 2, 16, 4.2
-    for pts, fill in (
-        ([cx, cy, cx, cy - tip, cx + waist, cy - waist], "#8ec5ff"),
-        ([cx, cy, cx, cy - tip, cx - waist, cy - waist], "#3b82f6"),
-        ([cx, cy, cx + tip, cy, cx + waist, cy - waist], "#8ec5ff"),
-        ([cx, cy, cx + tip, cy, cx + waist, cy + waist], "#3b82f6"),
-        ([cx, cy, cx, cy + tip, cx - waist, cy + waist], "#8ec5ff"),
-        ([cx, cy, cx, cy + tip, cx + waist, cy + waist], "#3b82f6"),
-        ([cx, cy, cx - tip, cy, cx - waist, cy + waist], "#8ec5ff"),
-        ([cx, cy, cx - tip, cy, cx - waist, cy - waist], "#3b82f6"),
-    ):
-        canvas.create_polygon(pts, fill=fill, outline="")
+    # Echo silhouette, with the header midpoint showing through the rim.
+    cx, cy = 42, h // 2
+    for tip, waist, fill in ((18, 4.3, "#68aeff"), (11, 2.4, mid), (6, 1.4, "#b4edff")):
+        canvas.create_polygon(
+            [cx, cy-tip, cx+waist, cy-waist, cx+tip, cy, cx+waist, cy+waist,
+             cx, cy+tip, cx-waist, cy+waist, cx-tip, cy, cx-waist, cy-waist],
+            fill=fill, outline="",
+        )
 
     canvas.create_text(74, cy - 12, text=HEADER_TITLE, anchor="w", fill="#e6eef8",
                        font=("Segoe UI Semibold", 17))

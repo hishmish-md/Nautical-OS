@@ -42,42 +42,38 @@ pub fn emblem(size: i32) -> DrawingArea {
         .build();
     art.set_draw_func(|area, c, w, h| {
         let side = (w.min(h) as f64).max(1.);
-        c.scale(side / 40., side / 40.);
-        let dark = area.color().red() > 0.5;
-        let (light_hi, light_lo, deep_hi, deep_lo) = if dark {
-            (0xb5daff, 0x8ec5ff, 0x3b82f6, 0x1d63b8)
+        c.scale(side / 256., side / 256.);
+        // Echo uses the same 256-unit geometry as art/nautical-icon.svg.
+        let (rim_top, rim_base, core_top, core_base) = if area.color().red() > 0.5 {
+            (0x96edff, 0x2446d9, 0xfaffff, 0x65c9ff)
         } else {
-            (0x3b82f6, 0x60a5fa, 0x1d63b8, 0x164e93)
+            (0x53b7ff, 0x142a82, 0x6bd8ff, 0x1c77d5)
         };
-        let light = LinearGradient::new(4., 4., 36., 36.);
-        stop(&light, 0., light_hi, 1.);
-        stop(&light, 1., light_lo, 1.);
-        let deep = LinearGradient::new(36., 4., 4., 36.);
-        stop(&deep, 0., deep_hi, 1.);
-        stop(&deep, 1., deep_lo, 1.);
-        let (cx, cy, tip, waist) = (20., 20., 18.2, 4.3);
-        let facets = [
-            // North (right light, left deep)
-            ((cx, cy - tip), (cx + waist, cy - waist), true),
-            ((cx, cy - tip), (cx - waist, cy - waist), false),
-            // East (top light, bottom deep)
-            ((cx + tip, cy), (cx + waist, cy - waist), true),
-            ((cx + tip, cy), (cx + waist, cy + waist), false),
-            // South (left light, right deep)
-            ((cx, cy + tip), (cx - waist, cy + waist), true),
-            ((cx, cy + tip), (cx + waist, cy + waist), false),
-            // West (bottom light, top deep)
-            ((cx - tip, cy), (cx - waist, cy + waist), true),
-            ((cx - tip, cy), (cx - waist, cy - waist), false),
-        ];
-        for ((x1, y1), (x2, y2), is_light) in facets {
-            let _ = c.set_source(if is_light { &light } else { &deep });
-            c.move_to(cx, cy);
-            c.line_to(x1, y1);
-            c.line_to(x2, y2);
+        let star = |tip: f64, waist: f64| {
+            c.move_to(128., 128. - tip);
+            c.line_to(128. + waist, 128. - waist);
+            c.line_to(128. + tip, 128.);
+            c.line_to(128. + waist, 128. + waist);
+            c.line_to(128., 128. + tip);
+            c.line_to(128. - waist, 128. + waist);
+            c.line_to(128. - tip, 128.);
+            c.line_to(128. - waist, 128. - waist);
             c.close_path();
-            let _ = c.fill();
-        }
+        };
+        let rim = LinearGradient::new(95., 22., 150., 218.);
+        stop(&rim, 0., rim_top, 1.);
+        stop(&rim, 1., rim_base, 1.);
+        c.set_fill_rule(gtk::cairo::FillRule::EvenOdd);
+        star(114., 27.);
+        star(70., 15.);
+        let _ = c.set_source(&rim);
+        let _ = c.fill();
+        let core = LinearGradient::new(90., 14., 166., 145.);
+        stop(&core, 0., core_top, 1.);
+        stop(&core, 1., core_base, 1.);
+        star(38., 9.);
+        let _ = c.set_source(&core);
+        let _ = c.fill();
     });
     art
 }
