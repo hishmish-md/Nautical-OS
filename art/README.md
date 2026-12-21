@@ -77,7 +77,7 @@ Optional environment variables:
 
 ## 2. Terminal Identity (Opt-In Only)
 
-- `/etc/skel/.config/fastfetch/config.jsonc` and `/etc/skel/.config/fastfetch/logo.txt` provide a gentle, minimal twilight horizon identity for `fastfetch`.
+- `/etc/skel/.config/fastfetch/config.jsonc` and `/etc/skel/.config/fastfetch/logo.txt` display a two-tone ASCII version of the [Nautical navigation star](nautical-icon.svg) when you run `fastfetch` in a new account. Existing accounts can preview it from the repository with `fastfetch --file art/overlay/etc/skel/.config/fastfetch/logo.txt`. Keep any personal configuration when updating the logo.
 - `/usr/share/nautical/terminal/nautical-banner.txt` provides a plain UTF-8 text crest without ANSI escape codes.
 - **Never autostarted**: No `.bashrc`, `.zshrc`, `.profile`, or `/etc/profile.d` hooks are included. Users invoke `fastfetch` manually when desired.
 

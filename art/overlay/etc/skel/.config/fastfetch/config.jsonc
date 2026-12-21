@@ -1,4 +1,4 @@
-// Nautical OS — Opt-in Fastfetch Configuration (Twilight Horizon)
+// Nautical OS — Opt-in Fastfetch Configuration (Deep Space navigation star)
 // Installed to /etc/skel/.config/fastfetch/config.jsonc
 // Never autostarted: run `fastfetch` manually when desired.
 {
@@ -7,8 +7,8 @@
     "type": "file",
     "source": "~/.config/fastfetch/logo.txt",
     "color": {
-      "1": "38;2;56;189;248",
-      "2": "38;2;125;211;252",
+      "1": "38;2;59;130;246",
+      "2": "38;2;181;218;255",
       "3": "38;2;248;251;255",
       "4": "38;2;96;165;250",
       "5": "38;2;37;99;235"

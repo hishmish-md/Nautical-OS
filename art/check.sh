@@ -168,8 +168,17 @@ try:
     cfg = json.loads("".join(lines))
     if "logo" not in cfg or "modules" not in cfg:
         errors.append("Fastfetch config.jsonc missing logo or modules")
+    logo = cfg["logo"]
+    if logo.get("type") != "file" or logo.get("source") != "~/.config/fastfetch/logo.txt":
+        errors.append("Fastfetch must load the per-user Nautical logo")
+    with open(os.path.join(os.path.dirname(ff_path), "logo.txt"), encoding="ascii") as fh:
+        star = fh.read()
+    if not star.strip() or not set(re.findall(r"\$([0-9])", star)) <= set(logo["color"]):
+        errors.append("Missing Fastfetch logo or unknown color slot")
+    if any(len(re.sub(r"\$[0-9]", "", line)) > 40 for line in star.splitlines()):
+        errors.append("Fastfetch logo exceeds 40 columns")
 except Exception as exc:
-    errors.append(f"Invalid JSONC in fastfetch/config.jsonc: {exc}")
+    errors.append(f"Invalid Fastfetch configuration or logo: {exc}")
 
 if errors:
     for e in errors:
