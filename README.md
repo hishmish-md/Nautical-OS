@@ -2,7 +2,7 @@
 
 An Arch-based Linux desktop with Hyprland, an offline installer and an optional local AI assistant. Check a failed service, look up an installed command or start a project without a network connection. Download a model when you want one.
 
-[Releases](https://github.com/hishmish-md/Nautical/releases) · [Try in a VM](docs/try.md#verify-the-media) · [Screenshots](#screenshots) · [Build on Arch](docs/build.md) · [Recovery](installer/rescue/README.md)
+[Download Preview 17](https://github.com/hishmish-md/Nautical/releases/tag/v0.1.0-preview.17.23) · [Try in a VM](docs/try.md#verify-the-media) · [Screenshots](#screenshots) · [Build on Arch](docs/build.md) · [Recovery](installer/rescue/README.md)
 
 ![Nautical Welcome on the Deep Space desktop with Light, Full and no-model options](docs/images/preview17/welcome.png)
 
@@ -12,7 +12,7 @@ This revision adds **Waterfox** alongside Firefox and **Super + Shift + S** for 
 
 Run `fastfetch` in a terminal to see the two-tone Nautical star in ASCII. [Existing accounts](docs/release-p17.md#existing-preview-17-installs) can preview the logo or install Waterfox separately.
 
-The [VM results](docs/preview17.md) and [physical hardware report](docs/preview17-hardware.md) cover the preceding `0.1.0-21` image. The [build 23 release notes](docs/release-p17.md) list the checks for this revision.
+Build 23 passed a fresh offline UEFI installation in a VM. See the [release notes and verification steps](docs/release-p17.md). The [physical hardware report](docs/preview17-hardware.md) covers build 21.
 
 ### Try Nautical
 
@@ -40,7 +40,11 @@ The installer records your preference. You decide when to download and start a m
 
 ## Screenshots
 
-The Welcome screen above and the four views below were captured in QEMU on Preview 17 Desktop `0.1.0-21`. Select an image for the full-size view.
+Captured in an offline UEFI virtual machine running Preview 17 Desktop `0.1.0-23`. Select an image for the full-size view.
+
+| Nautical’s ASCII star in Fastfetch | Waterfox on the installed desktop |
+|---|---|
+| [![Two-tone ASCII navigation star and system info in Kitty](docs/images/preview17/fastfetch.png)](docs/images/preview17/fastfetch.png) | [![Waterfox welcome page on Hyprland](docs/images/preview17/browser.png)](docs/images/preview17/browser.png) |
 
 | Check hardware in the live session | Choose a model during setup |
 |---|---|

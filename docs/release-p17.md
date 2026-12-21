@@ -69,6 +69,16 @@ After verifying the release files, copy `checks.tar.gz` to your Nautical home fo
 
 The [image source](https://github.com/hishmish-md/Nautical/tree/bba068ec91214ddd807b0df191bc715e6c06b02a) identifies the exact build. The release tag also includes the final documentation and screenshots.
 
+The ISO is 6,084,483,072 bytes. Download parts `00` through `03`. The assembled ISO SHA-256 is
+
+```text
+32f5f393f41b1a8a047b8eb311f32454868c909e93cad319f631520167ec6df8
+```
+
+- All 112 tests and the art checks passed. The builder verified the ISO, package signatures and install payload. Git Bash on Windows reassembled the four parts and verified both signatures and all 21 checksums.
+- In an offline UEFI VM, the graphical installer completed on a blank 128 GiB virtual disk with plain Btrfs and No Model. With the ISO removed, the installed system reached Hyprland and passed 5/5 quick checks with zero failed system or user units.
+- The installed Fastfetch displayed the navigation star. Super+Shift+S saved a PNG identical to the clipboard. Waterfox launched from the app menu and displayed the offline handbook. Its first-run online release notes need a network connection. The assistant reported disk space without a model.
+
 ## Scope
 
 The [physical test report](https://github.com/hishmish-md/Nautical/blob/v0.1.0-preview.17.23/docs/preview17-hardware.md) covers **0.1.0-21**. Repeat the install, browser launch, snipping, LTS boot, snapshot boot and suspend checks on **0.1.0-23** before relying on this revision on hardware. Keep this preview private pending the source, notices and redistribution review. See [Waterfox's terms](https://www.waterfox.com/docs/policies/terms/).
