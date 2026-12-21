@@ -51,15 +51,17 @@ Captured in an offline UEFI VM running the build 24 desktop packages. Select any
 | **Find an app** | **Browse with Waterfox** |
 | ![The launcher showing Nautical tools](docs/images/echo/launcher.png) | ![Waterfox running on the First Light desktop](docs/images/echo/waterfox.png) |
 
+Twilight wallpaper adapted from [ESA/Hubble image heic1215a](https://esahubble.org/images/heic1215a/) by NASA, ESA, Harald Ebeling (University of Hawaii at Manoa) & Jean-Paul Kneib (LAM) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). See [credits](CREDITS.md) for modifications.
+
 ## Release status
 
 | Build | Evidence |
 |---|---|
-| [24 · Desktop candidate](https://github.com/hishmish-md/Nautical/tree/3a148f644b42c458408fe708da39e88c9748587a) | Signed ISO and SHA-256 verified. 181 automated tests passed. VM testing used the build 26 installer with the build 24 desktop packages. A full dedicated-drive installation on physical hardware remains open. |
+| [24 · Desktop candidate](https://github.com/hishmish-md/Nautical/tree/3a148f644b42c458408fe708da39e88c9748587a) | Signed ISO and SHA-256 verified. 181 automated tests passed. VM testing used the build 26 installer with the build 24 desktop packages. The owner reported a full pass on dedicated desktop hardware, including LTS and snapshot boots. |
 | [23 · Downloadable prerelease](docs/release-p17.md) | Fresh offline UEFI VM installation passed. Includes Waterfox, Fastfetch and region capture. |
 | [21 · Hardware baseline](docs/preview17-hardware.md) | Plain Btrfs installation tested on a Ryzen 5 9600X and RTX 5060 Ti with two displays. |
 
-Before promoting build 24, repeat the dedicated-drive installation, dual-monitor and NVIDIA checks, suspend and resume, model startup, LTS and snapshot boots on hardware. Review source availability, notices and redistribution terms before wider distribution.
+**Polaris 0.1.0 · Early Access.** Keep the tested media private until matching third-party source archives, distribution terms and notices are verified. The public-source candidate changes NVIDIA browser defaults and requires fresh image qualification. See the [build 24 test record](docs/polaris-qualification.md).
 
 ## Using Nautical
 
