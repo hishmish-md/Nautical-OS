@@ -17,6 +17,10 @@ Nautical OS is an independent Arch Linux-based distribution. This file records t
   - Source file `heic1215a.jpg` (`4000 x 2246 px`, SHA-256 `4905ebff46079bcfd1347f514ee572b87a174aecbe3fc75cc79e4b69daac1edb`): center-cropped 7 px horizontally (`3 px` left, `4 px` right → `3993 x 2246 px` for exact 16:9) and Lanczos-scaled to `3840 x 2160 px` baseline RGB JPEG (`desktop/overlay/usr/share/nautical/wallpapers/nautical-twilight.jpg`, SHA-256 `e9e87c678e3f909a504752ee9876742b6acd67247339819b89984de31445027e`). No recoloring, compositing, or filtering applied to the desktop wallpaper.
   - GRUB boot backdrop (`art/grub-background.png`, rendered to `background.png` at `1920 x 1080 px`, SHA-256 `f403260f1c3f57c93b513f723df6ba82877d5a9f3520b49e5a5de6f29030584a`): Lanczos-downscaled 2× from the `3840 x 2160` starfield with a 36% `#080D16` dark readability scrim behind the GRUB boot menu.
 
+### First Light
+
+The installed Light theme uses the AI-generated Nautical sail illustration (`first-light.png`, 1672 × 941). The optional lighthouse artwork (`first-light-portrait.png`, 1024 × 1536) is available in the same wallpaper directory. The desktop scales these images to fit. The live environment retains the original daylight background.
+
 ### Deep Space Minimal — Light Daylight Counterpart (`nautical-light.svg`, `nautical-light.png`)
 
 - **Provenance:** Original Nautical OS project artwork (clean pale-blue and silver daylight atmospheric horizon, generated locally for Nautical OS; license-free original project asset, no third-party restrictions).

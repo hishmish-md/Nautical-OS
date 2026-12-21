@@ -1050,7 +1050,7 @@ class TestNauticalDesktop(unittest.TestCase):
     def test_raster_wallpapers_and_credits_exist(self) -> None:
         wp_dir = OVERLAY / "usr" / "share" / "nautical" / "wallpapers"
         twilight_jpg = wp_dir / "nautical-twilight.jpg"
-        light_png = wp_dir / "nautical-light.png"
+        light_png = wp_dir / "first-light.png"
         light_svg = wp_dir / "nautical-light.svg"
         self.assertTrue(twilight_jpg.is_file() and twilight_jpg.read_bytes()[:2] == b"\xff\xd8")
         self.assertTrue(light_png.is_file() and light_png.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n")
@@ -1088,7 +1088,7 @@ class TestNauticalDesktop(unittest.TestCase):
             )
             self.assertEqual(
                 theme_mod.resolve_wallpaper_path(lt, Path(tmp), "light").as_posix(),
-                "/usr/share/nautical/wallpapers/nautical-light.png",
+                "/usr/share/nautical/wallpapers/first-light.png",
             )
 
 
