@@ -6,11 +6,13 @@ An Arch-based Linux desktop with Hyprland, an offline installer and an optional 
 
 ![Nautical Welcome on the Deep Space desktop with Light, Full and no-model options](docs/images/preview17/welcome.png)
 
-## Preview 17 Desktop · 0.1.0-22
+## Preview 17 Desktop · 0.1.0-23
 
 This revision adds **Waterfox** alongside Firefox and **Super + Shift + S** for region capture. Drag to save a PNG and copy it to the clipboard. Escape cancels. Existing Preview 17 users can [add the shortcut without reinstalling](desktop/README.md#snip-a-region-in-hyprland).
 
-The [VM results](docs/preview17.md) and [physical hardware report](docs/preview17-hardware.md) cover the preceding `0.1.0-21` image. The [build 22 release notes](docs/release-p17.md) list the checks for this revision.
+Run `fastfetch` in a terminal to see the two-tone Nautical star in ASCII. [Existing accounts](docs/release-p17.md#existing-preview-17-installs) can preview the logo or install Waterfox separately.
+
+The [VM results](docs/preview17.md) and [physical hardware report](docs/preview17-hardware.md) cover the preceding `0.1.0-21` image. The [build 23 release notes](docs/release-p17.md) list the checks for this revision.
 
 ### Try Nautical
 

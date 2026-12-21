@@ -1,6 +1,6 @@
-# Nautical Desktop · Preview 17 · 0.1.0-22
+# Nautical Desktop · Preview 17 · 0.1.0-23
 
-**Private prerelease for x86-64 UEFI.** This revision adds [Waterfox 6.7.10](https://github.com/BrowserWorks/Waterfox/tree/6.7.10) alongside Firefox on the installed system. After installation, open the launcher and search for **Waterfox**. The live session uses Firefox. The desktop also gains a second shortcut for region screenshots.
+**Private prerelease for x86-64 UEFI.** This revision adds [Waterfox 6.7.10](https://github.com/BrowserWorks/Waterfox/tree/6.7.10) alongside Firefox on the installed system. After installation, open the launcher and search for **Waterfox**. The live session uses Firefox. Press **Super+Shift+S** to snip a region.
 
 | Hyprland shortcut | Action |
 | --- | --- |
@@ -8,7 +8,7 @@
 | **Shift+Print** | Capture the desktop. |
 | **Super+Print** | Capture the focused window. |
 
-The capture goes to the clipboard and, by default, to `~/Pictures/Screenshots`. Existing users can [enable the shortcut without reinstalling](https://github.com/hishmish-md/Nautical/blob/v0.1.0-preview.17.22/desktop/README.md#snip-a-region-in-hyprland).
+The capture goes to the clipboard and, by default, to `~/Pictures/Screenshots`. Existing users can [enable the shortcut without reinstalling](https://github.com/hishmish-md/Nautical/blob/v0.1.0-preview.17.23/desktop/README.md#snip-a-region-in-hyprland).
 
 ## Download and verify
 
@@ -37,10 +37,19 @@ Proceed only if both signatures and all hashes pass and the final line confirms 
 
 ## Existing Preview 17 installs
 
-To add only Waterfox, download `nautical-waterfox-0.1.0-22-x86_64.pkg.tar.zst`, its adjacent `.sig` and `nautical.gpg`. Check the builder fingerprint as above. Run these commands from the download folder on Nautical. Review the transaction before confirming it.
+Run `fastfetch` in a new account to see the Nautical star. For a previous installation, download `nautical-logo.txt` and its signature. Check the builder key as above. Preview the star without changing your settings.
 
 ```bash
-pkg=nautical-waterfox-0.1.0-22-x86_64.pkg.tar.zst
+gpgv --keyring "$PWD/nautical.gpg" nautical-logo.txt.sig nautical-logo.txt &&
+  fastfetch --file "$PWD/nautical-logo.txt"
+```
+
+The original P17 profile reads `~/.config/fastfetch/logo.txt`. To keep the new star, back up that file and replace it with the verified `nautical-logo.txt`. A custom profile may use another path.
+
+To add only Waterfox, download `nautical-waterfox-0.1.0-23-x86_64.pkg.tar.zst`, its adjacent `.sig` and `nautical.gpg`. Check the builder fingerprint as above. Run these commands from the download folder on Nautical. Review the transaction before confirming it.
+
+```bash
+pkg=nautical-waterfox-0.1.0-23-x86_64.pkg.tar.zst
 gpgv --keyring "$PWD/nautical.gpg" "$pkg.sig" "$pkg" && sudo pacman -U "./$pkg"
 ```
 
@@ -50,8 +59,16 @@ Waterfox is managed by the signed Nautical package. Install newer packages for b
 
 - **The installer erases the entire selected drive.** Start in a disposable UEFI VM with Secure Boot off and a blank virtual disk of at least 35 GiB. Before a physical install, verify independent backups, isolate the intended drive and confirm its identity on the last screen.
 - Offline setup offers Btrfs with optional LUKS2. EFI and `/boot` remain unencrypted. Choose **No model** to skip the suggestion, or **Light** or **Full** to download later. The ISO carries no GGUF weights.
-- **Before browsing on NVIDIA**, review the [decoder compatibility setting](https://github.com/hishmish-md/Nautical/blob/v0.1.0-preview.17.22/desktop/overlay/etc/skel/.config/hypr/hyprland.lua). Hyprland can set `MOZ_DISABLE_RDD_SANDBOX=1` for Firefox. The Waterfox launcher clears this variable. To preserve decoder isolation across the installed session, run `mkdir -p ~/.config/nautical && touch ~/.config/nautical/disable-nvidia-vaapi` and reboot before opening Firefox. Hardware video decoding may be unavailable.
+- **Before browsing on NVIDIA**, review the [decoder compatibility setting](https://github.com/hishmish-md/Nautical/blob/v0.1.0-preview.17.23/desktop/overlay/etc/skel/.config/hypr/hyprland.lua). Hyprland can set `MOZ_DISABLE_RDD_SANDBOX=1` for Firefox. The Waterfox launcher clears this variable. To preserve decoder isolation across the installed session, run `mkdir -p ~/.config/nautical && touch ~/.config/nautical/disable-nvidia-vaapi` and reboot before opening Firefox. Hardware video decoding may be unavailable.
+
+## Optional hardware report
+
+After verifying the release files, copy `checks.tar.gz` to your Nautical home folder. Run `tar -xzf checks.tar.gz` in a fresh directory and then `bash checks/collect.sh` in the installed desktop as your regular user. The collector assumes the original DP-3 and DP-4 monitor plan in `checks/displays.json`. Other layouts can fail that comparison. Reports stay local. Review them for private details before sharing.
+
+## Build and verification
+
+The [image source](https://github.com/hishmish-md/Nautical/tree/bba068ec91214ddd807b0df191bc715e6c06b02a) identifies the exact build. The release tag also includes the final documentation and screenshots.
 
 ## Scope
 
-The [physical test report](https://github.com/hishmish-md/Nautical/blob/v0.1.0-preview.17.22/docs/preview17-hardware.md) covers **0.1.0-21**. Repeat the install, browser launch, snipping, LTS boot, snapshot boot and suspend checks on **0.1.0-22** before relying on this revision on hardware. Keep this preview private pending the source, notices and redistribution review. See [Waterfox's terms](https://www.waterfox.com/docs/policies/terms/).
+The [physical test report](https://github.com/hishmish-md/Nautical/blob/v0.1.0-preview.17.23/docs/preview17-hardware.md) covers **0.1.0-21**. Repeat the install, browser launch, snipping, LTS boot, snapshot boot and suspend checks on **0.1.0-23** before relying on this revision on hardware. Keep this preview private pending the source, notices and redistribution review. See [Waterfox's terms](https://www.waterfox.com/docs/policies/terms/).
